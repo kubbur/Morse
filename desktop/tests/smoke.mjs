@@ -118,7 +118,8 @@ try {
   await page.locator('.main-nav [data-view="practice"]').click();
   assert.equal(await page.locator('#summary-tone').innerText(),'800 Hz');
   assert.equal(await page.locator('#send-pitch').isVisible(),false);
-  assert.equal(await page.locator('.main-nav [data-view="practice"]').innerText(),'Listen');
+  assert.equal(await page.locator('.main-nav [data-view="practice"]').innerText(),'RX');
+  assert.equal(await page.locator('.main-nav [data-view="send"]').innerText(),'TX');
   await page.locator('.main-nav [data-view="lab"]').click();
   await page.locator('#lab-curve').selectOption('exponential');
   assert.equal((await saved(page)).settings.curve,'exponential');
