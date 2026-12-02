@@ -308,7 +308,7 @@ body[data-active-view=practice] main{padding-top:24px}
 .progress-menu-button[data-sync]{color:var(--sync-light)}
 .progress-menu-button[data-sync] .icon{filter:drop-shadow(0 0 4px var(--sync-light))}
 .answer-label .copy-pace{position:relative;border:0;letter-spacing:0}.copy-pace::after{content:'';position:absolute;inset:-7px -2px}.copy-pace:hover{box-shadow:0 0 0 1px var(--muted)}.copy-pace:focus-visible{outline-offset:3px}
-.timing-mode-control{display:grid;gap:6px;margin-top:14px}.timing-mode-control label{font-size:12px;color:var(--muted)}.timing-mode-control select{width:100%;font-size:13px;min-height:38px}.timing-mode-control small{font-size:11px;line-height:1.5;color:var(--muted)}
+.timing-mode-control{display:grid;gap:6px;margin-top:14px}.timing-mode-control label{font-size:12px;color:var(--muted)}.timing-mode-control select{width:100%}.timing-mode-control small{font-size:11px;line-height:1.5;color:var(--muted)}
 
 /* Meanings accompany the sound before a new practical-CW stage. */
 .guidance-examples{display:grid;gap:8px;margin:14px 0;max-height:30dvh;overflow:auto}.guidance-example{display:grid;grid-template-columns:1fr auto;text-align:left;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);gap:4px 12px}.guidance-example strong{color:var(--accent);overflow-wrap:anywhere}.guidance-example span{grid-column:1;color:var(--muted);font-size:13px}.guidance-example svg{grid-column:2;grid-row:1/3;align-self:center}.guidance-definition{font-size:13px;color:var(--muted);text-align:center}.guidance-dialog.is-rehearsal .guidance-definition{max-width:280px}@media(max-height:500px){.guidance-definition{font-size:11px}.guidance-dialog .guidance-examples{max-height:25dvh;margin:8px 0}.guidance-example{padding:6px 10px}}
@@ -740,6 +740,15 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 [data-theme=black] #theme-toggle,[data-theme=black] #theme-toggle *{visibility:visible!important}
 [data-theme=black] #theme-toggle{color:#aaa;background:#000}
 .practice-xp{color:var(--accent-text);font:600 .86rem var(--mono);white-space:nowrap}
+.tx-resume-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-block-start: 20px;
+}
+@media (max-width: 540px) {
+  .tx-resume-actions { grid-template-columns: 1fr; }
+}
 .tx-course-tools,.tx-preferences,.rx-dials,.rotary-controls,.personal-fields,.channel-options{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tx-course-tools{justify-content:flex-end}.tx-course-tools .paddle-guide{margin:0;padding:.25rem 0;min-height:0;border:0;font-size:.85rem}
 #tx-level-row{margin-block:6px}.tx-preferences{justify-content:space-between;margin-block:12px}.tx-preferences select,.personal-fields :is(input,textarea){background:var(--bg);color:var(--text);padding:.5rem;border:1px solid var(--border);border-radius:8px;font:inherit}
@@ -747,9 +756,11 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 .send-exercise{min-block-size:145px}.send-capture{min-height:108px;grid-template-rows:auto auto auto}.send-capture .gap-detail:empty{display:none}.gap-detail{margin:.25rem 0}.missed-gap{background:var(--orange);color:var(--accent-ink);border-radius:.2rem;padding:0 .2rem}
 #send-instruction{min-block-size:0}.rx-dials{justify-content:flex-end;margin-block:6px 14px;gap:20px}.rx-dials label,.rx-dials output{font-size:.82rem}
 .rotary-controls{flex-wrap:nowrap;gap:4px;margin-top:4px}.rotary-controls + .range-limits{display:none}
-.rotary{width:42px;height:42px;position:relative;display:inline-block;border-radius:50%;background:radial-gradient(circle at 35% 25%,var(--surface-3),var(--bg));border:2px solid var(--subtle)}
-.rotary::after{content:"";position:absolute;inset:3px 17px 50%;border-radius:2px;background:var(--accent);transform-origin:50% 100%;transform:rotate(var(--angle));pointer-events:none}
-.rotary input[data-rotary]{position:absolute;inset:0;min-height:0;width:100%;height:100%;margin:0;opacity:0;touch-action:none;cursor:ns-resize}
+.rotary,.knob { background: radial-gradient(circle,transparent 60%,#111b14 62%,transparent 66%),repeating-conic-gradient(#1b231c 0 4deg,#566050 4deg 7deg,#30392e 7deg 10deg); border-radius: 50%; border: 3px solid #172018; box-shadow: 0 3px 5px #0008,0 0 0 1px #67725e; }
+.rotary::before,.knob::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: radial-gradient(circle at 27% 20%,#59654f,#30392c 76%); box-shadow: inset 0 1px 2px #8b947a7a; }
+.rotary::after,.knob::after { content: ''; position: absolute; inset: 7px 0 auto; margin: auto; width: 3px; height: 12px; transform-origin: 50% 26px; transform: rotate(var(--rotation)); background: var(--lime,var(--accent)); border-radius: 2px; }
+.rotary,.knob {position:relative;cursor:ew-resize}
+.rotary::after {inset:4px 0 auto;height:8px;transform-origin:50% 17px}
 .rotary:focus-within,.channel-options input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
 .dial-step{min-width:32px;min-height:36px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}
 #native-cal{padding:12px;border:1px solid var(--border);border-radius:10px}#native-cal label{display:block;margin-block:10px}.calibration-actions,.channel-options{display:flex;gap:8px}#native-start{justify-self:start}
@@ -770,3 +781,49 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 @media(max-width:600px){#send-instruction{min-block-size:3lh}.send-capture{min-height:194px}}
 
 @media(pointer:coarse){.tx-course-tools .paddle-guide{min-height:44px;align-content:center}}
+
+/* RX and TX share the practice frame and the transceiver's tuning controls. */
+.sender,.send-options {width:100%;max-width:none}
+.practice-level {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:.82rem}
+#rx-level-row {margin:0 clamp(16px,3vw,30px) 16px}
+#tx-level-row {margin:12px 0}
+.practice-level .send-level-select {width:min(100%,32rem);min-width:0;max-width:100%}
+.activity-picker .field,.timing-dialog .field {margin:12px 0}
+.timing-dialog {width:min(calc(100% - 24px),29rem)}
+.activity-picker select,.timing-dialog select {width:100%}
+#response-timing-controls .field {margin:0 0 12px}
+.revealed-answer:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px}
+.revealed-answer strong {display:block;font:650 1.4rem var(--mono);overflow-wrap:anywhere}
+#send-setup-title {margin:0;font-size:1.1rem}
+#send-plan {border-top:1px solid var(--border);margin-top:16px;padding-top:12px}
+.quick-sound-grid,.rx-dials {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.rx-dials {grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--border);margin:0;padding:14px clamp(16px,3vw,30px)}
+:is(.rx-dials,.quick-sound-grid)>.lab-control {display:grid;justify-items:center;align-content:start;gap:7px;padding:10px 4px;border:1px solid var(--border);border-radius:12px}
+:is(.rx-dials,.quick-sound-grid)>.lab-control>div:first-child {display:grid;justify-items:center;gap:1px;margin:0;text-align:center}
+:is(.rx-dials,.quick-sound-grid) output {font:600 .9rem var(--mono);color:var(--accent-text)}
+.rotary-controls {display:inline-flex;align-items:center;flex-direction:column;gap:7px;margin:0}
+.rotary {display:inline-block;width:48px;height:48px;touch-action:pan-y;user-select:none;-webkit-user-select:none;--rotation:var(--angle)}
+.rotary input[data-rotary] {position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;min-height:0;pointer-events:none}
+.dial-buttons {display:inline-flex;align-items:center;gap:5px}
+.dial-step {min-width:40px;min-height:38px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);font-weight:650;color:var(--text)}
+:is(#send-paddles,.shack-paddles),:is(#send-paddles,.shack-paddles) button {touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+html[data-theme=black] :is(#theme-toggle,#theme-toggle *, .icon-library,.icon-library *) {visibility:visible!important}
+html[data-theme=black] .header-actions {display:flex!important}
+html[data-theme=black] #theme-toggle {position:fixed;inset:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) auto auto;z-index:2147483647;background:#121913;color:#e2f7bb;border:1px solid #799365;border-radius:50%;width:48px;height:48px;display:grid;place-items:center}
+html[data-theme=black] dialog[open] {background:#000;border-color:#000;transform:none;overflow:visible}
+html[data-theme=black] dialog::backdrop {background:#000;backdrop-filter:none}
+@media(pointer:coarse) {.dial-step {min-width:44px;min-height:44px}}
+@media(max-width:700px) {
+  .sender,.send-options {padding:16px}
+  .send-heading {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .tx-course-tools {justify-content:flex-start;gap:4px 12px}
+  .tx-course-tools .paddle-guide {font-size:.78rem;min-height:36px}
+  .practice-level .send-level-select {width:100%}
+  .quick-sound-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #send-instruction {min-block-size:2lh;margin:8px 0}
+  .send-exercise {min-block-size:122px;padding:10px;gap:4px}
+  .send-capture {min-height:172px;padding:6px 12px;grid-template-rows:14px 28px auto}
+  .send-capture output {font-size:21px;line-height:1.3}
+  .send-input-bar,.tx-preferences {margin-block:8px;gap:4px 10px;flex-wrap:wrap}
+  .header-actions .practice-xp {font-size:.75rem}
+}

@@ -58,8 +58,25 @@
   finishPlayback();
   await new Promise(resolve => setTimeout(resolve, 0));
   check(el('send-target-label').textContent === 'LISTEN FIRST' && testPaddleMuted(), 'Interrupted first playback unlocked sending');
-  check(el('tx-resume-dialog').open,'Returning must offer the current prompt');
-  el('tx-resume-dialog').dispatchEvent(new KeyboardEvent('keydown',{key:'e',bubbles:true,cancelable:true}));
+  const resume = el('tx-resume-dialog'), play = el('tx-resume-play'), skip = el('tx-resume-continue');
+  check(resume.open && document.activeElement === play, 'Returning must offer the current prompt with Play focused');
+  const a = play.getBoundingClientRect(), b = skip.getBoundingClientRect();
+  check(a.height >= 44 && b.height >= 44 && (b.left - a.right >= 12 || b.top - a.bottom >= 12),
+    'Both resume actions need separate, finger-sized buttons');
+  const press = (key, options = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true, ...options}));
+  press('t', {ctrlKey:true}); press('t', {repeat:true});
+  check(resume.open, 'A modified or repeating T must leave the prompt open');
+  const target = el('send-target').textContent;
+  press('T');
+  await wait(ready, 'T must enable sending even when the first playback was interrupted');
+  check(!resume.open && plays === 1 && attempts() === before && el('send-target').textContent === target &&
+    !el('send-decoded').textContent, 'T must keep the current exercise without replaying or entering an answer');
+  focus(false); focus(true);
+  skip.click();
+  await wait(ready, 'Continue without replay button must enable sending');
+  check(!resume.open && plays === 1 && attempts() === before, 'Clicking Continue must be silent');
+  focus(false); focus(true);
+  press('e');
   await wait(() => plays === 2, 'Second prompt started');
   change('send-wpm', 26);
   check(el('send-listen').disabled && testPaddleMuted(), 'Slider interrupted prompt playback');

@@ -45,8 +45,9 @@
     createBiquadFilter:()=>offline.createBiquadFilter(),createGain:()=>offline.createGain(),createOscillator:()=>offline.createOscillator()};
   clock=.05;rx.setHiss(true);
   const voice=rx.hissVoice;
-  clock=.12;rx.setHiss(true);
-  if(rx.hissVoice!==voice) throw Error('Refreshing the radio duplicated the noise source');
+  clock=.12;rx.setHiss(true,{level:25,frequency:1800,resonance:1.2});
+  if(rx.hissVoice!==voice || voice.frequency!==1800 || voice.resonance!==1.2 || Math.abs(voice.level-.70*.25*.11)>1e-9)
+    throw Error('Live hiss adjustment should retune the same noise source at the selected level');
   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
   const listener=Object.assign(Object.create(ShackUI.prototype),{
     active:true,monitor:true,tab:'air',f:7026,receiver:rx,profile:()=>({shack:{equipped:[null,{id:'1-0'},{id:'2-0'}]}}),

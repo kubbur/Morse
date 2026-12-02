@@ -222,9 +222,16 @@ export class SendingUI {
       sending.settings = sanitizeSendingSettings({ ...sending.settings, skipPlayback: $('tx-skip-playback').checked });
       this.abort(); this.heard = this.skipReference; this.updateMute(); this.persist(); this.render();
     });
-    $('tx-resume-play').addEventListener('click', () => this.resumePrompt());
-    $('tx-resume-dialog').addEventListener('keydown', e => {
-      if (e.key.toLowerCase() === 'e') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.resumePrompt(); }
+    const resumeDialog = $('tx-resume-dialog');
+    $('tx-resume-play').addEventListener('click', () => this.resumePrompt({ replay: true }));
+    $('tx-resume-continue').addEventListener('click', () => this.resumePrompt({ replay: false }));
+    resumeDialog.addEventListener('keydown', event => {
+      if (!resumeDialog.open || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'e' && key !== 't') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) $(key === 'e' ? 'tx-resume-play' : 'tx-resume-continue').click();
     });
     $('send-listen').addEventListener('click', () => this.playPrompt());
     $('send-help').addEventListener('click', () => { this.revealed = true; if (!this.stage.guided) this.assisted = true; this.renderExercise(); $('send-feedback').textContent = 'Pattern shown. This attempt is practice; use the next exercise for mastery.'; });
@@ -289,7 +296,10 @@ export class SendingUI {
       e.preventDefault();
       button.focus({preventScroll:true});
       button.setPointerCapture(e.pointerId);
-      const touch = {id:e.pointerId, origin:button, button:null};
+      // The TX capture can grow as marks arrive. Keep this finger's hit areas
+      // anchored where the operator actually pressed until it lifts.
+      const pads = Array.from(pair.querySelectorAll('button[data-contact]'), pad => ({pad, rect:pad.getBoundingClientRect()}));
+      const touch = {id:e.pointerId, origin:button, button:null, pads, bounds:pair.getBoundingClientRect()};
       this.paddleTouches.set(e.pointerId, touch);
       change(touch, button);
     });
@@ -297,10 +307,10 @@ export class SendingUI {
       const touch = this.paddleTouches.get(e.pointerId);
       if (touch?.origin !== button) return;
       for (const point of [...(e.getCoalescedEvents?.() || []), e]) {
-        const hit = document.elementFromPoint(point.clientX, point.clientY);
-        if (hit === pair) continue; // Keep contact across the narrow gutter.
-        const pad = hit?.closest('button[data-contact]');
-        change(touch, pad?.parentElement === pair && !pad.disabled ? pad : null);
+        const inside = rect => point.clientX >= rect.left && point.clientX <= rect.right && point.clientY >= rect.top && point.clientY <= rect.bottom;
+        const hit = touch.pads.find(({rect}) => inside(rect));
+        if (hit) change(touch, hit.pad.disabled ? null : hit.pad);
+        else if (!inside(touch.bounds)) change(touch, null);
       }
     });
     button.addEventListener('pointerup', e => {
@@ -633,9 +643,18 @@ export class SendingUI {
     this.resumeWanted = false;
     if (this.canResumePrompt()) $('tx-resume-dialog').showModal();
   }
-  resumePrompt() {
+  resumePrompt({ replay }) {
     $('tx-resume-dialog').close();
-    if (this.usable() && !this.keyTarget) void this.listen();
+    if (!this.usable() || this.keyTarget) return;
+    if (replay) {
+      void this.listen();
+      return;
+    }
+    this.heard = true;
+    this.listenHeld = !!this.inputHeld();
+    $('send-feedback').textContent = this.stage.kind === 'reply' ? 'Send your reply.' : 'Send your answer.';
+    this.renderExercise();
+    this.updateMute();
   }
   focusKey() {
     if (!this.active() || this.source === 'paddle') return;

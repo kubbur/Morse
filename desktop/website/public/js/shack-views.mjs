@@ -1,4 +1,5 @@
 import { slots, tiers, items, equipment, assembled, receiving, stationTier, balances, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { hissControls } from './shack-radio.mjs';
 import { operatorBadges, validAchievements } from './operator-achievements.mjs';
 import { COURSE_LEVELS } from './lessons.mjs';
 import { SENDING_LEVELS } from './sending-course.mjs';
@@ -35,6 +36,16 @@ function activity(ui) {
     <span class="count" aria-label="${ui.band.state==='live' ? (ui.band.activity[f] || 0)+' operators' : 'Occupancy unavailable'}">${ui.band.state==='live' ? (ui.band.activity[f] || 0) : '—'}</span></button>`).join('');
 }
 export { activity };
+function hissDialog(ui) {
+  return `<dialog id="hiss-dialog" aria-labelledby="hiss-title">
+    <div class="head"><h2 id="hiss-title">Radio hiss</h2>${button('Done','hiss-done','','quiet')}</div>
+    ${hissControls.map(({key,label,unit,min,max,step,initial})=>{
+      const value=ui.hissOptions?.[key] ?? initial;
+      return `<div class="hiss-setting"><div><label for="hiss-${key}">${label}</label><output for="hiss-${key}">${value} ${unit}</output></div>
+        <input id="hiss-${key}" data-hiss="${key}" data-unit="${unit}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></div>`;
+    }).join('')}
+  </dialog>`;
+}
 function radioConsole(ui) {
   const rig=equipment(ui.s.equipped[1]?.id);
   if (!rig) {
@@ -56,7 +67,8 @@ function radioConsole(ui) {
     <div class="tuneops">${button('−','pitch-step','data-step="-50" aria-label="Lower CW pitch by 50 Hz"','mini')}${button('+','pitch-step','data-step="50" aria-label="Raise CW pitch by 50 Hz"','mini')}</div></div>
     <div class="pitch-control"><div><label class="label" for="air-speed">Key speed</label><output id="air-speed-output" for="air-speed"></output></div>
     <input type="range" data-rotary id="air-speed" min="5" max="80" step="1" aria-label="On air sending speed"></div></div>
-    <div class="transmit">${receiving(ui.s)?'':button(Object.keys(ui.s.orders).length?'Equip your station':'Get starter equipment','tab',`data-id="${Object.keys(ui.s.orders).length?'bench':'shop'}"`,'btn')}${button('Input settings','settings','aria-haspopup="dialog"','textbtn')}${button('Radio hiss','hiss',`aria-pressed="${ui.hiss === true}"`,'hiss-toggle')}</div>
+    <div class="transmit">${receiving(ui.s)?'':button(Object.keys(ui.s.orders).length?'Equip your station':'Get starter equipment','tab',`data-id="${Object.keys(ui.s.orders).length?'bench':'shop'}"`,'btn')}${button('Input settings','settings','aria-haspopup="dialog"','textbtn')}${button('Radio hiss','hiss',`aria-pressed="${ui.hiss === true}"`,'hiss-toggle')}<button type="button" class="hiss-adjust" data-act="hiss-settings" aria-label="Adjust radio hiss" title="Adjust radio hiss" aria-haspopup="dialog" aria-controls="hiss-dialog"><svg class="svg" aria-hidden="true"><use href="#i-sliders"></use></svg></button></div>
+    ${hissDialog(ui)}
     </section>${paddleControls}<p class="radio-note" data-face="note" role="status"></p>
     <div class="air-gear">${[0,2].map(slot=>{const item=equipment(ui.s.equipped[slot]?.id); return item ? `<button class="gear-details" data-act="details" data-id="${item.id}">${portrait(item)}<span>${esc(item.name)}</span></button>` : '';}).join('')}</div></div>`;
 }
@@ -90,31 +102,37 @@ export function shop(ui) {
     const used=Math.min(price,credits), due=price-used;
     return [used && fmt(used)+' cr',due && fmt(due)+' XP'].filter(Boolean).join(' + ') || '0 XP';
   };
-  const owned=items.filter(i=>i.slot===ui.slot && s.orders[i.id]);
-  const shelf=items.filter(i=>i.slot===ui.slot).map(item=>{
-    const bought=owned.includes(item), price=cost(s,item);
-    return `<article class="kit shelf"><button type="button" class="gear-details" data-act="details" data-id="${item.id}" aria-haspopup="dialog"><span class="portrait">${portrait(item)}</span><span class="label">${item.tier}</span><strong>${esc(item.name)}</strong></button>
-      ${bought ? '<span class="tiny">Owned</span>' : button(price ? `Buy · ${payment(price)}` : 'Claim · 0 XP','buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</article>`;
+  const shelf=items.filter(item=>item.slot===ui.slot).map(item=>{
+    const owned=!!s.orders[item.id], equipped=s.equipped[item.slot]?.id===item.id;
+    const price=cost(s,item);
+    return `<article class="kit shelf${owned?' owned':''}">
+      <button type="button" class="gear-details" data-act="details" data-id="${item.id}" aria-haspopup="dialog">
+        <span class="portrait">${portrait(item)}</span><span class="label">${esc(item.tier)}</span><strong>${esc(item.name)}</strong>
+        <span class="inspect">View capabilities <span aria-hidden="true">↗</span></span></button>
+      <div class="shelf-checkout">${owned ? `<span class="ownership">${equipped?'Equipped':'Owned'}</span>` :
+        button(price ? `Buy · ${payment(price)}` : 'Claim · 0 XP','buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</div></article>`;
   }).join('');
   const t=tiers.findIndex((_,level)=>items.some(i=>i.level===level && i.price>Math.max(0,...items.filter(j=>j.slot===i.slot && s.orders[j.id]).map(j=>j.price))));
   const bundle=t<0?[]:items.filter(i=>!i.spec && i.level===t && !s.orders[i.id] && cost(s,i)>0);
   const price=bundle.reduce((sum,i)=>sum+cost(s,i),0);
   const badges=ui.badges(ui.p);
-  return `<div class="wallet"><section class="card"><span class="label">Current XP</span><strong>${fmt(xp)} XP</strong><small class="tiny">Your leaderboard score</small></section>
-    <section class="card"><span class="label">Badge credits</span><strong>${fmt(credits)} cr</strong><small class="tiny">Applied first at checkout</small></section></div>
-    ${bundle.length?`<section class="card bundle"><div><h2>${tiers[t][0]} station</h2><p class="tiny">${bundle.map(i=>i.name).join(' · ')}</p></div>
-      ${button(`Buy set · ${payment(price)}`,'bundle',`data-tier="${t}" ${price>money?'disabled':''}`,'quiet')}</section>`:''}
-    <section class="card"><div class="head"><h2>Equipment shop</h2><span class="tiny">Upgrades cost the difference</span></div>
-    <nav class="tabs" aria-label="Shop categories">${slots.map((s,i)=>button(s,'category',`data-slot="${i}" ${ui.slot===i?'aria-current="page"':''}`,'')).join('')}</nav>
+  return `<div class="storefront"><header class="store-header"><div><h2>Equipment shop</h2><p>Upgrade your station for the difference in price.</p></div>
+    <div class="wallet"><div><span class="label">Available XP</span><strong>${fmt(xp)} XP</strong></div><div><span class="label">Badge credits</span><strong>${fmt(credits)} cr</strong></div></div></header>
+    ${bundle.length?`<section class="card bundle"><div class="bundle-art" aria-hidden="true">${bundle.map(portrait).join('')}</div>
+      <div class="bundle-info"><span class="label">Equipment set</span><h3>${esc(tiers[t][0])} station</h3><p class="tiny">${bundle.map(i=>esc(i.name)).join(' · ')}</p>
+      ${button(`Buy set · ${payment(price)}`,'bundle',`data-tier="${t}" ${price>money?'disabled':''}`,'quiet')}</div></section>`:''}
+    <section class="catalog" aria-label="Equipment catalog">
+    <nav class="tabs" aria-label="Shop categories">${slots.map((name,i)=>button(name,'category',`data-slot="${i}" ${ui.slot===i?'aria-current="page"':''}`,'')).join('')}</nav>
     <div class="inventory-grid">${shelf}</div></section>
     <section class="card badge-counter"><h2>Badge counter</h2><p class="panel-copy">Sell each badge once. Your achievement stays in Progress.</p>
-    ${badges.map(b=>`<div class="sale"><strong>${esc(b.title)}</strong>${s.sold.includes(b.id)?'<span class="tiny">Sold</span>':button(`Sell · ${badgePrice(b.id)} cr`,'sell',`data-id="${esc(b.id)}"`,'mini')}</div>`).join('') || '<p class="tiny">Earn badges in Listen and Send.</p>'}</section>`;
+    ${badges.map(b=>`<div class="sale"><strong>${esc(b.title)}</strong>${s.sold.includes(b.id)?'<span class="tiny">Sold</span>':button(`Sell · ${badgePrice(b.id)} cr`,'sell',`data-id="${esc(b.id)}"`,'mini')}</div>`).join('') || '<p class="tiny">Earn badges in RX and TX.</p>'}</section></div>`;
 }
 export function logbook(ui) {
   const cards=Object.entries(ui.s.cards).sort((a,b)=>b[1].at-a[1].at);
   const count=qslCount(ui.s);
   return `<div class="head"><h2>Contact log &amp; QSL wall</h2><span class="tiny">${fmt(count)} collected · ${count ? fmt(count*QSL_XP)+' XP earned' : QSL_XP+' XP per card'}</span></div>
-    <details class="card log-help"><summary>How contacts count</summary><p>Hear another operator on your frequency and send a reply within 90 seconds. Both stations receive one QSL for that pair of live sessions. Further exchanges in those sessions share the same card. A return signature adds a recording to it.</p><p>Copy the Reykjavík beacon code for one additional QSL per UTC day. Each new card earns ${QSL_XP} XP. The latest 80 recordings appear here, and earlier cards still count toward your total.</p></details>
+    <section class="card contact-guide"><h3>Make a two-way contact</h3><p>Tune both stations to the same frequency. One operator sends, and the other replies within 90 seconds of hearing them. Keep both radios on that frequency until the reply goes through. The contact then appears in both Logbooks automatically.</p>
+    <details class="log-help"><summary>How contacts count</summary><p>For example, TF3KBR sends CQ on 7.026 MHz. EA5ABC hears it and keys a reply 20 seconds later. Both receive a QSL worth ${QSL_XP} XP. More replies between those two live sessions use the same card. Signing a card adds a recording.</p><p>Copy the Reykjavík beacon code for one additional QSL per UTC day. The latest 80 recordings appear here. Earlier cards still count toward your total.</p></details></section>
     ${cards.length ? `<div class="record-grid">${cards.map(([id,c])=>{
       const stamp=new Date(c.at).toISOString();
       return `<article class="card"><div class="ticket ticket-full ${c.beacon?'':'remote'}"><span class="ticket-header">${c.beacon?'BEACON QSL':'TWO-WAY CW'}</span><b>${esc(c.from)}</b><span class="ticket-foot">${frequency(c.f)} MHz · ${c.beacon?'Reykjavík':'To '+esc(ui.call)}</span></div>

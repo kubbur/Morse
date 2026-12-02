@@ -172,6 +172,7 @@ function sanitizeRound(input, settings, endless, focus, listening) {
     heard: input.heard === true, assisted: introduction || !!recovery || input.assisted === true, introduction, recovery,
     ...(Number.isInteger(input.heardWpm) ? {heardWpm:integer(input.heardWpm,5,80,settings.wpm)} : {}),
     completed: input.completed === true, solved: input.solved === true,
+    ...(input.completed === true && input.answerRevealed === true ? {answerRevealed:true} : {}),
     awarded: integer(input.awarded, 0, 220, 0),
     clean: input.clean === true, hintOpen: input.hintOpen === true,
     saluteId: isSaluteId(input.saluteId) ? input.saluteId : '',

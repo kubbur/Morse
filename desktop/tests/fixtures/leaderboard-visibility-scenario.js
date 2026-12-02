@@ -13,7 +13,7 @@
   if (get('guidance-dialog').open) get('guidance-close').click();
   document.querySelector('.main-nav [data-view="journey"]').click();
   await wait(() => get('leaderboard-me').textContent.includes('30 leaderboard XP'), 'Old public score');
-  expect(get('leaderboard-me').textContent.includes('70 total XP'), 'Both amounts should be explained before consent');
+  expect(get('leaderboard-me').textContent.includes('70 available XP'), 'Both amounts should be explained before consent');
   open();
   const total = get('use-total-xp'), checkbox = get('list-on-leaderboard');
   expect(!total.hidden && total.textContent.includes('70') && checkbox.checked, 'Legacy sharing offers a separate lifetime choice');

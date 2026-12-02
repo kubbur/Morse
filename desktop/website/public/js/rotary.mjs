@@ -1,40 +1,74 @@
-// The range remains the focusable control, including the platform's keyboard and accessibility actions.
+// Keep the native range for keyboard and assistive technology. Pointer drags use
+// relative steps so touching a knob cannot jump to an absolute slider position.
 export function paintRotary(range) {
   const dial = range.closest('.rotary');
   if (!dial) return;
-  const fraction = (range.valueAsNumber - Number(range.min)) / (Number(range.max) - Number(range.min));
+  const span = Number(range.max) - Number(range.min);
+  const fraction = span > 0 ? (range.valueAsNumber - Number(range.min)) / span : 0;
   dial.style.setProperty('--angle', (-135 + 270 * fraction) + 'deg');
 }
 
 export function setupRotary(root) {
   for (const range of root.querySelectorAll('input[data-rotary]')) {
     if (range.closest('.rotary')) continue;
-    const wrap = document.createElement('span'), dial = document.createElement('span');
-    wrap.className = 'rotary-controls'; dial.className = 'rotary';
-    range.before(wrap); wrap.append(dial); dial.append(range);
+    const wrap = document.createElement('span'), dial = document.createElement('span'), buttons = document.createElement('span');
+    wrap.className = 'rotary-controls';
+    dial.className = 'rotary';
+    buttons.className = 'dial-buttons';
+    range.before(wrap);
+    wrap.append(dial, buttons);
+    dial.append(range);
     const label = range.labels?.[0]?.textContent || range.getAttribute('aria-label') || 'value';
-    const commit = () => range.dispatchEvent(new Event('change',{bubbles:true}));
-    const preview = () => { paintRotary(range); range.dispatchEvent(new Event('input',{bubbles:true})); };
+    const emit = name => range.dispatchEvent(new Event(name, {bubbles:true}));
+    const preview = value => {
+      const before = range.value;
+      range.value = value;
+      if (before !== range.value) emit('input');
+    };
     for (const sign of [-1,1]) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'dial-step'; button.textContent = sign < 0 ? '−' : '+';
-      button.setAttribute('aria-label',(sign < 0 ? 'Decrease ' : 'Increase ') + label);
-      button.onclick = () => { if (sign < 0) range.stepDown(); else range.stepUp(); preview(); commit(); };
-      if (sign < 0) wrap.prepend(button); else wrap.append(button);
+      button.setAttribute('aria-label', (sign < 0 ? 'Decrease ' : 'Increase ') + label);
+      button.onclick = () => {
+        if (range.disabled) return;
+        const before = range.value;
+        preview(range.valueAsNumber + sign * Number(range.step));
+        if (range.value !== before) emit('change');
+      };
+      buttons.append(button);
     }
-    let drag;
-    range.onpointerdown = e => {
-      if (drag || e.button !== 0) return;
-      e.preventDefault(); range.focus({preventScroll:true}); range.setPointerCapture(e.pointerId);
-      drag = {id:e.pointerId, y:e.clientY, x:e.clientX, value:range.valueAsNumber};
+    let drag = null;
+    dial.onpointerdown = event => {
+      if (drag || range.disabled || event.button !== 0) return;
+      event.preventDefault();
+      range.focus({preventScroll:true});
+      if (event.isTrusted) dial.setPointerCapture(event.pointerId);
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, value:range.valueAsNumber, touch:event.pointerType !== 'mouse', horizontal:false};
     };
-    range.onpointermove = e => {
-      if (drag?.id !== e.pointerId) return;
-      const steps = Math.round((drag.y - e.clientY + e.clientX - drag.x) / 4);
-      range.value = drag.value + steps * Number(range.step); preview();
+    dial.onpointermove = event => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (drag.touch && !drag.horizontal) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+        drag.horizontal = true;
+      }
+      const steps = drag.touch ? Math.trunc(dx / 16) : Math.trunc((dx - dy) / 8);
+      preview(drag.value + steps * Number(range.step));
     };
-    range.onpointerup = e => { if (drag?.id === e.pointerId) { drag = null; commit(); } };
-    range.onlostpointercapture = () => { if (drag) { range.value = drag.value; drag = null; preview(); } };
-    range.addEventListener('input', () => paintRotary(range)); paintRotary(range);
+    dial.onpointerup = event => {
+      if (drag?.id !== event.pointerId) return;
+      const changed = range.valueAsNumber !== drag.value;
+      drag = null;
+      if (changed) emit('change');
+    };
+    dial.onpointercancel = dial.onlostpointercapture = event => {
+      if (drag?.id !== event.pointerId) return;
+      const start = drag.value;
+      drag = null;
+      preview(start);
+    };
+    range.addEventListener('input', () => paintRotary(range));
+    paintRotary(range);
   }
 }

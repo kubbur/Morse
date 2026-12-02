@@ -13,7 +13,9 @@
   if(get('guidance-dialog').open) get('guidance-close').click();
   expect(document.querySelector('.main-nav button').textContent==='RX','Listen tab title');
   get('copy-pace').click(); await tick();
-  expect(document.activeElement===get('lab-timing-mode'),'Response timing shortcut');
+  expect(get('timing-dialog').open && !get('view-practice').hidden && document.activeElement===get('lab-timing-mode'),'Response timing opens over RX');
+  get('timing-dialog').querySelector('[data-close]').click(); await tick();
+  expect(get('settings-timing').contains(get('lab-timing-mode')),'Timing control returns to Settings');
   const keys=[...document.querySelectorAll('[data-setting]')].map(n=>n.dataset.setting);
   expect(keys.filter((k,i)=>keys.indexOf(k)!==i).every(k=>['wpm','farnsworth'].includes(k)),'Duplicate settings controls');
   expect(get('view-lab').contains(get('send-source')) && get('view-lab').contains(get('send-keyer')), 'Input settings placement');
@@ -71,7 +73,7 @@
     get('native-write').click(); await wait(()=>get('native-write').checked && !get('native-write').disabled,'Enable external typing');
     get('native-write').click(); await wait(()=>!get('native-write').checked && !get('native-write').disabled,'Stop external typing');
   }
-  tab('send'); const quick=get('send-setup'); quick.open=true;
+  tab('send'); const quick=get('send-setup'); expect(quick.tagName==='SECTION' && !quick.hidden,'Input and speed stays open');
   expect(!get('send-next') && get('send-decoded').textContent==='' && !get('send-marks'),'Redundant capture controls');
   expect([...quick.querySelectorAll('input,select')].map(n=>n.id).join(',')==='send-wpm,send-farnsworth,send-pitch,send-volume','Unexpected practice dial');
   expect(get('send-pitch').step==='50' && get('send-pitch').type==='range','Pitch control');
@@ -388,7 +390,7 @@
   get('progress-dialog').querySelector('[data-close]').click();
   if (fixture.mode !== 'mac-local') {
     get('refresh-leaderboard').click();
-    await wait(()=>get('leaderboard-me').textContent.includes('30 leaderboard XP') && get('leaderboard-me').textContent.includes(xpBeforeSharing.toLocaleString()+' total XP'),'Could not compare public and total XP');
+    await wait(()=>get('leaderboard-me').textContent.includes('30 leaderboard XP') && get('leaderboard-me').textContent.includes(xpBeforeSharing.toLocaleString()+' available XP'),'Could not compare public and total XP');
   }
   window.testComplete=true;
 })().catch(error=>{window.testFailure=error.message;});

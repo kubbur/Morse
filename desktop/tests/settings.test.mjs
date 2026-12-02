@@ -93,6 +93,7 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       ['browser','practice-update-scenario.js',1080,820],
       ['browser','practice-update-scenario.js',390,844],
       ['browser','practice-update-scenario.js',320,568],
+      ...[[1080,820],[390,844],[320,568]].map(size=>['browser','practice-controls-scenario.js',...size]),
       ['browser','shack-audio-scenario.js'],
       ['mac-website','shack-scenario.js'],
     ];
@@ -101,7 +102,7 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       const state=oldSave(), listing=scenario==='leaderboard-visibility-scenario.js';
       if (scenario==='shack-scenario.js') {state.profiles[0].stats.xp=13333;state.profiles[0].callsign='TF3KBR';state.profiles[0].shack=sanitizeShack({copied:alphabet,sent:alphabet.replace('E','')});}
       if (scenario==='sending-controls-scenario.js') state.profiles[0].stats.xp=4990;
-      if (scenario==='practice-update-scenario.js') {
+      if (['practice-update-scenario.js','practice-controls-scenario.js'].includes(scenario)) {
         const p=state.profiles[0];p.stats.xp=170000;p.callsign='TEST1';p.leaderboard=false;p.guidance.welcomed=true;
         p.shack=sanitizeShack({converted:p.stats.xp}); const gear=width>700?['kubbur-paddle','elecraft-kh1','2-0']:['0-0','1-0','2-0'];
         purchase(p.shack,gear,1);gear.forEach((id,slot)=>equip(p.shack,id,slot,2));

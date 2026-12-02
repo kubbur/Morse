@@ -278,6 +278,11 @@ function blockingPracticeDialog() {
 
 function focusAnswer({ select = false, fromDialog = null } = {}) {
   if (view !== 'practice' || document.hidden || blockingPracticeDialog() || !profile().round) return;
+  if (profile().round.answerRevealed) {
+    cancelAnswerFocus();
+    $('revealed-continue').focus({preventScroll:true});
+    return;
+  }
   if (!answerFocus || answerFocus.learnerId !== profile().id || fromDialog) {
     answerFocus = { learnerId: profile().id, fromDialog, opener: dialogOpeners.get(fromDialog) };
   }
@@ -715,14 +720,25 @@ function canOpenShack() {
   return shackUnlocked(storage.scoreTotal(profile()));
 }
 function updateShackTab() {
-  const xp = governingXP(profile()).toLocaleString() + " XP";
-  for (const label of document.querySelectorAll("[data-practice-xp]")) label.textContent = xp;
+  const label = $('practice-xp');
+  label.hidden = view !== 'practice' && view !== 'send';
+  label.textContent = governingXP(profile()).toLocaleString() + ' XP';
   $('nav-shack').hidden = !canOpenShack();
+}
+// A modal makes controls outside it inert. Keep the same escape button reachable
+// if a briefing or a course dialog opens while the screen is black.
+function placeThemeButton() {
+  const button = $('theme-toggle');
+  const home = $('practice-xp').parentElement;
+  const modal = state.theme === 'black' && (document.activeElement?.closest('dialog[open]') || $$('dialog[open]').at(-1));
+  const parent = modal || home;
+  if (button.parentElement !== parent) parent.insertBefore(button, modal ? null : $('practice-xp'));
 }
 function renderHeader() {
   updateShackTab();
   document.documentElement.dataset.theme = state.theme;
   document.body.dataset.activeView = view;
+  placeThemeButton();
   const nextTheme = {dark:'darker', darker:'black', black:'dark'}[state.theme];
   $('theme-toggle').innerHTML = icon(nextTheme === 'dark' ? 'sun' : 'moon');
   $('theme-toggle').setAttribute('aria-label', 'Switch to ' + nextTheme + ' theme');
@@ -769,6 +785,15 @@ function renderControls() {
   $('course-control').hidden = settings.lesson !== 'starter' || activity === 'endless' || stage?.audioCourse && !stage.audioAlphabet;
   $('course-plan').textContent = activity === 'guided' ? 'Start at any level, or adjust the number of course letters.' : 'Use the characters from your current course level.';
   $('course-level-control').hidden = activity !== 'guided';
+  const level = $('rx-level');
+  const source = activity === 'guided' ? $('lab-course-level') : $('lab-level');
+  $('rx-level-row').hidden = activity === 'endless';
+  if (level.dataset.source !== source.id) {
+    level.replaceChildren(...Array.from(source.options, option => option.cloneNode(true)));
+    level.dataset.source = source.id;
+    level.labels[0].textContent = activity === 'guided' ? 'Course level' : 'Answer length';
+  }
+  level.value = String(activity === 'guided' ? settings.courseLevel : settings.level);
   $('free-level-control').hidden = activity === 'guided' || activity === 'endless';
   $('endless-lock').hidden = profile().endless.unlocked;
   $('koch-control').hidden = settings.lesson !== 'koch';
@@ -894,7 +919,7 @@ function renderCopyPace() {
   const badge = $('copy-pace');
   badge.dataset.pace = pace;
   badge.innerHTML = `${icon(symbol, true)}<span>${label}</span>${icon('down', true)}`;
-  badge.title = `${description} Open response timing in Settings.`;
+  badge.title = `${description} Adjust response timing.`;
   badge.setAttribute('aria-label', `${label}. Adjust response timing. Current goal ${goal} seconds per letter. ${adaptive ? 'Adaptive' : 'Fixed'} mode.`);
   $$('[data-value="recallSeconds"]').forEach(output => { output.textContent = goal; });
   $$('[data-timing-description]').forEach(output => { output.textContent = adaptive ? 'Adjusts after every four accurate first-listen answers. Uses your recent response times. Moving the slider switches to Fixed.' : 'Your chosen window stays fixed. Type along, or head-copy the whole group before typing.'; });
@@ -953,8 +978,12 @@ function renderPractice() {
   const draft = round?.completed ? '' : round?.draft || '';
   if (input.value !== draft) input.value = draft;
   input.disabled = !round;
-  $('round-result').hidden = !round?.completed;
-  $('answer-form').hidden = false;
+  const revealed = !!round?.answerRevealed;
+  $('revealed-answer').hidden = !revealed;
+  $('revealed-target').textContent = revealed ? round.target : '';
+  $('answer').readOnly = revealed;
+  $('round-result').hidden = !round?.completed || revealed;
+  $('answer-form').hidden = revealed;
   $('hint-panel').hidden = !round?.hintOpen || round.completed;
   $('hint-button').setAttribute('aria-expanded', String(Boolean(round?.hintOpen && !round.completed)));
   $('skip-button').disabled = Boolean(round?.completed);
@@ -974,7 +1003,7 @@ function renderPractice() {
       if (round.clean && copyResponses(round).some(ms => ms !== null && ms > responseGoal(p) * 1000)) $('answer-feedback').classList.add('slower');
       $('result-copy').innerHTML = `<span class="answer-reveal">✓ ${answer}</span><span>· +${round.awarded} XP</span>${round.speedBonus ? `<span class="quick-bonus">(${round.speedBonus} for quick copy)</span>` : ''}`;
     } else {
-      $('answer-feedback').textContent = 'Answer shown. Enter starts the next signal.';
+      $('answer-feedback').textContent = revealed ? 'Choose Continue when you’re ready.' : 'Answer shown. Enter starts the next signal.';
       $('result-copy').innerHTML = `<span>The signal was</span><span class="answer-reveal">${answer}</span><span>· No points lost</span>`;
     }
   } else if (round?.attempts) {
@@ -984,7 +1013,8 @@ function renderPractice() {
   } else {
     $('answer-feedback').textContent = round?.introduction ? `New ${/^[A-Z]$/.test(round.target) ? 'letter' : 'sound'} ${round.target}. Listen, then type ${round.target}.` : round?.heard ? 'Type what you hear.' : 'Press Play once, then listen and type.';
   }
-  if (listening) {
+  if (revealed) $('answer-feedback').textContent = 'Answer revealed. Choose Continue when ready.';
+  else if (listening) {
     $('answer-feedback').textContent = round.completed ? round.byEarComplete ? 'Six letters copied by ear. Back to your course…' : round.byEarDeferred ? listening.maintenance ? 'Refresher paused. Back to course practice. Progress saved.' : 'Guided practice before the next attempt. Progress saved.' : round.solved ? round.clean && !round.visualUsed ? 'Copied by ear. Next signal…' : 'Assisted copy. Next signal…' : 'Review the pattern. Next signal…' : 'Copy by ear. Accuracy goal; no time limit.';
   }
 
@@ -1128,7 +1158,7 @@ function renderJourney() {
   $('listen-progress-panels').hidden = send;
   $('progress-listen').setAttribute('aria-pressed', String(!send));
   $('progress-send').setAttribute('aria-pressed', String(send));
-  $('progress-total').textContent = `${governingXP(p).toLocaleString()} total XP · ${badges.size} badges`;
+  $('progress-total').textContent = `${governingXP(p).toLocaleString()} available XP · ${badges.size} badges`;
   const unlocked = canOpenShack(), lockMessage = `The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime XP`;
   $('progress-total').disabled = !unlocked;
   $('progress-total').title = unlocked ? 'Open The Shack' : lockMessage;
@@ -1164,7 +1194,7 @@ function renderJourney() {
   if (progressReturn === 'shack' && !unlocked) progressReturn = 'practice';
   back.dataset.view = progressReturn;
   back.textContent = '← Back to ' + ({practice:'RX',send:'TX',shack:'The Shack',lab:'Settings'}[progressReturn] || 'RX');
-  $('stats-grid').innerHTML = cards.map(([label, value, caption]) => `<article class="card stat-card"><span class="eyebrow">${label}</span><strong>${value}</strong><p>${caption}</p></article>`).join('') + `<button type="button" class="card stat-card shack-xp" data-view="shack" ${unlocked ? '' : 'disabled'}><span class="eyebrow">TOTAL XP</span><strong>${governingXP(p).toLocaleString()} XP</strong><span>${unlocked ? 'Open The Shack →' : lockMessage}</span></button>`;
+  $('stats-grid').innerHTML = cards.map(([label, value, caption]) => `<article class="card stat-card"><span class="eyebrow">${label}</span><strong>${value}</strong><p>${caption}</p></article>`).join('') + `<button type="button" class="card stat-card shack-xp" data-view="shack" ${unlocked ? '' : 'disabled'}><span class="eyebrow">AVAILABLE XP</span><strong>${governingXP(p).toLocaleString()} XP</strong><span>${unlocked ? 'Open The Shack →' : lockMessage}</span></button>`;
   const activity = send ? sendingDays : stats.days;
   const verb = send ? 'sent' : 'copied';
   $('week-unit').textContent = send ? 'Sent signals' : 'Copied signals';
@@ -1351,7 +1381,7 @@ async function refreshLeaderboard(force = false) {
       listing?.visible === false ? `${callsign} · hidden` : `${callsign} · outside the displayed rankings`;
     const change = row.visibilityQueue?.find(intent => intent.call === callsign);
     const status = change ? (change.visible ? ' · Waiting to show on the website' : ' · Waiting to hide on the website') : !p.leaderboard ? ' · Sharing off' : pendingXP ? ` · ${pendingXP.toLocaleString()} XP waiting to upload` : !row.listings ? ' · Only eligible shared results count. You can include earlier XP in Saved progress.' : '';
-    $('leaderboard-me').textContent = callsign ? `${comparison} · ${governingXP(p).toLocaleString()} total XP${status}` : '';
+    $('leaderboard-me').textContent = callsign ? `${comparison} · ${governingXP(p).toLocaleString()} available XP${status}` : '';
     $('leaderboard-message').textContent = result.entries.length ? 'Top 50 stations' : 'No leaderboard entries yet.';
     leaderboardUpdated = Date.now();
   } catch { publicOperators.clear(); $('leaderboard-rows').replaceChildren(); $('leaderboard-message').textContent = 'The leaderboard is offline. Your progress stays saved here.'; }
@@ -1683,6 +1713,7 @@ function playRound({ slower = false } = {}) {
 }
 
 function playOrPause() {
+  if (profile().round?.answerRevealed) { focusAnswer(); return; }
   if (nextSignalTimer !== null || playing && ['round', 'celebration', 'review'].includes(playingKind)) {
     stopPlayback();
     renderPractice();
@@ -1848,7 +1879,7 @@ function checkAnswer(event) {
   event?.preventDefault();
   const p = profile();
   const round = p.round;
-  if (!round) return;
+  if (!round || round.answerRevealed) return;
   if (playingKind === 'review') { focusAnswer(); return; }
   if (recoveryCharacter(round)) { showLessonGuidance(); return; }
   if (round.completed) { nextRound(); return; }
@@ -2008,9 +2039,9 @@ $('answer').addEventListener('input', event => {
     return;
   }
   if (round.completed) {
-    if (celebrating || playingKind === 'review') {
+    if (round.answerRevealed || celebrating || playingKind === 'review') {
       event.target.value = '';
-      focusAnswer();
+      if (!round.answerRevealed) focusAnswer();
       return;
     }
     if (normalizeText(event.target.value)) nextRound({ draft: event.target.value });
@@ -2037,8 +2068,15 @@ $('answer').addEventListener('compositionend', () => { composing = false; setTim
 $('answer-form').addEventListener('submit', checkAnswer);
 $('play-signal').addEventListener('click', playOrPause);
 $('copy-pace').addEventListener('click', () => {
-  changeView('lab');
-  $('lab-timing-mode').focus();
+  $('timing-popup-body').append($('response-timing-controls'));
+  openDialog('timing-dialog');
+  $('lab-timing-mode').focus({preventScroll:true});
+});
+$('timing-dialog').addEventListener('close', () => {
+  if (!$('timing-dialog').open) $('settings-timing').append($('response-timing-controls'));
+});
+$('rx-level').addEventListener('change', event => {
+  changeSettings({[isGrowingCourse(profile().settings) ? 'courseLevel' : 'level']:Number(event.target.value)});
 });
 $('mastery-info').addEventListener('click', () => {
   if (profile().focus?.active) { showLessonGuidance({ reference: true }); return; }
@@ -2096,12 +2134,17 @@ $('slower-button').addEventListener('click', () => playRound({ slower: true }));
 $('reveal-button').addEventListener('click', () => {
   stopPlayback();
   const p = profile();
-  if (!p.round) return;
+  if (!p.round || p.round.completed) return;
+  cancelAnswerFocus();
   p.round.assisted = true;
+  p.round.answerRevealed = true;
   completeListening(p);
   persist();
   render();
-  focusAnswer({ select: true });
+  $('revealed-continue').focus({preventScroll:true});
+});
+$('revealed-continue').addEventListener('click', () => {
+  if (profile().round?.answerRevealed) nextRound();
 });
 $('lab-test').addEventListener('click', preview);
 $('choose-lesson').addEventListener('click', () => openDialog('activity-dialog'));
@@ -2114,6 +2157,10 @@ $('skip-briefing').onclick = () => {
   if (!p.guidance.seen.includes(key)) p.guidance.seen.push(key);
   $('skip-callsign').click(); persist();
 };
+const themeDialogObserver = new MutationObserver(records => {
+  if (state.theme === 'black' && records.some(record=>record.target.matches('dialog'))) placeThemeButton();
+});
+themeDialogObserver.observe(document.body, {subtree:true, attributes:true, attributeFilter:['open']});
 $('theme-toggle').addEventListener('click', () => { state.theme = ({dark:'darker', darker:'black', black:'dark'})[state.theme]; persist(); renderHeader(); });
 $('open-progress').addEventListener('click', () => { openDialog('progress-dialog'); void refreshService(); });
 $('open-help').addEventListener('click', () => openDialog('help-dialog'));
@@ -2304,7 +2351,7 @@ document.addEventListener('keydown', event => {
   if (event.code === 'Space' && !typing && event.target.tagName !== 'BUTTON' && view === 'practice') {
     event.preventDefault(); playOrPause();
   }
-  if (event.key === 'Enter' && view === 'practice' && profile().round?.completed && event.target.tagName !== 'BUTTON') {
+  if (event.key === 'Enter' && view === 'practice' && profile().round?.completed && !typing && event.target.tagName !== 'BUTTON') {
     event.preventDefault(); nextRound();
   }
 });

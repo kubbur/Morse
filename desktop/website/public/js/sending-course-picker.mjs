@@ -8,13 +8,31 @@ export class SendingCoursePicker {
   constructor(sender) {
     this.sender = sender;
     this.offered = new Set();
-    byId('tx-course-picker').onclick = () => byId('tx-courses-dialog').showModal();
-    byId('tx-course-guided').onclick = () => {
-      byId('tx-courses-dialog').close();
-      this.save({course:'guided'});
-      this.offer(this.sender.stage.level);
+    const dialog = byId('tx-courses-dialog'), activity = byId('tx-activity'), level = byId('tx-picker-level');
+    const showChoices = () => {
+      byId('tx-picker-level-row').hidden = activity.value !== 'guided';
+      byId('tx-edit-calls').hidden = activity.value !== 'callsigns';
     };
-    byId('tx-course-custom').onclick = () => { byId('tx-courses-dialog').close(); this.edit('list'); };
+    byId('tx-course-picker').onclick = () => {
+      const source = byId('send-level');
+      level.replaceChildren(...Array.from(source.children, option => option.cloneNode(true)));
+      level.value = String(this.sender.getProfile().sending.level);
+      activity.value = this.sender.stage.level ? 'guided' : 'callsigns';
+      showChoices();
+      dialog.showModal();
+    };
+    activity.onchange = showChoices;
+    byId('tx-picker-done').onclick = () => {
+      const sending = this.sender.getProfile().sending;
+      dialog.close();
+      if (activity.value === 'guided') {
+        if (this.sender.stage.level === Number(level.value)) return;
+        sending.practice = sanitizePractice({...sending.practice, course:'guided'});
+        this.sender.selectLevel(Number(level.value));
+      } else if (!sending.practice?.list?.length) this.edit('list');
+      else if (this.sender.stage.level) this.save({course:'callsigns'});
+    };
+    byId('tx-edit-calls').onclick = () => { dialog.close(); this.edit('list'); };
     byId('tx-personalise').onclick = () => this.edit(this.key);
     byId('tx-random-calls').onclick = () => {
       const values = randomPracticeCalls();
@@ -45,7 +63,7 @@ export class SendingCoursePicker {
     this.key = stage.level === 0 ? 'list' : fields.get(stage.level);
     byId('tx-personalise').hidden = !this.key;
     byId('tx-personalise').textContent = titles[this.key] || '';
-    byId('tx-course-picker').textContent = stage.level === 0 ? 'Custom callsigns' : 'Guided courses';
+    byId('tx-course-name').textContent = stage.level === 0 ? 'Custom callsigns' : 'Guided courses';
     byId('tx-level-row').hidden = stage.level === 0;
   }
   offer(level) {

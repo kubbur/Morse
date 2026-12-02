@@ -111,7 +111,7 @@ try {
   checked('save and sound preferences survive a full application quit and restart');
   await page.locator('.main-nav [data-view="send"]').click();
   assert.equal(await page.locator('#send-connect').isVisible(),false);
-  await page.locator('#send-setup summary').click();
+  assert.ok(await page.locator('#send-setup-title').isVisible());
   assert.deepEqual(await page.locator('#send-setup input').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-wpm','send-farnsworth','send-pitch','send-volume']);
   await page.locator('#send-pitch').focus(); await page.keyboard.press('ArrowRight');
   assert.equal((await saved(page)).settings.tone,800);

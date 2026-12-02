@@ -2,7 +2,7 @@ import { setupRotary, paintRotary } from './rotary.mjs';
 import { sanitizeShack, items, equipment, cost, resalePrice, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validRhythm, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, limitWpm, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
 import { timeline, timing } from './morse.mjs';
 import { decodeSending, sendingGapType } from './sending.mjs';
-import { BandRadio, Receiver } from './shack-radio.mjs';
+import { BandRadio, Receiver, hissSettings } from './shack-radio.mjs';
 import { drawGear } from './shack-gear.mjs';
 import { heading, air, bench, shop, logbook, activity, button, tabs, esc, paddleControls } from './shack-views.mjs';
 
@@ -22,11 +22,12 @@ export class ShackUI {
   constructor(options) {
     Object.assign(this,options);
     this.tab='air'; this.slot=0; this.f=SLOW_CW_CALLING_KHZ; this.edges=[]; this.monitor=false;
-    this.hiss=false; this.qslVisit=0;
+    this.hiss=false; this.hissOptions=hissSettings(); this.qslVisit=0;
     this.groupSpeeds=new Map();
     this.txEdges=[]; this.txText='';
     try {
       this.hiss=localStorage.getItem(hissPreference)==='1';
+      this.hissOptions=hissSettings(JSON.parse(localStorage.getItem(hissPreference+'.settings') || '{}'));
       for (const group of speedGroups) {
         const saved=Number(localStorage.getItem(group.preference));
         if (Number.isInteger(saved) && saved===limitWpm(group,saved)) this.groupSpeeds.set(group,saved);
@@ -42,7 +43,20 @@ export class ShackUI {
     this.sinks.air.limitWpm=wpm=>this.onAirWpm(wpm);
     this.root.addEventListener('click',e=>{const el=e.target.closest('button[data-act]'); if(el) void this.act(el);});
     this.root.addEventListener('submit',e=>{e.preventDefault();this.submit(e.target);});
-    this.root.addEventListener('input',e=>{if(e.target.matches('[data-dial]')) this.tune(Number(e.target.value));});
+    this.root.addEventListener('input',e=>{
+      const input=e.target;
+      if (input.matches('[data-dial]')) this.tune(Number(input.value));
+      if (input.matches('[data-hiss]')) {
+        this.hissOptions=hissSettings({...this.hissOptions,[input.dataset.hiss]:input.valueAsNumber});
+        input.closest('.hiss-setting').querySelector('output').value=input.value+' '+input.dataset.unit;
+        this.updateHiss();
+      }
+    });
+    this.root.addEventListener('change',e=>{
+      if (e.target.matches('[data-hiss]')) {
+        try {localStorage.setItem(hissPreference+'.settings',JSON.stringify(this.hissOptions));} catch { /* Device storage is optional. */ }
+      }
+    });
     this.bindDrag();
     this.bindKnob();
     // A deep link can open before Safari allows audio. Retry on the next station gesture.
@@ -177,7 +191,7 @@ export class ShackUI {
       if (listen) this.unlockReceiver();
       else { this.receiver.stop(); void this.receiver.audio.release(); this.band.heard=null; }
     }
-    this.receiver.setHiss(this.hiss && this.monitor && this.band.state==='live');
+    this.updateHiss();
     if (this.tab!=='air') return;
     const q=s=>this.root.querySelector(s), face=n=>q('[data-face="'+n+'"]');
     if (!face('frequency')) return;
@@ -212,9 +226,12 @@ export class ShackUI {
     const list=q('[data-band]'), html=activity(this);
     if (html!==this.bandHTML || list!==this.bandNode) {this.bandHTML=html;this.bandNode=list;list.innerHTML=html;}
   }
+  updateHiss() {
+    this.receiver.setHiss(this.hiss && this.monitor && this.band.state==='live',this.hissOptions);
+  }
   unlockReceiver() {
     void this.receiver.unlock().then(()=>{
-      if (this.monitor) this.receiver.setHiss(this.hiss && this.band.state==='live');
+      if (this.monitor) this.updateHiss();
     }).catch(()=>{if (this.monitor) this.message('Tap the radio to enable receiver audio.');});
   }
   async checkSignatures(visit) {
@@ -395,13 +412,18 @@ export class ShackUI {
       return;
     }
     if (act==='pitch-step') {this.setPitch(this.sender.settings.tone+Number(el.dataset.step));return;}
+    if (act==='hiss-settings') {this.root.querySelector('#hiss-dialog').showModal();return;}
+    if (act==='hiss-done') {this.root.querySelector('#hiss-dialog').close();return;}
     if (act==='hiss') {
       this.hiss=!this.hiss;
       try { localStorage.setItem(hissPreference,this.hiss?'1':'0'); } catch { /* Keep the choice for this session. */ }
       this.updateReceiver();return;
     }
     if (act==='progress') {this.go('journey');return;}
-    if (act==='category') {this.slot=Number(el.dataset.slot);this.render();return;}
+    if (act==='category') {
+      this.slot=Number(el.dataset.slot);this.render();
+      this.root.querySelector('[data-act="category"][aria-current="page"]').focus({preventScroll:true});return;
+    }
     if (act==='equip' || act==='unequip') {this.move(id,act==='equip'?equipment(id)?.slot:null);return;}
     if (act==='tune' || act==='step') {
       if (this.tab!=='air') this.mount('air');
