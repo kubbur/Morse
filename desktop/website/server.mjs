@@ -9,6 +9,7 @@ import { practiceWorker } from './lib/offline-worker.mjs';
 import { Exchange } from './lib/exchange.mjs';
 import { SyncStore, SyncError, credential, syncCookie } from './lib/sync-store.mjs';
 import { parseProgressJson } from './public/js/import-validation.mjs';
+import webPackage from './package.json' with { type: 'json' };
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const normalizeIp = address => address?.startsWith('::ffff:') ? address.slice(7) : address;
@@ -213,7 +214,7 @@ export async function createApp(config = configuration(), { log = console.warn, 
     try { path = decodeURIComponent(req.url.split('?')[0]); } catch { return reject(400, 'Invalid path'); }
     if (path === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(req.method === 'HEAD' ? undefined : '{"status":"ok","application":"morse","version":"1.0.0"}');
+      return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ status: 'ok', application: 'morse', version: webPackage.version }));
     }
     const legacyMove = !!previousHost && req.headers.host === previousHost;
     const movePage = path === '/move-progress' || path === '/move-progress.html';

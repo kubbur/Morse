@@ -11,7 +11,7 @@ export async function stageApp(target = stage) {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const { devDependencies, scripts, ...runtime } = pkg;
   await writeFile(join(target, 'package.json'), JSON.stringify(runtime, null, 2) + '\n');
-  const bundledPaths = ['src', 'assets', 'website/public', 'website/lib', 'website/server.mjs', 'website/THIRD-PARTY-LICENSES.md'];
+  const bundledPaths = ['src', 'assets', 'website/public', 'website/lib', 'website/server.mjs', 'website/package.json', 'website/THIRD-PARTY-LICENSES.md'];
   for (const part of bundledPaths) {
     await cp(join(root, part), join(target, part), {
       recursive: true,

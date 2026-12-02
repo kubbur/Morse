@@ -1,4 +1,4 @@
-// Publish the two tested artifacts of one Dev run using the existing Mac Keychain signer.
+// Publish both tested apps and their matching website using the Mac Keychain signer.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -45,14 +45,25 @@ try {
     assert.equal(await digest(file),build.sha256);
     files.push(file, join(work,'appcast-mac-' + arch + '.xml'));
   }
-  if (webPath) {
-    const web = resolve(webPath);
-    assert.equal(basename(web),'Morse-'+version+'-web.zip','Website archive must match the tested build');
-    const manifest = JSON.parse(execFileSync('unzip',['-p',web,'Morse-web/package.json'],{encoding:'utf8'}));
-    assert.equal(manifest.version,version);
-    assert.match(execFileSync('unzip',['-p',web,'Morse-web/Dockerfile'],{encoding:'utf8'}),/^ENV MORSE_PUBLIC_ORIGIN=https:\/\/morse-dev\.kubbur\.digital$/m);
-    files.push(web);
+  const webName = 'Morse-' + version + '-web.zip';
+  const {artifacts} = JSON.parse(gh('api', api + '/actions/runs/' + runId + '/artifacts?per_page=100'));
+  let web;
+  if (artifacts.some(artifact => artifact.name === 'Morse-web')) {
+    const dir = join(work, 'website');
+    gh('run','download',runId,'--repo',repo,'--name','Morse-web','--dir',dir);
+    web = join(dir, webName);
+    const hash = await digest(web);
+    assert.equal(await readFile(web + '.sha256','utf8'), hash + '  ' + webName + '\n', 'Incorrect website checksum');
+    if (webPath) assert.equal(await digest(resolve(webPath)), hash, 'Local website differs from this Actions run');
+  } else {
+    assert.ok(webPath, 'This older run has no website artifact. Supply its matching ZIP using --web-zip.');
+    web = resolve(webPath);
   }
+  assert.equal(basename(web), webName, 'Website archive must match the tested build');
+  const manifest = JSON.parse(execFileSync('unzip',['-p',web,'Morse-web/package.json'],{encoding:'utf8'}));
+  assert.equal(manifest.version,version);
+  assert.match(execFileSync('unzip',['-p',web,'Morse-web/Dockerfile'],{encoding:'utf8'}),/^ENV MORSE_PUBLIC_ORIGIN=https:\/\/morse-dev\.kubbur\.digital$/m);
+  files.push(web);
   const buildDir = join(root,'build');
   await mkdir(buildDir,{recursive:true});
   // Sign using the publishing Mac. CI only receives a public key.

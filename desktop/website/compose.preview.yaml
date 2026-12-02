@@ -1,0 +1,33 @@
+name: morse-trainer-dev
+services:
+  app:
+    image: morse-web:${MORSE_IMAGE_TAG:?Set the version from the web ZIP}
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MORSE_HOST_PORT:?Set the inspected loopback port}:8000"
+    env_file: ${MORSE_ENV_FILE:-.env}
+    environment:
+      MORSE_MODE: production
+      MORSE_PUBLIC_ORIGIN: ${MORSE_PUBLIC_ORIGIN:?Set the exact public HTTPS origin}
+      MORSE_TRUSTED_PROXY_IP: ${MORSE_TRUSTED_PROXY_IP:-}
+      MORSE_EDGE_IP: ${MORSE_EDGE_IP:-}
+      MORSE_SYNC_PATH: /data/sync.sqlite
+      PORT: "8000"
+    volumes:
+      - sync-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+volumes:
+  sync-data: {}

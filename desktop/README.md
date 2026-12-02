@@ -15,7 +15,7 @@ npm start
 
 The web server takes its proxy and edge addresses from `MORSE_TRUSTED_PROXY_IP` and `MORSE_EDGE_IP`. Configure a previous HTTPS origin through `MORSE_LEGACY_ORIGINS` when moving browser saves. If multiple origins are listed, select the source with `MORSE_MOVE_FROM_ORIGIN`.
 
-To package the Dev website, run `python3 scripts/website-package.py /path/to/deployed-website --dev`. The image sets `MORSE_PUBLIC_ORIGIN=https://morse-dev.kubbur.digital`. Use the Dev container's own persistent data volume and database. Profiles, recovery codes, the leaderboard and live CW rooms belong to that deployment. Configure its reverse proxy to stream room feeds without buffering.
+Each combined Mac build also produces a `Morse-web` Actions artifact. Hand the inner `Morse-<version>-web.zip` to the website operator. It includes the complete website, Dockerfile, preview Compose file and deployment instructions. The adjacent `.sha256` verifies the download. To reproduce it from a clean checkout, run `python3 scripts/website-package.py --version VERSION` using the matching Mac version. The Dev image defaults to `https://morse-dev.kubbur.digital`. A private preview supplies its own exact HTTPS origin and isolated SQLite volume. See [the deployment handoff](website/DEPLOY.md).
 
 The first Mac Dev build using this hostname starts with a fresh local profile in `Morse Development/morse-dev.kubbur.digital`. Earlier Dev builds keep their saves in the parent directory. To restore existing Dev progress, use a pairing link or recovery code from the Dev service.
 
@@ -47,7 +47,7 @@ Morse checks GitHub for the matching product and architecture. The first build t
 
 Choose **Settings → Updates → Channel** beside the installed version. **Morse.app** follows Stable releases from `main`. **Morse Dev.app** follows signed prereleases from `dev`. Selecting the other channel offers its ZIP for your Mac. Both apps can run together and each updates its own installation. To move from an older Dev build named Morse.app, install Morse Dev.app from the ZIP once. It opens the existing Dev practice profile.
 
-Every Mac workflow run on `dev` builds the next patch version with a numbered `-dev.N` suffix for Apple Silicon and Intel. After both jobs pass, run `node scripts/publish-dev.mjs RUN_ID` from `desktop/` on the publishing Mac. It downloads that run’s archives, verifies their hashes and versions, signs their update feeds with the existing Keychain key, and publishes a GitHub prerelease pinned to the tested commit. Testers receive the build once publication succeeds.
+Every build on `dev` uses the same numbered `-dev.N` version for Apple Silicon, Intel and web. Once the run passes, run `node scripts/publish-dev.mjs RUN_ID` from `desktop/` on the publishing Mac. It downloads all three archives from that run, verifies their checksums and versions, signs both app update feeds with the existing Keychain key, and publishes the GitHub prerelease at the tested commit. The Dev updater discovers published, signed builds. Operators can download the web ZIP from Actions as soon as the website job passes.
 
 Stable builds embed the release public key in `assets/sparkle-public-key.txt`. The development and test builds can use `MORSE_UPDATE_PUBLIC_KEY_FILE` for a separate key. The optional `MORSE_SPARKLE_ARCHIVE` selects an offline copy of the pinned SDK.
 

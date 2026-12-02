@@ -1,7 +1,11 @@
 {
-  ".env.example": "c22c312d8d41ca835e65f0934e02f8398ca39b75ea043677b856a2ecb6af95fd",
+  ".dockerignore": "00f15befd2f405d46b1e05765497aa19732fe39371bceb9d4cc817a84c8a535f",
+  ".env.example": "6107afa66b5ac1228b387ea822584e0352253098b2f0b74d51fe6f2c5070b4f9",
   "ACCOUNTS.md": "201208fd700035b2830b9027b4562e8210a3fcabf9bc1ed50e88511199c7d62a",
+  "DEPLOY.md": "721aa5b250bc89784bac880fb7faa0d8ec92c5719eb88b33b8801742569bffc1",
+  "Dockerfile": "7d6869a5eb39e90429cdc769e833bc5f4109615194770ddc14c1463218540f64",
   "THIRD-PARTY-LICENSES.md": "58dcf159e7ca834e1a5bccc8b6d870aca302d575851c10d8c8c24016f4f8adcd",
+  "compose.preview.yaml": "73e99fb76c4c0f218635e7ce6ce40875cdb9fe3ce6d02570c9158430ff466b15",
   "lib/accounts.mjs": "8e542654c497f193ae2309c7ce56e2715ee6c2bfa17876add1a3010854850356",
   "lib/exchange.mjs": "d5b4f0d9c13b27e00d20487a91ca96d996b2a57d8d528c62561e1ce40a86bace",
   "lib/offline-worker.mjs": "0efbafbfb4d7a0f52e8ff037dc16fdb59da6c4135ec8bd2e66a752d5e339d0f0",
@@ -70,5 +74,5 @@
   "public/move-progress.html": "46927caac060b9f84cd8f02dc88a4174124b2eb4e7830461b0534fd86a719807",
   "public/shack.css": "371d5efde2ad081d4daf6e089ba264bee0b327e1d30530b9369382327cc33621",
   "public/shopkeeper.png": "b5f195d1232ef7b770dc60c5a59ec083c3e2b6a379ecd0806aa863b936167d14",
-  "server.mjs": "fddb80ff3d8501b64acbe08ff0d24a676bec17a8f41debcfe7da7e031bac7d02"
+  "server.mjs": "49488f32559a169622d2d1c81974b94727dc0a0735f8c54fb45bc96ccf91c0bf"
 }
