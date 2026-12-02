@@ -2,6 +2,13 @@ window.addEventListener('error', event => { window.testFailure = event.message |
 window.addEventListener('unhandledrejection', event => { window.testFailure = event.reason?.message || 'Promise rejected'; });
 
 const config = window.fixture;
+if (config.midi) {
+  const port={id:'demo',name:'Test MIDI paddle',state:'connected'};
+  const access={inputs:new Map([[port.id,port]])};
+  Object.defineProperty(navigator,'requestMIDIAccess',{value:async()=>access});
+  window.testMidi=(note,down)=>port.onmidimessage?.({data:Uint8Array.from([down?144:128,note,down?100:0])});
+  localStorage.setItem('morse.send-input.v1','keyboard');
+}
 // This offscreen WebView does not provide a foreground display clock.
 window.requestAnimationFrame=fn=>setTimeout(()=>fn(performance.now()),10);
 window.cancelAnimationFrame=clearTimeout;
@@ -20,6 +27,7 @@ function snapshot() { return { connected:true, profile:serverProfile, seq:0, rev
 const listing = { visible:null, revision:0, xp:30 };
 function exchange(action,body) {
   requests.push(action);
+  if (action==='shack/presence') return {online:testBandMembers.size,arrivals:window.testArrivals || 0,instance:'test-relay'};
   if (action==='shack/open' || action==='shack/poll') {
     if (window.testBandOnline===false) return {status:503,error:'Test relay offline'};
     const token=action==='shack/open'?'room-'+(++roomNumber):body.token;

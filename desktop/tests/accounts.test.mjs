@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,randomBytes,sign} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {Exchange} from '../website/lib/exchange.mjs';
+import {Accounts,accountConfig} from '../website/lib/accounts.mjs';
+import {newProfile} from '../website/public/js/progress.mjs';
+import {syncProfile} from '../website/public/js/sync-data.mjs';
+
+const webRequire=createRequire(new URL('../website/package.json',import.meta.url));
+const origin='https://practice.example';
+const env={ENABLE_ACCOUNT_SIGNIN:'true',PRIVACY_CONTACT:'operator@example.test',PRIVACY_NOTICE_URL:origin+'/privacy',BACKUP_RETENTION_DAYS:'14',
+  GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-secret',GOOGLE_CALLBACK_URL:origin+'/api/v2/account/callback'};
+test('self-hosted accounts are off by default and need an exact origin and a declared retention policy',()=>{
+  assert.equal(accountConfig({},origin),null);
+  assert.throws(()=>accountConfig({...env,GOOGLE_CALLBACK_URL:'https://other.example/'},origin));
+  assert.throws(()=>accountConfig({...env,PASSKEY_RP_ID:'other.example'},origin));
+  assert.throws(()=>accountConfig({...env,BACKUP_RETENTION_DAYS:undefined},origin));
+  assert.throws(()=>accountConfig({...env,BACKUP_RETENTION_DAYS:''},origin));
+  assert.equal(accountConfig(env,origin).days,14);
+});
+test('verified Google identity links local progress, restores it on a new device, exports it and is erased with the save',async t=>{
+  const jose=await import(webRequire.resolve('jose'));
+  const {privateKey,publicKey}=await jose.generateKeyPair('RS256');
+  const googleKeys=jose.createLocalJWKSet({keys:[{...await jose.exportJWK(publicKey),alg:'RS256',kid:'test'}]});
+  const exchange=new Exchange(':memory:');t.after(()=>exchange.close());
+  let nonce,challenge,wrongNonce=false;
+  const tokenFetch=async (url,{body})=>{
+    assert.equal(url,'https://oauth2.googleapis.com/token');
+    assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'),challenge);
+    const id_token=await new jose.SignJWT({nonce:wrongNonce?'expired':nonce})
+      .setProtectedHeader({alg:'RS256',kid:'test'}).setIssuedAt().setExpirationTime('2m').setSubject('provider-123')
+      .setIssuer('https://accounts.google.com').setAudience(env.GOOGLE_CLIENT_ID).sign(privateKey);
+    return Response.json({id_token});
+  };
+  const accounts=new Accounts(exchange.private,accountConfig(env,origin),{tokenFetch,googleKeys});
+  function client(scope) {
+    const req={headers:{}},res={setHeader(key,value){if(key==='Set-Cookie')req.headers.cookie=value.split(';')[0];},writeHead(){},end(){}};
+    const call=(action,body={},token)=>accounts.request(action,req,res,scope,token,body);
+    async function authorize(){
+      const start=new URL((await call('google')).url);nonce=start.searchParams.get('nonce');challenge=start.searchParams.get('code_challenge');
+      assert.equal(start.searchParams.get('scope'),'openid');
+      req.url='/api/v2/account/callback?code=testing&state='+start.searchParams.get('state');
+      await accounts.callback(req,res);
+    }
+    return {call,authorize};
+  }
+  const p=newProfile(), foundation=syncProfile(p); p.stats.xp=7460; p.callsign='TF3KBR';
+  const a=client('local-one');await a.authorize();
+  const result=await a.call('google-finish',{profile:syncProfile(p),foundation});const token=result.setToken;
+  assert.ok(token);assert.equal(result.profile.stats.xp,7460);
+  await assert.rejects(a.call('google-finish',{profile:p,foundation}),/Start sign-in/);
+  const b=client('local-two');wrongNonce=true;await assert.rejects(b.authorize(),/identity/);wrongNonce=false;await b.authorize();
+  const other=newProfile();const restored=await b.call('google-finish',{profile:syncProfile(other),foundation:syncProfile(other)});
+  assert.equal(restored.profile.stats.xp,7460);assert.equal(restored.profile.callsign,'TF3KBR');
+  assert.equal(restored.devices.length,2);
+  await assert.rejects(b.call('export'),/Link this device/);
+  const exported=await b.call('export',{},restored.setToken);
+  assert.deepEqual(exported.google.map(row=>row.subject),['provider-123']);assert.equal(exported.progress.stats.xp,7460);
+  exchange.private.erase(token,null,{requirePrivate:true});
+  assert.equal(exchange.private.get('SELECT count(*) AS n FROM account_google').n,0);
+  await assert.rejects(b.call('export',{},restored.setToken),/Link this device/);
+});
+
+test('a discoverable ES256 passkey registers, verifies a fresh challenge, and restores the same save',async t=>{
+  const {encodeCBOR}=webRequire('@levischuck/tiny-cbor');
+  const exchange=new Exchange(':memory:');t.after(()=>exchange.close());
+  const accounts=new Accounts(exchange.private,accountConfig(env,origin));
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const jwk=publicKey.export({format:'jwk'});
+  const cose=new Map([[1,2],[3,-7],[-1,1],[-2,Buffer.from(jwk.x,'base64url')],[-3,Buffer.from(jwk.y,'base64url')]]);
+  const hash=value=>createHash('sha256').update(value).digest();
+  const rpHash=hash(new URL(origin).hostname), id=randomBytes(24);
+  const req={headers:{}},res={setHeader(_key,value){req.headers.cookie=value.split(';')[0];}};
+  const start=(scope,action)=>accounts.request(action,req,res,scope,null,{});
+  const {options:enroll}=await start('browser-one','register');
+  assert.equal(enroll.authenticatorSelection.residentKey,'required');
+  const clientData=(type,challenge)=>Buffer.from(JSON.stringify({type,challenge,origin,crossOrigin:false}));
+  const reg=Buffer.concat([rpHash,Buffer.from([69,0,0,0,0]),Buffer.alloc(16),Buffer.from([0,id.length]),id,encodeCBOR(cose)]);
+  const response={id:id.toString('base64url'),rawId:id.toString('base64url'),type:'public-key',clientExtensionResults:{},
+    response:{clientDataJSON:clientData('webauthn.create',enroll.challenge).toString('base64url'),
+      attestationObject:Buffer.from(encodeCBOR(new Map([['fmt','none'],['authData',reg],['attStmt',new Map()]]))).toString('base64url')}};
+  const p=newProfile(),foundation=syncProfile(p);p.stats.xp=7250;p.callsign='TF3CW';
+  const linked=await accounts.request('register-finish',req,res,'browser-one',null,{profile:syncProfile(p),foundation,response});
+  assert.equal(linked.profile.stats.xp,7250);
+  const {options:login}=await start('browser-two','authenticate');
+  const data=clientData('webauthn.get',login.challenge);
+  const auth=Buffer.concat([rpHash,Buffer.from([5,0,0,0,1])]);
+  const assertion={...response,response:{clientDataJSON:data.toString('base64url'),authenticatorData:auth.toString('base64url'),
+    signature:sign('sha256',Buffer.concat([auth,hash(data)]),privateKey).toString('base64url'),userHandle:enroll.user.id}};
+  const fresh=syncProfile(newProfile());
+  const recovered=await accounts.request('authenticate-finish',req,res,'browser-two',null,{profile:fresh,foundation:fresh,response:assertion});
+  assert.equal(recovered.profile.callsign,'TF3CW');assert.equal(recovered.profile.stats.xp,7250);
+  assert.equal(accounts.info(recovered.setToken).passkeyCount,1);
+  const exported=await accounts.request('export',req,res,'browser-two',recovered.setToken,{});
+  assert.equal(exported.passkeys[0].counter,1);
+  exchange.private.erase(recovered.setToken,null,{requirePrivate:true});
+  assert.equal(exchange.private.get('SELECT count(*) AS n FROM account_keys').n,0);
+});

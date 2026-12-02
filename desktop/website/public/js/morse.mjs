@@ -10,8 +10,10 @@ export const MORSE = Object.freeze({
   "'": '.----.', '/': '-..-.', '(': '-.--.', ')': '-.--.-',
   ':': '---...', '=': '-...-', '+': '.-.-.', '-': '-....-',
   '"': '.-..-.', '@': '.--.-.',
+  Þ: '.--..', Ð: '..--.', Æ: '.-.-', Ö: '---.', Á: '.--.-', É: '..-..',
 });
 
+export const ICELANDIC_LETTERS = 'ÞÐÆÖÁÉ';
 export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const DIGITS = '0123456789';
 export const PUNCTUATION = '.,?/=@+-:\'()"';
@@ -25,6 +27,12 @@ export const PROSIGNS = Object.freeze({
   SK: { pattern: '...-.-', meaning: 'End of contact; no reply expected' },
   BK: { pattern: '-...-.-', meaning: 'Break; hand the conversation back' },
 });
+export function prosignExplanation(sign) {
+  const alias = Object.keys(MORSE).find(c => MORSE[c] === PROSIGNS[sign]?.pattern);
+  return `<${sign}> means ${PROSIGNS[sign].meaning.toLowerCase()}. Key it as one character (${PROSIGNS[sign].pattern}).` +
+    (alias ? ` It sounds the same as ${alias}. Context gives it meaning.` : '') +
+    ` Spaced ${[...sign].join(' ')} sounds like ${[...sign].map(c => MORSE[c]).join(' ')}.`;
+}
 export const patternFor = character => MORSE[character] || PROSIGNS[character]?.pattern;
 // A commonly used Koch sequence. Alphabet size and answer length are independent.
 export const KOCH = 'KMURESNAPTLWI.JZ=FOY,VG5/Q9H38B?427C1D60X';
@@ -32,7 +40,7 @@ export const clamp = (value, min, max, fallback = min) =>
   Math.min(max, Math.max(min, Number.isFinite(Number(value)) ? Number(value) : fallback));
 
 export function normalizeText(text) {
-  return String(text ?? '').toUpperCase().trim().replace(/\s+/g, ' ');
+  return String(text ?? '').normalize('NFC').toUpperCase().trim().replace(/\s+/g, ' ');
 }
 
 export function supportedCharacters(text) {
@@ -106,28 +114,28 @@ export function gradeAnswer(target, input) {
   const expected = [...normalizeText(target)];
   const actual = [...normalizeText(input)];
   const costs = Array.from({ length: expected.length + 1 }, () => Array(actual.length + 1).fill(0));
-  for (let i = 0; i <= expected.length; i++) costs[i][0] = i;
-  for (let j = 0; j <= actual.length; j++) costs[0][j] = j;
-  for (let i = 1; i <= expected.length; i++) {
-    for (let j = 1; j <= actual.length; j++) {
+  for (let i = 0; i <= expected.length; i++) costs[i][actual.length] = expected.length - i;
+  for (let j = 0; j <= actual.length; j++) costs[expected.length][j] = actual.length - j;
+  for (let i = expected.length - 1; i >= 0; i--) {
+    for (let j = actual.length - 1; j >= 0; j--) {
       costs[i][j] = Math.min(
-        costs[i - 1][j - 1] + (expected[i - 1] === actual[j - 1] ? 0 : 1),
-        costs[i - 1][j] + 1,
-        costs[i][j - 1] + 1,
+        costs[i + 1][j + 1] + Number(expected[i] !== actual[j]),
+        costs[i + 1][j] + 1,
+        costs[i][j + 1] + 1,
       );
     }
   }
   const letters = [];
-  let i = expected.length;
-  let j = actual.length;
-  while (i || j) {
-    if (i && j && costs[i][j] === costs[i - 1][j - 1] + (expected[i - 1] === actual[j - 1] ? 0 : 1)) {
-      letters.unshift({ expected: expected[--i], actual: actual[--j], correct: expected[i] === actual[j] });
-    } else if (i && costs[i][j] === costs[i - 1][j] + 1) {
-      letters.unshift({ expected: expected[--i], actual: '', correct: false });
+  let i = 0, j = 0;
+  while (i < expected.length || j < actual.length) {
+    const correct = expected[i] === actual[j];
+    if (i < expected.length && j < actual.length && costs[i][j] === costs[i + 1][j + 1] + Number(!correct)) {
+      letters.push({ expected: expected[i++], actual: actual[j++], correct });
+    } else if (i < expected.length && costs[i][j] === costs[i + 1][j] + 1) {
+      letters.push({ expected: expected[i++], actual: '', correct: false });
     } else {
-      letters.unshift({ expected: '', actual: actual[--j], correct: false });
+      letters.push({ expected: '', actual: actual[j++], correct: false });
     }
   }
-  return { correct: costs[expected.length][actual.length] === 0, letters, distance: costs[expected.length][actual.length] };
+  return { correct: costs[0][0] === 0, letters, distance: costs[0][0] };
 }

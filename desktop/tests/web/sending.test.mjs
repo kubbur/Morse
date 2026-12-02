@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { timeline, timing, MORSE } from '../../website/public/js/morse.mjs';
-import { SENDING_LEVELS, SENDING_CHAPTERS, SENDING_LETTERS, SENDING_DIGITS, sendingStage, sendingTokens, sendingExercise, legacySendingLevel } from '../../website/public/js/sending-course.mjs';
+import { SENDING_LEVELS, SENDING_CHAPTERS, nextSendingLevel, SENDING_LETTERS, SENDING_DIGITS, sendingStage, sendingTokens, sendingExercise, legacySendingLevel } from '../../website/public/js/sending-course.mjs';
 import { emptySending, sanitizeSending, sanitizeSendingSettings, gradeSending, decodeSending, recordSending, sendingMastery, advanceSending, mergeSending, SEND_BADGES, earnedSendBadges } from '../../website/public/js/sending.mjs';
 import { PaddleKeyer, PaddleConnection, paddleSnapshot, PADDLE_URL } from '../../website/public/js/paddle.mjs';
 import { newProfile, sanitizeState, resetLearnerProgress, resetSendingProgress, importState, startRound, finishRound } from '../../website/public/js/progress.mjs';
@@ -53,13 +53,13 @@ test('sending badges credit saved practice, announce each new milestone once and
   assert.deepEqual(earnedSendBadges(emptySending()), []);
 });
 
-test('sending has 218 contiguous levels, a full alphabet and all ten digits before symbols and replies', () => {
-  assert.equal(SENDING_LEVELS, 218);
+test('sending preserves the 218 published levels and adds recall and new lessons, a full alphabet and all ten digits before symbols and replies', () => {
+  assert.equal(SENDING_LEVELS, 323);
   assert.deepEqual(SENDING_CHAPTERS.flatMap(c => Array.from({ length: c.end - c.start + 1 }, (_, i) => c.start + i)), Array.from({ length: SENDING_LEVELS }, (_, i) => i + 1));
   assert.equal(sendingStage(1).focus + sendingStage(2).focus + Array.from({ length: 24 }, (_, i) => sendingStage(9 + i * 4).focus).join(''), SENDING_LETTERS);
   assert.equal(Array.from({ length: 10 }, (_, i) => sendingStage(113 + i * 4).focus).join(''), SENDING_DIGITS);
   assert.equal(sendingStage(153).focus, '?'); assert.equal(sendingStage(173).focus, '<BT>');
-  assert.equal(sendingStage(207).kind, 'reply'); assert.equal(sendingStage(SENDING_LEVELS).items.length, 5);
+  assert.equal(sendingStage(207).kind, 'reply'); assert.equal(sendingStage(218).items.length, 5);
 });
 
 test('all sending exercises use taught characters and perfect timestamps pass every exercise', () => {
@@ -81,15 +81,15 @@ test('every new character gets singles, single-character review, easy pairs and 
       const levels = Array.from({ length: 4 }, (_, phase) => sendingStage(start + i * 4 + phase));
       const focus = levels[0].focus;
       assert.deepEqual(levels[0].items.map(item => item.target), [focus]);
-      assert.equal(levels[0].required, 6); assert.equal(levels[0].guided, true);
-      assert.equal(levels[1].required, 6); assert.equal(levels[1].focusCopies, 4);
+      assert.equal(levels[0].required, start === 153 ? 3 : 6); assert.equal(levels[0].guided, true);
+      assert.equal(levels[1].required, start === 153 ? 3 : 6); assert.equal(levels[1].focusCopies, start === 153 ? 1 : 4);
       assert.equal(levels[1].guided, false);
       assert.ok(levels[1].items.every(item => sendingTokens(item.target).length === 1));
       for (const stage of levels.slice(2)) {
-        assert.equal(stage.required, 4);
+        assert.equal(stage.required, start === 153 ? 2 : 4);
         for (const item of stage.items) {
           const tokens = sendingTokens(item.target).map(t => t.value);
-          assert.equal(tokens.length, 2); assert.ok(tokens.includes(focus));
+          if (start===153 && stage===levels[3]) assert.ok(tokens.length<=4); else assert.equal(tokens.length, 2); assert.ok(tokens.includes(focus));
         }
       }
       assert.ok(levels[2].items.every(item => sendingTokens(item.target).some(t => t.value === 'E' || t.value === 'T')));
@@ -106,13 +106,19 @@ test('R cannot jump from three singles to RER and gets ten clean singles before 
   for (let i = 0; i < 3; i++) pass(s);
   assert.equal(sendingMastery(s).ready, false); assert.equal(s.pendingLevel, null);
   for (let i = 0; i < 3; i++) pass(s);
+  for (const length of [1,2,3]) {
+    assert.equal(advanceSending(s),true); const stage=sendingStage(s.level);
+    assert.ok(stage.silent && stage.items.every(i=>i.target.length===length));
+    while (!s.records[s.level]?.mastered) pass(s);
+  }
+  const beforeReview=s.sounds.R.good;
   assert.equal(advanceSending(s), true); assert.equal(s.level, 30);
   for (let i = 0; i < 4; i++) { assert.equal(sendingExercise(s).target, 'R'); pass(s); }
   assert.equal(sendingMastery(s).ready, false);
   assert.equal(sendingMastery(s).focusGood, 4);
   assert.equal(sendingExercise(s, '', () => 0).target, 'M'); pass(s, 'M'); pass(s, 'U');
   assert.equal(advanceSending(s), true); assert.equal(s.level, 31);
-  assert.equal(s.sounds.R.good, 10);
+  assert.equal(s.sounds.R.good, beforeReview+4);
   assert.deepEqual(sendingStage(s.level).items.map(i => i.target), ['RE', 'ER', 'RT', 'TR']);
   for (const target of ['RE', 'ER', 'RT', 'TR']) pass(s, target);
   assert.equal(advanceSending(s), true); assert.equal(s.level, 32);
@@ -234,14 +240,14 @@ test('old sending defaults upgrade once while progress, custom spacing and sync 
 test('earned sending advancement survives reload and import and is consumed once without awarding credit twice', () => {
   const p = newProfile();
   for (let i = 0; i < 3; i++) p.stats.xp += pass(p.sending).xp;
-  assert.equal(p.sending.pendingLevel, 2); assert.equal(p.sending.level, 1);
+  assert.equal(p.sending.pendingLevel, nextSendingLevel(1)); assert.equal(p.sending.level, 1);
   const restored = importState(JSON.stringify({ version: 1, activeId: p.id, profiles: [p] })).profiles[0];
-  assert.equal(restored.sending.pendingLevel, 2);
+  assert.equal(restored.sending.pendingLevel, nextSendingLevel(1));
   const before = structuredClone(restored.sending);
   assert.equal(advanceSending(restored.sending), true);
-  assert.equal(restored.sending.level, 2); assert.equal(restored.sending.pendingLevel, null);
+  assert.equal(restored.sending.level, nextSendingLevel(1)); assert.equal(restored.sending.pendingLevel, null);
   assert.equal(advanceSending(restored.sending), false);
-  assert.deepEqual(restored.sending, { ...before, level: 2, pendingLevel: null });
+  assert.deepEqual(restored.sending, { ...before, level: nextSendingLevel(1), pendingLevel: null });
   assert.equal(restored.stats.xp, 60); assert.equal(restored.sending.earned, 60);
   assert.deepEqual(Object.keys(restored.sending.records), ['1']);
 });
@@ -262,10 +268,9 @@ test('old interrupted sending promotions recover once while selected reviews, in
   assert.equal(sanitizeSending({ ...emptySending(), pendingLevel: 2 }).pendingLevel, null);
   const earlierReview = { ...old, records: { ...old.records, 2: { ...old.records[1], mastered: true } } };
   assert.equal(sanitizeSending(earlierReview).pendingLevel, null);
-  const last = emptySending(); last.level = SENDING_LEVELS;
-  for (const item of sendingStage(SENDING_LEVELS).items) pass(last, item.target);
-  assert.equal(last.records[SENDING_LEVELS].mastered, true);
-  assert.equal(last.pendingLevel, null); assert.equal(advanceSending(last), false); assert.equal(last.level, SENDING_LEVELS);
+  const last = emptySending(); last.level = 227;
+  while (!last.records[227]?.mastered) pass(last);
+  assert.equal(last.pendingLevel,null); assert.equal(advanceSending(last),false); assert.equal(last.level,227);
 });
 
 test('pending sending advancement and its consumption synchronize without recreating a promotion or duplicating score', () => {
@@ -273,35 +278,35 @@ test('pending sending advancement and its consumption synchronize without recrea
   const local = structuredClone(base), remote = structuredClone(base); pass(local);
   remote.settings.wpm = remote.settings.farnsworth = 25;
   const earned = mergeSending(base, local, remote);
-  assert.equal(earned.pendingLevel, 2); assert.equal(earned.settings.wpm, 25); assert.equal(earned.earned, 60);
+  assert.equal(earned.pendingLevel, nextSendingLevel(1)); assert.equal(earned.settings.wpm, 25); assert.equal(earned.earned, 60);
   const advanced = structuredClone(earned); advanceSending(advanced);
   for (const merged of [mergeSending(earned, advanced, earned), mergeSending(earned, earned, advanced), mergeSending(earned, advanced, advanced)]) {
-    assert.equal(merged.level, 2); assert.equal(merged.pendingLevel, null);
+    assert.equal(merged.level, nextSendingLevel(1)); assert.equal(merged.pendingLevel, null);
     assert.equal(merged.earned, 60); assert.equal(merged.attempts, 3);
     assert.deepEqual(Object.keys(merged.records), ['1']);
   }
 });
 
-test('a whole 218-level pass can be completed in small steps and survives export and import', () => {
+test('a whole guided course pass can be completed in small steps and survives export and import', () => {
   const p = newProfile();
-  for (let level = 1; level <= SENDING_LEVELS; level++) {
+  for (let level = 1; level !== null; level=nextSendingLevel(level)) {
     assert.equal(p.sending.level, level);
     let tries = 0;
     while (!p.sending.records[level]?.mastered && tries++ < 12) pass(p.sending);
     assert.equal(p.sending.records[level].mastered, true, `Level ${level}`);
-    assert.equal(advanceSending(p.sending), level < SENDING_LEVELS);
+    assert.equal(advanceSending(p.sending), nextSendingLevel(level) !== null);
   }
   assert.equal(Object.values(p.sending.records).filter(r => r.mastered).length, SENDING_LEVELS);
-  assert.ok(p.sending.attempts < 1150);
+  assert.ok(p.sending.attempts < SENDING_LEVELS * 6);
   const restored = importState(JSON.stringify({ version: 1, activeId: p.id, profiles: [p] })).profiles[0];
   assert.deepEqual(restored.sending, p.sending);
   assert.equal(Object.keys(restored.stats.mastery).length, 0);
 });
 
 test('reply lessons require all conversation turns in order and never select a different question after an error', () => {
-  const s = emptySending(); s.level = SENDING_LEVELS;
+  const s = emptySending(); s.level = 218;
   const item = sendingExercise(s); assert.equal(item.target, 'DE N0ABC');
-  const bad = gradeSending(edgesFor('E'), item.target, settings, sendingStage(SENDING_LEVELS)); recordSending(s, item.target, bad);
+  const bad = gradeSending(edgesFor('E'), item.target, settings, sendingStage(218)); recordSending(s, item.target, bad);
   assert.equal(sendingExercise(s).target, item.target);
   for (const target of ['DE N0ABC', 'RST 599', 'NAME ANNA', 'QTH OSLO']) {
     assert.equal(sendingExercise(s).target, target); pass(s, target);
@@ -413,7 +418,7 @@ test('mixed levels require different exercises, not the same short answer repeat
 
 test('sending sanitization strips unknown records, event data and invalid counters', () => {
   const s = sanitizeSending({ level: 9999, settings: { wpm: '30', farnsworth: 200 }, attempts: 2, clean: 900, source: 'token', records: { 1: { history: [true, '<script>'], covered: ['E', '<script>'], mastered: true }, 121: { mastered: true } }, sounds: { E: { seen: Infinity, recent: [true, 1] }, '<script>': { seen: 10 } }, edges: edgesFor('E') });
-  assert.equal(s.level, SENDING_LEVELS); assert.equal(s.clean, 2); assert.deepEqual(s.records[1].covered, ['E']);
+  assert.equal(s.level, 218); assert.equal(s.clean, 2); assert.deepEqual(s.records[1].covered, ['E']);
   assert.equal(Object.hasOwn(s.records, '121'), false); assert.equal(Object.hasOwn(s, 'edges'), false); assert.equal(Object.hasOwn(s, 'source'), false);
   assert.deepEqual(s.sounds.E.recent, [true, false]);
 });
@@ -457,7 +462,7 @@ test('sending-only reset clears earned and pending sending levels while retainin
   Object.assign(p.round, { heard: true, plays: 1, attempts: 1, firstGuess: 'E', responseTimes: [100] });
   finishRound(p, { solved: true });
   for (let i = 0; i < 3; i++) p.stats.xp += pass(p.sending).xp;
-  assert.equal(p.sending.records[1].mastered, true); assert.equal(p.sending.pendingLevel, 2);
+  assert.equal(p.sending.records[1].mastered, true); assert.equal(p.sending.pendingLevel, nextSendingLevel(1));
   Object.assign(p.sending.settings, { wpm: 25, farnsworth: 20, keyer: 'b', reverse: true });
   p.settings.courseLevel = 93; p.callsign = 'TF3TEST'; p.leaderboard = true;
   const before = structuredClone(p), reset = resetSendingProgress(p);
@@ -725,7 +730,7 @@ test('tracked first sends distinguish a clean retry, merge by device and never i
   const correct=gradeSending(edgesFor('E'),'E',settings), miss=gradeSending(edgesFor('T'),'E',settings);
   recordSending(a,'E',miss,{stream:id,firstAttempt:true,day});
   recordSending(a,'E',correct,{stream:id,firstAttempt:false,day});
-  assert.deepEqual(a.activity[id],{first:1,clean:0,days:[day]});
+  assert.deepEqual(a.activity[id],{first:1,clean:0,days:[day],counts:{[day]:2}});
   recordSending(a,'E',correct,{stream:id,firstAttempt:true,day:'2026-11-26'});
   const other=crypto.randomUUID();
   recordSending(b,'E',correct,{stream:other,firstAttempt:true,day});

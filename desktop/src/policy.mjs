@@ -35,7 +35,7 @@ export function allowedRequest(value, method = 'GET') {
 export function allowedPermission(permission, requestingOrigin, documentUrl) {
   if (!appDocument(documentUrl)) return false;
   try { if (new URL(requestingOrigin).origin !== APP_ORIGIN) return false; } catch { return false; }
-  return ['screen-wake-lock', 'persistent-storage'].includes(permission);
+  return ['screen-wake-lock', 'persistent-storage', 'midi'].includes(permission);
 }
 
 export function progressExport(value, filename) {

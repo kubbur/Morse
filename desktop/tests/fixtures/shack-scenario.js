@@ -69,17 +69,17 @@
   tab('air');
   check(q('[data-face="mode"]').textContent==='RX' && q('[data-face="note"]').textContent.includes('equip a Morse key'),'Radio and antenna must receive without a key');
   key('keydown','Space',' ');check(q('[data-face="mode"]').textContent==='RX','Unequipped key transmitted');key('keyup','Space',' ');
-  const speed=q('#send-wpm'), lessonSettings=learner().sending.settings, listenWpm=learner().settings.wpm, preferred=lessonSettings.wpm;
+  let speed=q('#air-speed'); const trainingSpeed=q('#send-wpm'), lessonSettings=learner().sending.settings, listenWpm=learner().settings.wpm, preferred=lessonSettings.wpm;
   click('[data-act="settings"]');check(q('#shack-input-dialog').open && q('#shack-input-body #send-source')===choice,'Existing input controls in popup');
-  check(q('#shack-input-body #send-wpm')===speed && speed.getClientRects().length,'Missing sending speed slider');
+  check(!q('#shack-input-body #send-wpm') && q('.instrument #air-speed')===speed,'Sending speed belongs on the radio');
   check(!q('#send-continue-mode').getClientRects().length && !q('#send-pause').getClientRects().length,'Lesson controls visible in the Shack');
   check(speed.min==='8' && speed.max==='12' && Number(speed.value)===Math.min(12,Math.max(8,preferred)),'Slow channel slider limits');
   speed.value='10';speed.dispatchEvent(new Event('input',{bubbles:true}));
-  check(q('#shack-input-body [data-value="sendWpm"]').textContent==='10','WPM readout while dragging');
+  check(q('#air-speed-output').textContent==='10 WPM','WPM readout while dragging');
   speed.dispatchEvent(new Event('change',{bubbles:true}));
   check(learner().settings.wpm===listenWpm && learner().sending.settings.wpm===preferred,'Slow channel changed training speed');
   click('[data-close="shack-input-dialog"]');await wait(()=>q('#view-lab #send-source')===choice,'Input settings did not return home');
-  check(q('#send-setup #send-wpm')===speed && Number(speed.value)===preferred && speed.max==='80','Send lost its preferred speed');
+  check(q('#send-setup #send-wpm')===trainingSpeed && Number(trainingSpeed.value)===preferred && trainingSpeed.max==='80','Send lost its preferred speed');
   go('lab');check(q('#send-continue-mode').getClientRects().length && q('#send-pause-control').hidden===(lessonSettings.continueMode!=='timed') && learner().sending.settings.pauseSeconds===lessonSettings.pauseSeconds,'Lesson settings after closing the Shack popup');
   go('journey');click('.shack-xp');
   tab('bench');click('[data-act="equip"][data-id="0-0"]');tab('air');
@@ -109,11 +109,11 @@
   turnPitch('End');check(learner().settings.tone===2000 && q('[data-step="50"]').disabled,'Upper pitch limit');
   turnPitch('ArrowDown');check(learner().settings.tone===1950 && toneKnob.getAttribute('aria-valuetext')==='1950 Hz','Pitch keyboard step');
   go('send');
-  const guide=q('#view-send > .paddle-guide');
+  const guide=q('#view-send .tx-course-tools .paddle-guide');
   check(guide?.href==='https://github.com/kubbur/Morse/tree/main/docs/assembly' && guide.target==='_blank' &&
     guide.relList.contains('noopener') && guide.textContent.includes('Build your own Morse paddle'),'Send guide destination');
-  check(guide.nextElementSibling===q('#sender') && guide.getBoundingClientRect().height>=44 &&
-    parseFloat(getComputedStyle(guide).borderTopWidth)>0,'Send guide is missing its visible tap target above the exercise');
+  check(guide.parentElement===q('#tx-course-picker').parentElement && guide.getBoundingClientRect().height>0 &&
+    guide.getBoundingClientRect().top<q('#send-exercise').getBoundingClientRect().top,'Send guide belongs beside the course picker');
   const sharedPitch=q('#send-pitch');
   check(sharedPitch.value==='1950','Send pitch did not follow the radio');
   sharedPitch.value='600'; sharedPitch.dispatchEvent(new Event('change',{bubbles:true}));
@@ -201,6 +201,7 @@
     await wait(()=>marks.length>=begin+3,'One finger failed to send K');
     await new Promise(resolve=>setTimeout(resolve,5*unit));
     check(marks.slice(begin).map(m=>Math.round(m.duration/unit)).join(' ')==='3 1 3' && !dah.hasAttribute('data-held'),'Extra or missing marks in K');
+    await wait(()=>q('[data-face="decoded"]').textContent.endsWith('K'),'The starter radio did not decode the outgoing K');
     touch(dah,'pointerdown',10); touch(dit,'pointerdown',11);
     slide(dot.left+dot.width/2); touch(dit,'pointerup',11);
     check(dit.hasAttribute('data-held') && !dah.hasAttribute('data-held'),'Lifting the second finger released the first');
@@ -293,18 +294,18 @@
       check(qa('.band [data-f]').map(el=>el.dataset.f).join(',')==='7026,7031,7036','Band activity exposed a working channel at '+f);
     }
     click('[data-act="settings"]');
-    check(Number(speed.min)===min && Number(speed.max)===max && Number(speed.value)===Math.max(min,Math.min(max,preferred)),'Slider limits or default at '+calling);
+    speed=q('#air-speed'); check(Number(speed.min)===min && Number(speed.max)===max && Number(speed.value)===Math.max(min,Math.min(max,preferred)),'Slider limits or default at '+calling);
     speed.value=selected; speed.dispatchEvent(new Event('input',{bubbles:true})); speed.dispatchEvent(new Event('change',{bubbles:true}));
     await closeSpeed();
     if (mac) await wait(()=>testSound()?.wpm===selected,'Native paddle speed on '+calling);
   }
   for (const [calling,selected] of [[7026,10],[7031,19],[7036,37]]) {
     callOn(calling); click('[data-act="settings"]');
-    check(Number(speed.value)===selected,'Calling frequency lost its working-channel speed at '+calling);
+    speed=q('#air-speed');check(Number(speed.value)===selected,'Calling frequency lost its working-channel speed at '+calling);
     await closeSpeed();
   }
   dialTo(7039); click('[data-act="settings"]');
-  check(speed.min==='5' && speed.max==='80' && Number(speed.value)===preferred,'Speed leaked onto an unrestricted frequency');
+  speed=q('#air-speed');check(speed.min==='5' && speed.max==='80' && Number(speed.value)===preferred,'Speed leaked onto an unrestricted frequency');
   check(learner().settings.wpm===listenWpm && learner().sending.settings.wpm===preferred,'Changing groups changed the lesson speeds');
   await closeSpeed(); callOn(7031);
   tab('bench');click('[data-act="equip"][data-id="1-0"]');tab('air');

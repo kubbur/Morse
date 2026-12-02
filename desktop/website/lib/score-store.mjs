@@ -205,7 +205,7 @@ export class ScoreStore {
           s.run('INSERT OR REPLACE INTO operator_achievements VALUES(?,?,?)',callsign,JSON.stringify({...achievements,qsls:cards}),cards);
           return {achievements,qslCards:cards,...(receipts.length ? {qslReceipts:receipts} : {})};
         }
-        if (!exact(body,['callsign','generation','revision','station']) || !station || !exact(station,['converted','orders','equipped','sold','soldAt']))
+        if (!exact(body,['callsign','generation','revision','station']) || !station || !(exact(station,['converted','orders','equipped','sold','soldAt']) || exact(station,['converted','orders','equipped','sold','soldAt','trades','originalOrders'])))
           fail(400,'Invalid station equipment.');
         const incoming=equipmentSnapshot(sanitizeShack(station));
         if (!incoming) fail(400,'Missing equipment receipts.');

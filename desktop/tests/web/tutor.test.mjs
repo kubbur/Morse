@@ -215,14 +215,14 @@ test('review, mode and endless metadata are strictly bounded data, including num
   assert.equal(p.settings.track, 'course'); assert.equal(p.endless.unlocked, false); assert.equal(p.endless.rank, 1);
 });
 
-test('mastering level 400 unlocks endless radio after the finale, without advancing to course 401', () => {
+test('mastering level 400 unlocks endless radio and offers the first Icelandic lesson', () => {
   const p = newProfile(); p.settings = sanitizeSettings({ ...p.settings, courseLevel: 400, timingMode: 'fixed' });
   const targets = ['CQ CQ DE W1AW', 'UR RST 599 BK', 'TNX QSO TU 73 SK'];
   for (let i = 0; i < 3; i++) attempt(p, targets[i]);
   assert.equal(courseCompleted(p.stats), true); assert.equal(p.endless.unlocked, true);
-  const step = nextPracticeStep(p); assert.equal(step.track, 'endless'); assert.equal(step.courseLevel, 400);
+  const step = nextPracticeStep(p); assert.equal(step.courseLevel, 401); assert.equal(step.addedCharacter,'Þ');
   p.settings = sanitizeSettings({ ...p.settings, ...step });
-  assert.equal(lessonGuidance({ ...p, guidance: { ...p.guidance, welcomed: true, alphabet: alphabetFor(p.settings), prosigns: ['BT','AS','AR','KN','SK','BK'] } }).title, 'Endless radio');
+  assert.equal(lessonGuidance({ ...p, guidance: { ...p.guidance, welcomed: true, alphabet: alphabetFor(p.settings), prosigns: ['BT','AS','AR','KN','SK','BK'] } }).title, 'Level 401 · Icelandic letters · Þ');
 });
 
 test('endless contacts are varied, deterministic, bounded and use only the taught Morse toolkit', () => {

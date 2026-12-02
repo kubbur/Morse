@@ -11,11 +11,11 @@
   const current=()=>{const state=testState();return state.profiles.find(p=>p.id===state.activeId);};
   if(get('callsign-intro-dialog').open) get('skip-callsign').click();
   if(get('guidance-dialog').open) get('guidance-close').click();
-  expect(document.querySelector('.main-nav button').textContent==='Listen','Listen tab title');
+  expect(document.querySelector('.main-nav button').textContent==='RX','Listen tab title');
   get('copy-pace').click(); await tick();
   expect(document.activeElement===get('lab-timing-mode'),'Response timing shortcut');
   const keys=[...document.querySelectorAll('[data-setting]')].map(n=>n.dataset.setting);
-  expect(new Set(keys).size===keys.length,'Duplicate settings controls');
+  expect(keys.filter((k,i)=>keys.indexOf(k)!==i).every(k=>['wpm','farnsworth'].includes(k)),'Duplicate settings controls');
   expect(get('view-lab').contains(get('send-source')) && get('view-lab').contains(get('send-keyer')), 'Input settings placement');
   expect(!get('view-lab').contains(get('send-setup')) && !get('view-lab').querySelector('[data-view="practice"]'),'Settings still shows quick controls or forced return');
   expect(get('view-lab').textContent.includes('Listening preferences') && !get('view-lab').contains(get('lab-lesson')),'Listening preferences and activity separation');
@@ -48,10 +48,10 @@
     expect(get('update-notes').open && get('update-notes-text').textContent.includes('<em>') && !get('update-notes-text').children.length,'Release notes presentation');
     get('update-auto').click(); expect(get('update-auto').checked,'Automatic update choice');
     get('update-install').click(); expect(window.testInstallRequested,'Install action');
-    expect(get('mac-updates').contains(get('update-channel')) && get('update-channel').value==='stable','Stable channel beside installed version');
-    get('update-channel').value='dev'; get('update-channel').dispatchEvent(new Event('change'));
+    expect(get('mac-updates').contains(get('update-channel')) && get('update-channel').querySelector('input:checked').value==='stable','Stable channel beside installed version');
+    get('update-channel').querySelector('input[value="dev"]').click();
     await wait(()=>get('update-status').textContent.includes('2.0.1-dev.10'),'Dev build in the Updates bar');
-    get('update-channel').value='stable'; get('update-channel').dispatchEvent(new Event('change'));
+    get('update-channel').querySelector('input[value="stable"]').click();
     await wait(()=>get('update-install').hidden,'Return to Stable updates');
   } else expect(!get('mac-updates'),'Mac updater in browser');
   if(mac) await wait(()=>get('sound-choices').textContent.includes('Use Paddle'),'Native migration unavailable');
@@ -73,7 +73,7 @@
   }
   tab('send'); const quick=get('send-setup'); quick.open=true;
   expect(!get('send-next') && get('send-decoded').textContent==='' && !get('send-marks'),'Redundant capture controls');
-  expect([...quick.querySelectorAll('input,select,button')].map(n=>n.id).join(',')==='send-wpm,send-farnsworth,send-pitch,send-volume','Unexpected quick control');
+  expect([...quick.querySelectorAll('input,select')].map(n=>n.id).join(',')==='send-wpm,send-farnsworth,send-pitch,send-volume','Unexpected practice dial');
   expect(get('send-pitch').step==='50' && get('send-pitch').type==='range','Pitch control');
   change('send-wpm',52);change('send-farnsworth',42);change('send-pitch',1150);change('send-volume',64);
   expect(get('send-farnsworth').max==='80','Fixed spacing range');

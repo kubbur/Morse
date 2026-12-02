@@ -1,3 +1,5 @@
+import { mountAccounts } from './account-ui.mjs';
+import { setupRotary, paintRotary } from './rotary.mjs';
 import { pairedProgress } from './initial-merge.mjs';
 import { devOrigin, invitationFromLink, serviceOrigin } from './service-origin.mjs';
 import { ShackUI } from './shack-ui.mjs';
@@ -713,15 +715,18 @@ function canOpenShack() {
   return shackUnlocked(storage.scoreTotal(profile()));
 }
 function updateShackTab() {
+  const xp = governingXP(profile()).toLocaleString() + " XP";
+  for (const label of document.querySelectorAll("[data-practice-xp]")) label.textContent = xp;
   $('nav-shack').hidden = !canOpenShack();
 }
 function renderHeader() {
   updateShackTab();
   document.documentElement.dataset.theme = state.theme;
   document.body.dataset.activeView = view;
-  $('theme-toggle').innerHTML = icon(state.theme === 'dark' ? 'sun' : 'moon');
-  $('theme-toggle').setAttribute('aria-label', `Switch to ${state.theme === 'dark' ? 'light' : 'dark'} theme`);
-  document.querySelector('meta[name="theme-color"]').content = state.theme === 'dark' ? '#101918' : '#f3f3e9';
+  const nextTheme = {dark:'darker', darker:'black', black:'dark'}[state.theme];
+  $('theme-toggle').innerHTML = icon(nextTheme === 'dark' ? 'sun' : 'moon');
+  $('theme-toggle').setAttribute('aria-label', 'Switch to ' + nextTheme + ' theme');
+  document.querySelector('meta[name="theme-color"]').content = {dark:'#101918', darker:'#080e0d', black:'#000000'}[state.theme];
   $$('[data-view]').forEach(button => {
     if (button.closest('.main-nav')) {
       if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
@@ -734,14 +739,6 @@ function renderHeader() {
 
 function renderControls() {
   const p = profile(), settings = { ...p.settings, sendWpm:p.settings.sendWpm ?? p.settings.wpm, recallSeconds:responseGoal(p) };
-  const speed=$('send-wpm'), group=$('shack-input-dialog').open ? shack.group : null;
-  const min=group?.min ?? 5, max=group?.max ?? 80;
-  if (speed.min!==String(min) || speed.max!==String(max)) {
-    speed.min=min; speed.max=max;
-    const labels=speed.parentElement.querySelector('.range-limits');
-    labels.firstElementChild.textContent=min; labels.lastElementChild.textContent=max;
-  }
-  if (group) settings.sendWpm=shack.onAirWpm(settings.sendWpm);
   const stage = isGrowingCourse(settings) ? courseStage(settings.courseLevel) : null;
   $('lab-course').min = stage?.audioAlphabet ? '2' : '4';
   $$('[data-setting]').forEach(control => {
@@ -750,6 +747,7 @@ function renderControls() {
     if (control.type === 'checkbox') control.checked = settings[key];
     else if (document.activeElement !== control || control.type === 'range') control.value = settings[key];
     if (control.type === 'range') {
+      paintRotary(control);
       control.setAttribute('aria-valuetext', `${control.value}${['wpm', 'sendWpm', 'farnsworth'].includes(key) ? ' words per minute' : key === 'tone' ? ' hertz' : ['rise', 'fall'].includes(key) ? ' milliseconds' : key === 'volume' ? ' percent' : key === 'recallSeconds' ? ' seconds per character' : ''}`);
     }
   });
@@ -989,17 +987,7 @@ function renderPractice() {
   if (listening) {
     $('answer-feedback').textContent = round.completed ? round.byEarComplete ? 'Six letters copied by ear. Back to your course…' : round.byEarDeferred ? listening.maintenance ? 'Refresher paused. Back to course practice. Progress saved.' : 'Guided practice before the next attempt. Progress saved.' : round.solved ? round.clean && !round.visualUsed ? 'Copied by ear. Next signal…' : 'Assisted copy. Next signal…' : 'Review the pattern. Next signal…' : 'Copy by ear. Accuracy goal; no time limit.';
   }
-  const streak = dayStreak(p.stats);
-  $('streak-number').textContent = streak ? `${streak}-day listening streak` : 'No streak';
-  $('streak-caption').textContent = 'Consecutive practice days';
-  const count = p.stats.days[localDay()] || 0;
-  $('daily-count').innerHTML = `${count}<span> / ${settings.goal}</span>`;
-  $('daily-progress').setAttribute('aria-valuemax', settings.goal);
-  $('daily-progress').setAttribute('aria-valuenow', Math.min(count, settings.goal));
-  $('daily-progress').setAttribute('aria-valuetext', `${count} of ${settings.goal} signals copied today`);
-  $('daily-progress').firstElementChild.style.width = `${Math.min(100, count / settings.goal * 100)}%`;
-  $('daily-message').textContent = count >= settings.goal ? 'Daily goal reached.' : `${settings.goal - count} more to reach today’s goal.`;
-  $('xp-count').textContent = `${storage.scoreTotal(p).toLocaleString()} XP`;
+
   renderPath();
   renderAudioState();
   renderCopyPace();
@@ -1144,12 +1132,17 @@ function renderJourney() {
   const unlocked = canOpenShack(), lockMessage = `The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime XP`;
   $('progress-total').disabled = !unlocked;
   $('progress-total').title = unlocked ? 'Open The Shack' : lockMessage;
-  const first = { total: 0, clean: 0 }, sendDays = {};
+  const first = { total: 0, clean: 0 }, sendDays = {}, sendingDays = {}, recentDays = {};
   for (const row of Object.values(p.sending.activity || {})) {
     first.total += row.first; first.clean += row.clean;
     for (const day of row.days) sendDays[day] = 1;
+    for (const [day,n] of Object.entries(row.counts || {})) sendingDays[day] = (sendingDays[day] || 0) + n;
   }
-  for (const row of p.sending.results) sendDays[localDay(new Date(row.at))] = 1;
+  for (const row of p.sending.results) {
+    const day = localDay(new Date(row.at)); sendDays[day] = 1;
+    recentDays[day] = (recentDays[day] || 0) + 1;
+  }
+  for (const [day,n] of Object.entries(recentDays)) sendingDays[day] = Math.max(sendingDays[day] || 0,n);
   for (const row of p.sending.sessionHistory?.fragments || []) {
     sendDays[localDay(new Date(row.start))] = sendDays[localDay(new Date(row.end))] = 1;
   }
@@ -1170,13 +1163,29 @@ function renderJourney() {
   const back = $('progress-return');
   if (progressReturn === 'shack' && !unlocked) progressReturn = 'practice';
   back.dataset.view = progressReturn;
-  back.textContent = '← Back to ' + ({practice:'Listen',send:'Send',shack:'The Shack',lab:'Settings'}[progressReturn] || 'Listen');
+  back.textContent = '← Back to ' + ({practice:'RX',send:'TX',shack:'The Shack',lab:'Settings'}[progressReturn] || 'RX');
   $('stats-grid').innerHTML = cards.map(([label, value, caption]) => `<article class="card stat-card"><span class="eyebrow">${label}</span><strong>${value}</strong><p>${caption}</p></article>`).join('') + `<button type="button" class="card stat-card shack-xp" data-view="shack" ${unlocked ? '' : 'disabled'}><span class="eyebrow">TOTAL XP</span><strong>${governingXP(p).toLocaleString()} XP</strong><span>${unlocked ? 'Open The Shack →' : lockMessage}</span></button>`;
-  const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - 6 + index); return { date, count: stats.days[localDay(date)] || 0 }; });
+  const activity = send ? sendingDays : stats.days;
+  const verb = send ? 'sent' : 'copied';
+  $('week-unit').textContent = send ? 'Sent signals' : 'Copied signals';
+  $('goal-kind').textContent = send ? 'Daily sending goal' : 'Daily listening goal';
+  $('daily-unit').textContent = 'signals ' + verb + ' today';
+  $('daily-progress').setAttribute('aria-label', $('goal-kind').textContent);
+  $('streak-number').textContent = streak ? `${streak}-day ${send ? 'sending' : 'listening'} streak` : 'No streak';
+  $('streak-caption').textContent = 'Consecutive practice days';
+  const count = activity[localDay()] || 0;
+  $('daily-count').innerHTML = `${count}<span> / ${p.settings.goal}</span>`;
+  $('daily-progress').setAttribute('aria-valuemax', p.settings.goal);
+  $('daily-progress').setAttribute('aria-valuenow', Math.min(count, p.settings.goal));
+  $('daily-progress').setAttribute('aria-valuetext', `${count} of ${p.settings.goal} signals ${verb} today`);
+  $('daily-progress').firstElementChild.style.width = `${Math.min(100, count / p.settings.goal * 100)}%`;
+  $('daily-message').textContent = count >= p.settings.goal ? 'Daily goal reached.' : `${p.settings.goal - count} more to reach today’s goal.`;
+  $('xp-count').textContent = `${(send ? p.sending.earned : Math.max(0,p.stats.xp - p.sending.earned)).toLocaleString()} XP`;
+  const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - 6 + index); return { date, count: activity[localDay(date)] || 0 }; });
   const max = Math.max(5, ...days.map(d => d.count));
   $('weekly-chart').innerHTML = days.map(({ date, count }, index) => `<div class="week-day${index === 6 ? ' today' : ''}"><strong>${count}</strong><div class="week-bar" data-count="${count}"></div><span>${date.toLocaleDateString(undefined, { weekday: 'short' })}</span></div>`).join('');
   $$('#weekly-chart .week-bar').forEach(bar => { bar.style.height = `${Math.max(2, Number(bar.dataset.count) / max * 120)}px`; });
-  $('weekly-chart').setAttribute('aria-label', days.map(({ date, count }) => `${date.toLocaleDateString(undefined, { weekday: 'long' })}: ${count} copied signals`).join('; '));
+  $('weekly-chart').setAttribute('aria-label', days.map(({ date, count }) => `${date.toLocaleDateString(undefined, { weekday: 'long' })}: ${count} signals ${verb}`).join('; '));
   const weak = weakCharacters();
   $('weak-characters').innerHTML = weak.length ? `<div class="weak-chips">${weak.map(([c, s]) => `<button type="button" class="weak-item" data-character="${escape(c)}" aria-label="Listen to ${escape(c)}, ${s.correct} of ${s.seen} recent first attempts correct"><strong>${escape(c.length > 1 ? `<${c}>` : c)}</strong><small>${Math.round(s.correct / s.seen * 100)}%</small><small>${s.correct}/${s.seen} correct</small></button>`).join('')}</div>` : '<p class="empty-note">No recent mistakes recorded.</p>';
   $('practice-weak').disabled = !weak.length;
@@ -1209,24 +1218,47 @@ $('leaderboard-rows').addEventListener('click',event=>{
   if (!button || !publicOperators.has(button.dataset.operator)) return;
   showOperator(publicOperators.get(button.dataset.operator));
 });
+// Observe the band without joining a frequency or taking input focus.
+let presenceTimer, lastPresence, presenceVisit=0;
+async function checkBandPresence() {
+  clearTimeout(presenceTimer);
+  const visit=++presenceVisit, tab=$('nav-shack');
+  if (document.hidden || tab.hidden) { lastPresence=null; tab.classList.remove('occupied','arrival'); }
+  else try {
+    const current=await stationFor(profile().id).exchange('shack/presence');
+    if (visit!==presenceVisit) return;
+    const pulse=current.online>0 && lastPresence?.instance===current.instance && current.arrivals>lastPresence.arrivals;
+    tab.classList.toggle('occupied',current.online>0);
+    tab.title=current.online+' on air';
+    if (!current.online) tab.classList.remove('arrival');
+    if (pulse) tab.classList.add('arrival');
+    lastPresence=current;
+  } catch {
+    if(visit!==presenceVisit)return;
+    tab.classList.remove('occupied','arrival'); tab.removeAttribute('title'); lastPresence=null;
+  }
+  if (visit===presenceVisit && !document.hidden) presenceTimer=setTimeout(checkBandPresence,4500);
+}
+$('nav-shack').addEventListener('animationend',()=> $('nav-shack').classList.remove('arrival'));
+document.addEventListener('visibilitychange',checkBandPresence);
+window.addEventListener('offline',()=>{clearTimeout(presenceTimer); presenceVisit++;lastPresence=null;const tab=$('nav-shack');tab.classList.remove('occupied','arrival');tab.removeAttribute('title');});
+window.addEventListener('online',()=>{lastPresence=null;void checkBandPresence();});
+window.addEventListener('pagehide',()=>{clearTimeout(presenceTimer); presenceVisit++;lastPresence=null;});
+window.addEventListener('pageshow',checkBandPresence);
 const inputCard=$('input-settings'), inputHome=inputCard.parentNode, nextInputCard=inputCard.nextElementSibling;
-const sendSpeedControl = $('send-wpm').closest('.lab-control');
-const sendSpeedHome = sendSpeedControl.parentElement;
 function showShackInputs() {
   $('shack-input-body').append(inputCard);
-  inputCard.querySelector('.section-heading').after(sendSpeedControl);
   openDialog('shack-input-dialog');
   renderControls();
   sender.updateActivity(); sender.renderInput();
 }
 $('shack-input-dialog').addEventListener('close',()=>{
   if ($('shack-input-dialog').open) return;
-  sendSpeedHome.prepend(sendSpeedControl);
   inputHome.insertBefore(inputCard,nextInputCard);
   renderControls();
   sender.updateActivity(); sender.renderInput();
 });
-for (const id of ['shack-input-dialog','operator-profile-dialog']) {
+for (const id of ['shack-input-dialog','operator-profile-dialog','equipment-dialog']) {
   $(id).addEventListener('close',()=>{
     if (view==='shack' && !$(id).open) {shack.updateReceiver();shack.scheduleBeacon();shack.focus();}
   });
@@ -1716,7 +1748,7 @@ function changeView(next) {
   const shackNavigation = view === 'shack' || next === 'shack';
   if (next === 'journey' && view !== next) progressReturn = view;
   if (view === 'shack' && next !== view) {
-    for (const id of ['shack-input-dialog','operator-profile-dialog']) if ($(id).open) closeNativeDialog($(id));
+    for (const id of ['shack-input-dialog','operator-profile-dialog','equipment-dialog']) if ($(id).open) closeNativeDialog($(id));
     shack?.leave();
   }
   cancelAnswerFocus();
@@ -1730,6 +1762,7 @@ function changeView(next) {
   }
   else if (next === 'journey' && views.includes(history.state?.progressReturn)) progressReturn = history.state.progressReturn;
   render();
+  if (next === 'send' && !document.querySelector('dialog[open]')) sender?.courses.offer(sender.stage.level);
   if (next === 'journey') { void refreshService(); refreshLeaderboard(); }
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (next === 'shack') shack?.focus();
@@ -1744,7 +1777,7 @@ function changeSettings(updates) {
   if ($('activity-dialog').open && $('listen-activity').value === 'custom' && p.settings.lesson === 'starter' && updates.content === 'groups') {
     updates = { ...updates, lesson:'custom', custom:alphabetFor(p.settings) };
   }
-  if (updates.track === 'endless' && !p.endless.unlocked) { announce(`Finish level ${COURSE_LEVELS} to unlock endless radio.`); return; }
+  if (updates.track === 'endless' && !p.endless.unlocked) { announce(`Finish level 400 to unlock endless radio.`); return; }
   if (Object.hasOwn(updates, 'visualSupport')) updates = { ...updates, showMorse: updates.visualSupport !== 'off' };
   if (Object.hasOwn(updates, 'courseLevel') || Object.hasOwn(updates, 'courseCount')) updates = { ...updates, track: 'course' };
   const oldKey = practiceKey(p.settings);
@@ -1919,7 +1952,8 @@ document.addEventListener('input', event => {
   const key = control.dataset.setting;
   if (control.type === 'range' && soundFields.includes(key)) {
     const preview = (name, value, unit) => {
-      document.querySelector(`[data-value="${name}"]`).textContent = value;
+      for (const output of document.querySelectorAll(`[data-value="${name}"]`)) output.textContent = value;
+      paintRotary(control);
       control.setAttribute('aria-valuetext', `${value} ${unit}`);
     };
     preview(key,control.value,({wpm:'words per minute',sendWpm:'words per minute',farnsworth:'words per minute',tone:'hertz',volume:'percent'})[key] || 'milliseconds');
@@ -1953,9 +1987,6 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const control = event.target.closest('input[type="range"][data-setting]');
-  if (control?.id==='send-wpm' && $('shack-input-dialog').open && shack.group) {
-    shack.setGroupSpeed(Number(control.value)); return;
-  }
   if (control && soundFields.includes(control.dataset.setting)) changeSettings({[control.dataset.setting]: Number(control.value)});
 });
 
@@ -2076,7 +2107,14 @@ $('lab-test').addEventListener('click', preview);
 $('choose-lesson').addEventListener('click', () => openDialog('activity-dialog'));
 $('fix-lesson').addEventListener('click', () => openDialog('activity-dialog'));
 $('reset-audio').addEventListener('click', () => { changeSettings({ rise: DEFAULT_SETTINGS.rise, fall: DEFAULT_SETTINGS.fall, curve: DEFAULT_SETTINGS.curve }); announce('Tone envelope reset.'); });
-$('theme-toggle').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; persist(); renderHeader(); });
+setupRotary(document);
+$('skip-briefing').onclick = () => {
+  const p = profile(); p.guidance.welcomed = true;
+  const key = guidanceKey(p.settings);
+  if (!p.guidance.seen.includes(key)) p.guidance.seen.push(key);
+  $('skip-callsign').click(); persist();
+};
+$('theme-toggle').addEventListener('click', () => { state.theme = ({dark:'darker', darker:'black', black:'dark'})[state.theme]; persist(); renderHeader(); });
 $('open-progress').addEventListener('click', () => { openDialog('progress-dialog'); void refreshService(); });
 $('open-help').addEventListener('click', () => openDialog('help-dialog'));
 $('practice-weak').addEventListener('click', () => {
@@ -2673,3 +2711,15 @@ if (!window.morseMac && navigator.serviceWorker && ['/', '/index.html'].includes
 }
 if (view === 'journey') refreshLeaderboard();
 if (loaded.warning) { $('storage-warning').textContent = loaded.warning; $('storage-warning').hidden = false; }
+
+void mountAccounts({
+  station:()=>stationFor(profile().id), profile:()=>syncProfile(profile()),
+  foundation:()=>storage.row().foundation || syncProfile(newState().profiles[0]),
+  skip:()=>$('skip-callsign').click(),
+  accept:async (device,result)=>{
+    if ($('callsign-intro-dialog').open) $('skip-callsign').click();
+    device.backup();
+    storage.atomic(()=>device.apply(device.receive(result,device.meta())));
+    device.schedule(0); renderDeviceSync(device.status);
+  },
+});

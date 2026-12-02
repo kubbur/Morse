@@ -30,6 +30,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix website --omit=dev
       - run: npm test
       - run: npm run test:native
       - name: Install a signed Sparkle update and relaunch with saved progress

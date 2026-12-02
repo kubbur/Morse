@@ -196,7 +196,7 @@ export class SyncStore {
         const other = this.get('SELECT id FROM devices WHERE id = ? AND save_id = ?', target, device.save_id);
         if (!other) fail(404, 'Device not found.');
         this.run('DELETE FROM devices WHERE id = ?', target);
-        if (!this.get('SELECT id FROM devices WHERE save_id = ?', device.save_id)) this.run('DELETE FROM saves WHERE id = ?', device.save_id);
+        if (!this.get('SELECT id FROM devices WHERE save_id = ?', device.save_id) && !this.retainedAccount?.(device.save_id)) this.run('DELETE FROM saves WHERE id = ?', device.save_id);
         return target === device.id ? { connected: false, setToken: '' } : this.snapshot(device);
       }
       if (action === 'erase') {

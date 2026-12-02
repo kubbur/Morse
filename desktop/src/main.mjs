@@ -226,7 +226,7 @@ else {
     const notes = await readFile(new URL('../assets/release-notes.json', import.meta.url), 'utf8').then(JSON.parse).catch(() => ({}));
     const updateEnabled = app.isPackaged && process.platform === 'darwin' && !isolated && !staged;
     const preference = channelPreference(dir);
-    updates = new UpdateManager({ version, installedNotes: notes?.[version] || '', enabled: updateEnabled,
+    updates = new UpdateManager({ version, installedNotes: notes?.[version] || notes?.[version.replace(/-dev\.\d+$/, '-dev')] || '', enabled: updateEnabled,
       automatic: db.automaticUpdates, storeAutomatic: value => { db.automaticUpdates = value; },
       channel: updateEnabled ? preference.read(buildChannel) : buildChannel, storeChannel: value => preference.write(value),
       lookup: channel => checkUpdate(version, process.arch, fetch, channel), installer: updateEnabled ? await macInstaller(process.resourcesPath).catch(() => null) : null,

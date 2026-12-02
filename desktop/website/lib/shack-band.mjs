@@ -29,6 +29,7 @@ export class ShackBand {
   constructor(clock = Date.now) {
     this.now = clock;
     this.sessions = new Map();
+    this.instance=randomUUID(); this.arrivals=0;
     this.events = [];
     this.contacts = new Map();
     this.feeds = new Map();
@@ -112,6 +113,7 @@ export class ShackBand {
     const now = this.now();
     this.sweep(now);
     if (!body || typeof body !== 'object') fail(400,'Invalid station.');
+    if (action === 'presence') return {online:this.sessions.size, arrivals:this.arrivals, instance:this.instance};
     if (action === 'signatures') {
       if (!Array.isArray(body.cards) || body.cards.length>80) fail(400,'Invalid QSL request.');
       const signatures=[];
@@ -151,6 +153,7 @@ export class ShackBand {
       const s = { id, call:body.call, f:body.f, value, keyed, live:body.live===true, keySeq:0, seen:now, seq:0, last:null, window:now, count:0 };
       s.group=speedGroup(s.f); s.token=token;
       s.probes=s.live && body.probes===true;
+      if (!this.sessions.size) this.arrivals++;
       this.sessions.set(token,s);
       for (const feed of this.feeds.values()) feed.wake();
       return {token, id, live:s.live, probes:s.probes, cursor:this.serial, serverTime:now, activity:this.activity()};

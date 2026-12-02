@@ -1,5 +1,5 @@
 import { MORSE, PROSIGNS, timing, timeline } from './morse.mjs';
-import { SENDING_LEVELS, legacySendingLevel, sendingStage, sendingTokens } from './sending-course.mjs';
+import { SENDING_LEVELS, activeSendingStage, nextSendingLevel, sanitizePractice, legacySendingLevel, sendingStage, sendingTokens } from './sending-course.mjs';
 import { mergeSendingSessions, recordSendingSession } from './sessions.mjs';
 
 const object = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -52,7 +52,11 @@ export function mergeSendActivity(left, right) {
       if (!/^[a-f\d-]{36}$/i.test(id) || !row) continue;
       const prior = activity[id], first = Math.max(prior?.first || 0, count(row.first));
       const days = Array.isArray(row.days) ? row.days.slice(-366).filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
-      activity[id] = { first, clean: Math.min(first, Math.max(prior?.clean || 0, count(row.clean))),
+      const counts = { ...prior?.counts };
+      for (const [d,n] of Object.entries(object(row.counts)).sort().slice(-366)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && count(n)) counts[d] = Math.max(counts[d] || 0,count(n));
+      }
+      activity[id] = { ...(Object.keys(counts).length ? {counts:Object.fromEntries(Object.entries(counts).sort().slice(-366))} : {}), first, clean: Math.min(first, Math.max(prior?.clean || 0, count(row.clean))),
         days: [...new Set([...(prior?.days || []), ...days])].sort().slice(-366) };
     }
   }
@@ -64,6 +68,8 @@ export function sanitizeSendingSettings(input) {
   const wpm = Math.round(number(s.wpm, 5, 80, 30));
   return { wpm, farnsworth: Math.round(number(s.farnsworth, 1, 80, wpm)), keyer: s.keyer === 'b' ? 'b' : 'a', reverse: s.reverse === true,
     continueMode: s.continueMode === 'manual' ? 'manual' : 'timed',
+    ...(s.skipPlayback === true ? { skipPlayback: true } : {}),
+    ...(['easy','hard'].includes(s.difficulty) ? { difficulty: s.difficulty } : {}),
     pauseSeconds: Math.round(number(s.pauseSeconds, 0.5, 15, DEFAULT_SENDING_SETTINGS.pauseSeconds) * 10) / 10 };
 }
 
@@ -85,6 +91,8 @@ export function sanitizeSending(input) {
     s = { ...s, level: current, records, pendingLevel: mastered && pending === level + 1 && pending <= 120 ? current + 1 : null };
   }
   result.level = Math.floor(number(s.level, 1, SENDING_LEVELS, 1));
+  const practice = sanitizePractice(s.practice);
+  if (Object.keys(practice).length) result.practice = practice;
   result.settings = sanitizeSendingSettings(s.settings);
   // Upgrade the original sending default once; later manual choices survive.
   if (version < 2 && result.settings.wpm === 30 && result.settings.farnsworth === 15) result.settings.farnsworth = 30;
@@ -95,22 +103,22 @@ export function sanitizeSending(input) {
   if (activity) result.activity = activity;
   for (const key of ['attempts', 'clean', 'characters', 'earned']) result[key] = count(s[key]);
   result.clean = Math.min(result.clean, result.attempts);
-  for (let level = 1; level <= SENDING_LEVELS; level++) {
+  for (let level = 0; level <= SENDING_LEVELS; level++) {
     if (!Object.hasOwn(object(s.records), String(level))) continue;
-    const row = object(s.records[level]), stage = sendingStage(level);
+    const row = object(s.records[level]), stage = sendingStage(level, practice);
     result.records[level] = {
       attempts: count(row.attempts), good: count(row.good), best: Math.round(number(row.best, 0, 100)),
       mastered: row.mastered === true, turn: count(row.turn),
       focusHistory: Array.isArray(row.focusHistory) ? row.focusHistory.slice(-8).map(v => v === true) : [],
       history: Array.isArray(row.history) ? row.history.slice(-8).map(v => v === true) : [],
-      covered: Array.isArray(row.covered) ? [...new Set(row.covered.slice(-20).filter(t => stage.items.some(i => i.target === t)))] : [],
+      covered: Array.isArray(row.covered) ? [...new Set(row.covered.slice(stage.level === 0 ? -64 : -20).filter(t => stage.items.some(i => i.target === t)))] : [],
     };
   }
   // Older saves could retain mastery after losing the level-up timer. Recover
   // that unfinished boundary once; an explicit null preserves selected reviews.
   const pending = Object.hasOwn(s, 'pendingLevel') ? s.pendingLevel :
     result.records[result.level]?.mastered && !result.records[result.level + 1]?.mastered ? result.level + 1 : null;
-  if (pending === result.level + 1 && pending <= SENDING_LEVELS && result.records[result.level]?.mastered) result.pendingLevel = pending;
+  if (validPromotion(result, pending)) result.pendingLevel = pending;
   for (const sound of [...Object.keys(MORSE), ...Object.keys(PROSIGNS).map(s => `<${s}>`)]) {
     const row = object(s.sounds?.[sound]);
     if (!Object.hasOwn(object(s.sounds), sound)) continue;
@@ -197,29 +205,39 @@ export function matchesSendingTarget(capture, target) {
   return capture.valid && capture.complete && matchesGroups(capture.groups, expectedGroups(target));
 }
 
+export function timingTolerance(stage, difficulty) {
+  return stage.tolerance * (difficulty === 'easy' ? 1.5 : difficulty === 'hard' ? 0.65 : 1);
+}
+
 export function gradeSending(edges, target, settings = DEFAULT_SENDING_SETTINGS, stage = sendingStage(1), { keyerTimed = false } = {}) {
   const result = decodeSending(edges, settings);
   const expected = expectedGroups(target);
   if (!result.valid || !result.complete || !expected.length || expected.some(t => !t.pattern)) return { ...result, correct: false, passed: false, quality: 0, issue: result.message || 'Release the key to finish.' };
   const correct = matchesGroups(result.groups, expected);
   const plan = timeline(target, settings);
+  const marksMatch = result.marks.map(mark=>mark.symbol).join('') === expected.map(t=>t.pattern).join('');
+  const groupAt = marksMatch ? expected.flatMap((t,index)=>Array(t.pattern.length).fill(index)) : [];
   const parts = [];
   result.marks.forEach((mark, i) => {
-    const expectedDuration = (correct ? plan.tones[i]?.duration : mark.symbol === '.' ? result.time.dit : result.time.dah) * 1000;
+    const expectedDuration = (marksMatch ? plan.tones[i]?.duration : mark.symbol === '.' ? result.time.dit : result.time.dah) * 1000;
     parts.push({ type: mark.symbol === '.' ? 'dot' : 'dash', actual: mark.duration, expected: expectedDuration, error: Math.abs(mark.duration / expectedDuration - 1) });
   });
   result.gaps.forEach((gap, i) => {
-    const expectedDuration = correct ? (plan.tones[i + 1].start - plan.tones[i].start - plan.tones[i].duration) * 1000 : (gap.type === 'word' ? result.time.wordGap : gap.type === 'letter' ? result.time.letterGap : result.time.elementGap) * 1000;
-    parts.push({ type: `${gap.type} gap`, actual: gap.duration, expected: expectedDuration, error: Math.abs(gap.duration / expectedDuration - 1) });
+    const left = groupAt[i], right = groupAt[i+1];
+    const boundary = marksMatch && left !== right ? { left, right, before:expected[left].value, after:expected[right].value } : {};
+    const type = marksMatch ? left===right ? 'element' : expected[left].word===expected[right].word ? 'letter' : 'word' : gap.type;
+    const expectedDuration = (type==='word' ? result.time.wordGap : type==='letter' ? result.time.letterGap : result.time.elementGap)*1000;
+    parts.push({ ...boundary, type:type+' gap', actual:gap.duration, expected:expectedDuration, error:Math.abs(gap.duration/expectedDuration-1) });
   });
   // A paddle keyer generates marks and element gaps automatically. Assess the
   // learner's letter/word spacing on its own, without automatic marks inflating
   // the score. A single joined character has no manual spacing to assess yet.
   const assessed = keyerTimed ? parts.filter(p => ['letter gap', 'word gap'].includes(p.type)) : parts;
-  const letters = letterGapWindow(result.time,stage.tolerance);
+  const tolerance = timingTolerance(stage, settings.difficulty);
+  const letters = letterGapWindow(result.time,tolerance);
   for (const part of parts) {
     const letter = part.type === 'letter gap';
-    part.inRange = letter ? fitsLetterGap(part.actual,letters) : part.error <= stage.tolerance + 1e-6;
+    part.inRange = letter ? fitsLetterGap(part.actual,letters) : part.error <= tolerance + 1e-6;
     // A correctly separated letter inside the advertised window earns a passing spacing score.
     part.score = Math.max(letter && part.inRange ? stage.qualityGoal / 100 : 0, 1 - part.error);
   }
@@ -228,22 +246,30 @@ export function gradeSending(edges, target, settings = DEFAULT_SENDING_SETTINGS,
   const inRange = assessed.length ? assessed.filter(p => p.inRange).length / assessed.length : 1;
   const timingOK = quality >= stage.qualityGoal && inRange >= 0.8;
   const worst = [...assessed].sort((a,b) => Number(a.inRange)-Number(b.inRange) || a.score-b.score || b.error-a.error)[0];
-  const issue = !correct ? 'The decoded pattern differs. Compare it with the target and try again.' : !timingOK ? `${worst.type[0].toUpperCase() + worst.type.slice(1)} ${worst.actual < worst.expected ? 'too short' : 'too long'}: ${Math.round(worst.actual)} ms; aim for ${Math.round(worst.expected)} ms.` : 'Correct pattern and timing.';
-  return { ...result, correct, timingOK, passed: correct && timingOK, quality, precision, parts, assessed, keyerTimed, issue, expected, soundResults: expected.map((t, i) => ({ sound: t.value, good: result.groups[i]?.pattern === t.pattern && result.groups[i]?.word === t.word })) };
+  const missedGap = (!correct || !timingOK) && worst?.before ? worst : null;
+  const where = missedGap ? ` between ${worst.before} and ${worst.after} (characters ${worst.left + 1}–${worst.right + 1})` : '';
+  const issue = !correct && !missedGap ? 'The decoded pattern differs. Compare it with the target and try again.' : !timingOK || missedGap ? `${worst.type[0].toUpperCase() + worst.type.slice(1)} ${worst.actual < worst.expected ? 'too short' : 'too long'}${where}. ${Math.round(worst.actual)} ms, aim for ${Math.round(worst.expected)} ms.` : 'Correct pattern and timing.';
+  return { ...result, correct, timingOK, passed: correct && timingOK, quality, precision, parts, assessed, keyerTimed, issue, missedGap, expected, soundResults: expected.map((t, i) => ({ sound: t.value, good: result.groups[i]?.pattern === t.pattern && result.groups[i]?.word === t.word })) };
 }
 
-export function sendingMastery(sending, level = sending.level) {
-  const stage = sendingStage(level), record = sending.records[level];
+export function sendingMastery(sending, level = activeSendingStage(sending).level) {
+  const stage = sendingStage(level, sending.practice), record = sending.records[level];
   const recent = (record?.history || []).slice(-stage.window);
   const good = recent.filter(Boolean).length;
-  const distinct = record?.covered.length || 0;
+  const distinct = record?.covered.filter(target => stage.items.some(item => item.target === target)).length || 0;
   const focusGood = Math.min(stage.focusCopies, (record?.focusHistory || []).slice(-stage.window).filter(Boolean).length);
   const ready = good >= stage.required && recent.at(-1) === true && distinct >= stage.distinct && focusGood >= stage.focusCopies && (stage.kind !== 'reply' || (record?.turn || 0) >= stage.items.length);
   return { good: Math.min(stage.required, good), required: stage.required, distinct, distinctRequired: stage.distinct, focusGood, focusRequired: stage.focusCopies, mastered: record?.mastered === true, ready };
 }
 
+function validPromotion(sending, pending) {
+  // A saved promotion from the published course still opens its original destination.
+  return Number.isInteger(pending) && !!sending.records[sending.level]?.mastered &&
+    (pending === nextSendingLevel(sending.level) || (sending.level < 218 && pending === sending.level + 1));
+}
+
 export function advanceSending(sending) {
-  if (sending.pendingLevel !== sending.level + 1 || sending.pendingLevel > SENDING_LEVELS || !sending.records[sending.level]?.mastered) return false;
+  if (sending.practice?.course === 'callsigns' || !validPromotion(sending, sending.pendingLevel)) return false;
   sending.level = sending.pendingLevel;
   sending.pendingLevel = null;
   return true;
@@ -272,15 +298,20 @@ function cleanSendingXP(target, grade, characters) {
 }
 
 export function recordSending(sending, target, grade, { assisted = false, sessionId, stream, firstAttempt, day } = {}) {
-  const stage = sendingStage(sending.level);
+  const stage = activeSendingStage(sending);
   if (!stage.items.some(item => item.target === target) || !grade.valid || !grade.complete) return { xp: 0, levelUp: false, badges: [] };
   const previousBadges = new Set(earnedSendBadges(sending));
   const record = sending.records[stage.level] ||= { attempts: 0, good: 0, best: 0, mastered: false, turn: 0, focusHistory: [], history: [], covered: [] };
+  const before = sendingMastery(sending);
+  const replacesClean = record.history.slice(-stage.window).length === stage.window && record.history.at(-stage.window) === true;
   const passed = grade.passed && !assisted;
   const characters = sendingTokens(target).length;
   if (stream && day) {
     const activity = sending.activity ||= {};
     const row = activity[stream] ||= { first: 0, clean: 0, days: [] };
+    row.counts ||= {};
+    row.counts[day] = (row.counts[day] || 0) + 1;
+    if (Object.keys(row.counts).length > 366) row.counts = Object.fromEntries(Object.entries(row.counts).sort().slice(-366));
     if (firstAttempt) { row.first++; if (passed) row.clean++; }
     if (!row.days.includes(day)) row.days = [...row.days, day].sort().slice(-366);
   }
@@ -300,10 +331,17 @@ export function recordSending(sending, target, grade, { assisted = false, sessio
     if (row.good) sound.good++;
     sound.recent = [...sound.recent, row.good].slice(-6);
   }
-  const levelUp = !record.mastered && sendingMastery(sending).ready;
+  const after = sendingMastery(sending);
+  const levelUp = stage.level !== 0 && !record.mastered && after.ready;
+  let credit = '';
+  if (passed && !record.mastered && !levelUp) {
+    if (after.good === before.good && replacesClean) credit = 'Clean send counted. An older clean send left the rolling window.';
+    if (after.good === after.required && after.distinct < after.distinctRequired) credit += ` ${after.distinct}/${after.distinctRequired} different exercises completed.`;
+    if (after.good === after.required && after.focusGood < after.focusRequired) credit += ` ${after.focusGood}/${after.focusRequired} clean singles of ${stage.focus}.`;
+  }
   if (levelUp) {
     record.mastered = true;
-    sending.pendingLevel = stage.level < SENDING_LEVELS ? stage.level + 1 : null;
+    sending.pendingLevel = nextSendingLevel(stage.level);
   }
   const xp = (passed ? cleanSendingXP(target, grade, characters) : 0) + (levelUp ? masteryXP : 0);
   sending.earned = Math.min(1e9, sending.earned + xp);
@@ -311,7 +349,7 @@ export function recordSending(sending, target, grade, { assisted = false, sessio
   sending.results = [...sending.results, result].slice(-300);
   sessionId = recordSendingSession(sending, result, sessionId);
   const badges = earnedSendBadges(sending).filter(badge => !previousBadges.has(badge));
-  return { id: result.id, xp, levelUp, passed, badges, sessionId, nextLevel: levelUp && stage.level < SENDING_LEVELS ? stage.level + 1 : null };
+  return { id: result.id, xp, levelUp, passed, credit: credit.trim(), badges, sessionId, nextLevel: levelUp ? nextSendingLevel(stage.level) : null };
 }
 
 export function mergeSending(baseInput, localInput, remoteInput) {
@@ -324,7 +362,14 @@ export function mergeSending(baseInput, localInput, remoteInput) {
   if (history) result.sessionHistory = history;
   if (l.level !== b.level) { result.level = l.level; result.pendingLevel = l.pendingLevel; }
   else if (l.pendingLevel !== b.pendingLevel) result.pendingLevel = l.pendingLevel;
-  for (const key of Object.keys(l.settings)) if (!same(b.settings[key], l.settings[key])) result.settings[key] = l.settings[key];
+  for (const section of ['settings','practice']) {
+    for (const key of new Set([...Object.keys(b[section] || {}), ...Object.keys(l[section] || {})])) {
+      if (same(b[section]?.[key],l[section]?.[key])) continue;
+      result[section] ||= {};
+      if (l[section]?.[key] === undefined) delete result[section][key];
+      else result[section][key] = l[section][key];
+    }
+  }
   for (const key of ['attempts', 'clean', 'characters', 'earned']) result[key] = plus(b[key], l[key], r[key]);
   for (const [id, row] of Object.entries(l.records)) {
     const previous = b.records[id] || {}, remote = r.records[id] || {};

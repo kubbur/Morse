@@ -1,12 +1,12 @@
-import { LETTERS, KOCH, PROSIGNS, clamp } from './morse.mjs';
+import { LETTERS, KOCH, PROSIGNS, ICELANDIC_LETTERS, clamp } from './morse.mjs';
 import { introductoryRadio, numericApplications, punctuationApplications, signalApplication, radioPath, materialMeanings } from './course-material.mjs';
 
 export const COURSE_LETTERS = 'ETAN' + [...KOCH].filter(c => LETTERS.includes(c) && !'ETAN'.includes(c)).join('');
 export const COURSE_GROUP_LENGTH = 3;
-export const COURSE_LEVELS = 400;
+export const COURSE_LEVELS = 400 + ICELANDIC_LETTERS.length;
 export const EAR_COURSE_START = 193;
 export const EAR_COURSE_END = 392;
-export const legacyCourseLevel = level => level < 149 ? level : level < EAR_COURSE_START ? level + 4 : level <= EAR_COURSE_END ? null : level <= 396 ? level - 244 : level - 200;
+export const legacyCourseLevel = level => level < 149 ? level : level < EAR_COURSE_START ? level + 4 : level <= EAR_COURSE_END ? null : level <= 396 ? level - 244 : level <= 400 ? level - 200 : level;
 export const expandedCourseLevel = level => level < 149 ? level : level <= 152 ? level + 244 : level <= 196 ? level - 4 : level + 200;
 export const earCourseLevelFor = count => EAR_COURSE_START + (Math.round(clamp(count, 2, 26, 2)) - 2) * 4;
 export const COURSE_DIGITS = '5019283746';
@@ -222,6 +222,14 @@ function revisedStage(step) {
 
 export function courseStage(level) {
   const number = Math.round(clamp(level, 1, COURSE_LEVELS, 1));
+  if (number > 400) {
+    const i = number - 401, focus = ICELANDIC_LETTERS[i];
+    const pool = [...new Set([focus, ...ICELANDIC_LETTERS.slice(Math.max(0,i-2),i), 'E'])];
+    return poolStage(`Icelandic letters · ${focus}`, pool, [example(focus, 'Icelandic letter ' + focus)], {
+      legacyLevel: number, practiceAlphabet: COURSE_LETTERS + ICELANDIC_LETTERS.slice(0,i+1),
+      focus, newSound: true, minCopies: Math.min(3,pool.length), catalogue: true, introducedSounds: [focus],
+    });
+  }
   if (number >= EAR_COURSE_START && number <= EAR_COURSE_END) {
     return coherentStage(number, blindStage(number - EAR_COURSE_START));
   }

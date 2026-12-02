@@ -20,6 +20,7 @@ To package the Dev website, run `python3 scripts/website-package.py /path/to/dep
 The first Mac Dev build using this hostname starts with a fresh local profile in `Morse Development/morse-dev.kubbur.digital`. Earlier Dev builds keep their saves in the parent directory. To restore existing Dev progress, use a pairing link or recovery code from the Dev service.
 
 ```sh
+npm ci --prefix website --omit=dev
 npm test
 npm run test:native
 npm run package:mac

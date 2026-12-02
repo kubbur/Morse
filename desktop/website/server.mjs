@@ -1,3 +1,4 @@
+import { accountConfig, Accounts } from './lib/accounts.mjs';
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +39,7 @@ export function configuration(source = process.env) {
   const moveFromOrigin = source.MORSE_MOVE_FROM_ORIGIN || (legacyOrigins.length === 1 ? legacyOrigins[0] : '');
   if (moveFromOrigin && (moveFromOrigin === publicOrigin || !legacyOrigins.includes(moveFromOrigin)))
     throw new Error('MORSE_MOVE_FROM_ORIGIN must be a distinct origin in MORSE_LEGACY_ORIGINS.');
-  return { mode, publicOrigin, publicHost: url.host, allowedOrigins, trustedProxyIp, edgeIp, moveFromOrigin, syncPath: source.MORSE_SYNC_PATH || ':memory:' };
+  return { ...(source.ENABLE_ACCOUNT_SIGNIN==="true" ? {accounts:accountConfig(source,publicOrigin)} : {}), mode, publicOrigin, publicHost: url.host, allowedOrigins, trustedProxyIp, edgeIp, moveFromOrigin, syncPath: source.MORSE_SYNC_PATH || ':memory:' };
 }
 
 export function validateBoundary(request, config) {
@@ -96,6 +97,7 @@ export async function createApp(config = configuration(), { log = console.warn, 
   }
   if (exchange) files.set('/practice-worker.mjs',{content:practiceWorker(files),type:MIME['.mjs']});
   const store = syncStore || exchange?.private || new SyncStore(config.syncPath);
+  if (config.accounts && exchange) exchange.accounts = new Accounts(store,config.accounts);
   const rates = new Map();
   let inflight = 0;
   function allowed(key, limit) {
@@ -131,12 +133,20 @@ export async function createApp(config = configuration(), { log = console.warn, 
       }
       return reject(403, 'Forbidden');
     }
+    if (req.url.startsWith('/api/v2/account/')) {
+      if (!exchange?.accounts || req.headers.host!==new URL(config.publicOrigin).host) return reject(404,'Accounts are disabled here.');
+      if (req.url.split('?')[0]==='/api/v2/account/callback') {
+        if (req.method!=='GET') return reject(405,'Use GET');
+        void exchange.accounts.callback(req,res).catch(()=>{res.writeHead(303,{Location:config.publicOrigin+'/#account-error','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();});
+        return;
+      }
+    }
     if (req.url.startsWith('/api/v2/')) {
       if (!exchange) return reject(404, 'Not found');
       if (req.url === '/api/v2/capabilities') {
         if (req.method !== 'GET') return reject(405, 'Use GET');
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true}));
+        return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true,...(exchange.accounts ? {accounts:true} : {})}));
       }
       void exchange.handle(req,res); return;
     }

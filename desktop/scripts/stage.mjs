@@ -11,7 +11,7 @@ export async function stageApp(target = stage) {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const { devDependencies, scripts, ...runtime } = pkg;
   await writeFile(join(target, 'package.json'), JSON.stringify(runtime, null, 2) + '\n');
-  for (const part of ['src', 'assets', 'website']) await cp(join(root, part), join(target, part), { recursive: true, dereference: false });
+  for (const part of ['src', 'assets', 'website']) await cp(join(root, part), join(target, part), { recursive: true, dereference: false, filter: path => !path.split(/[\\/]/).some(part => part === 'node_modules' || part.startsWith('.env') && part !== '.env.example') });
   const index = join(target, 'website/public/index.html');
   const html = await readFile(index, 'utf8');
   if (!html.includes('src="/js/app.mjs"')) throw new Error('The trainer entry point changed; update desktop staging.');

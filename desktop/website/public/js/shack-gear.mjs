@@ -21,6 +21,18 @@ export function drawGear(canvas) {
   };
   canvas.width=144;canvas.height=72;c.imageSmoothingEnabled=false;
   c.fillStyle='#10191455';c.beginPath();c.ellipse(74,59,54,4,0,0,Math.PI*2);c.fill();
+  if (item.id==='kubbur-paddle') {
+    deck(33,36,72,13,'#445a53');
+    for (const y of [29,41]) {
+      rect(55,y,35,6,'#25332e'); disc(59,y+3,2.5,'#a9b5ac');
+      rect(78,y,8,4,'#a44531');rect(83,y-1,28,7,'#718078');
+    }
+    disc(37,44,4,'#1b2121'); return;
+  }
+  if (item.id==='elecraft-kh1') {
+    deck(47,20,37,36,metal);line(73,15,91,0,'#aaa',1);
+    rect(51,24,27,8,'#b4ca93');disc(68,42,7,'#28382d');return;
+  }
   if (slot===0) {
     deck(21,49,90,6,level===5?'#997c53':'#69766b');
     if (level<2) {

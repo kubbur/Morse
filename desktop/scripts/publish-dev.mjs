@@ -5,12 +5,13 @@ import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { root } from './stage.mjs';
 
-const runId = process.argv[2];
-if (process.platform !== 'darwin' || !/^[1-9]\d*$/.test(runId) || process.argv.length !== 3)
-  throw Error('Usage on the publishing Mac: node scripts/publish-dev.mjs GITHUB_RUN_ID');
+const [runId, option, webPath, ...extra] = process.argv.slice(2);
+if (process.platform !== 'darwin' || !/^[1-9]\d*$/.test(runId) || extra.length ||
+    (option !== undefined && (option !== '--web-zip' || !webPath)))
+  throw Error('Usage: node scripts/publish-dev.mjs GITHUB_RUN_ID [--web-zip MATCHING_DEV_ARCHIVE]');
 const repo = 'kubbur/Morse', api = 'repos/' + repo;
 const gh = (...args) => execFileSync('gh', args, {encoding:'utf8', maxBuffer:8 * 1024 * 1024});
 const run = JSON.parse(gh('api', api + '/actions/runs/' + runId));
@@ -44,6 +45,14 @@ try {
     assert.equal(await digest(file),build.sha256);
     files.push(file, join(work,'appcast-mac-' + arch + '.xml'));
   }
+  if (webPath) {
+    const web = resolve(webPath);
+    assert.equal(basename(web),'Morse-'+version+'-web.zip','Website archive must match the tested build');
+    const manifest = JSON.parse(execFileSync('unzip',['-p',web,'Morse-web/package.json'],{encoding:'utf8'}));
+    assert.equal(manifest.version,version);
+    assert.match(execFileSync('unzip',['-p',web,'Morse-web/Dockerfile'],{encoding:'utf8'}),/^ENV MORSE_PUBLIC_ORIGIN=https:\/\/morse-dev\.kubbur\.digital$/m);
+    files.push(web);
+  }
   const buildDir = join(root,'build');
   await mkdir(buildDir,{recursive:true});
   // Sign using the publishing Mac. CI only receives a public key.
@@ -64,8 +73,10 @@ try {
   const existing = spawnSync('gh',view,{encoding:'utf8'});
   if (existing.status) {
     if (!/release not found|HTTP 404/i.test(existing.stderr)) throw Error(existing.stderr || 'Could not inspect Dev release');
+    const notes = JSON.parse(await readFile(join(root,'assets/release-notes.json'),'utf8'));
+    const highlights = notes[version] || notes[version.replace(/-dev\.\d+$/, '-dev')] || '';
     gh('release','create',tag,'--repo',repo,'--draft','--prerelease','--latest=false','--target',sha,'--title','Morse ' + version,
-      '--notes','Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
+      '--notes',(highlights ? highlights+'\n\n' : '')+'Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
   }
   const release = JSON.parse(gh(...view));
   assert.ok(release.isPrerelease && release.targetCommitish === sha, 'Release must be a Dev prerelease for this commit');

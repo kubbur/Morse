@@ -12,7 +12,7 @@ function publicRankings(data) {
   const entries = data.entries.map(({rank,callsign,xp,streak,lifetimeXP,equipped,achievements})=>{
     if (!validCount(rank) || rank < 1 || typeof callsign !== 'string' || !/^[A-Z0-9/]{2,16}$/.test(callsign) ||
         !validCount(xp) || !validCount(streak)) throw Error('Invalid leaderboard entry.');
-    const profile=Array.isArray(equipped) && equipped.length===3 && equipped.every((id,i)=>id===null || equipment(id)?.slot===i) && validCount(lifetimeXP) && lifetimeXP>=xp;
+    const profile=Array.isArray(equipped) && equipped.length===3 && equipped.every((id,i)=>id===null || equipment(id)?.slot===i) && validCount(lifetimeXP); // Resold equipment can convert one-time badge credits into spendable XP.
     return {rank,callsign,xp,streak,...(profile ? {lifetimeXP,equipped} : {}),...(validAchievements(achievements) ? {achievements} : {})};
   });
   return {status:200,entries,me:null};

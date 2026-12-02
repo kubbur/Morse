@@ -7,7 +7,8 @@ import { parseProgressJson } from '../public/js/import-validation.mjs';
 import { ShackBand } from './shack-band.mjs';
 
 export const actions = new Set([
-  ...['open','poll','feed','probe','edges','send','sign','signatures','leave'].map(a=>'shack/'+a),
+  ...['options','export','google','google-finish','register','register-finish','authenticate','authenticate-finish'].map(a=>'account/'+a),
+  ...['presence','open','poll','feed','probe','edges','send','sign','signatures','leave'].map(a=>'shack/'+a),
   ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','adopt','erase'].map(a=>'private/'+a),
   ...['session','listing','visibility','total','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
 ]);
@@ -31,7 +32,7 @@ export class Exchange {
       if (!actions.has(route)) throw new SyncError(404,'Unknown operation.');
       if (req.method!=='POST' || req.headers['x-morse-sync']!=='2' || req.headers['sec-fetch-site']==='cross-site') throw new SyncError(403,'Forbidden.');
       if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) throw new SyncError(415,'JSON required.');
-      const limit=kind==='private' ? 3100000 : 16000;
+      const limit=kind==='private' || route==='scores/station' || kind==='account' && action.endsWith('-finish') ? 3100000 : 16000;
       const length=Number(req.headers['content-length']);
       if (!Number.isSafeInteger(length) || length<2 || length>limit || req.headers['transfer-encoding']) throw new SyncError(413,'Invalid request size.');
       const chunks=[]; let size=0;
@@ -69,6 +70,17 @@ export class Exchange {
       const count=(this.counts.get(budget)||0)+1;
       this.counts.set(budget,count);
       if (count>(budget==='pairing'?180:2400)) throw new SyncError(429,'Please retry in a minute.');
+      if (kind==='account') {
+        if (!this.accounts) throw new SyncError(404,'Accounts are disabled here.');
+        const result=await this.accounts.request(action,req,res,scope,owner,body);
+        if (result.setToken) {
+          const t=result.setToken;
+          this.private.associatePublisher(t,cookie(names.scores));
+          res.setHeader('Set-Cookie',names.private+'='+t+'; Path=/api/v2/; HttpOnly; SameSite=Strict; Max-Age=31536000'+(req.headers['x-forwarded-proto']==='https'?'; Secure':''));
+          delete result.setToken;
+        }
+        return send(200,result);
+      }
       const result=route==='scores/session' ? { ready:true,...(!token ? {setToken:randomBytes(32).toString('base64url')} : {}) }
         : route==='private/adopt' ? this.private.adopt(token,legacy)
         : route==='private/erase' ? this.private.erase(token,cookie(names.scores),body,legacy)

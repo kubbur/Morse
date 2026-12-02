@@ -62,7 +62,7 @@ export function sanitizeSettings(input = {}) {
   settings.visualSupport = ['auto', 'always', 'off'].includes(source.visualSupport) ? source.visualSupport : settings.showMorse ? 'auto' : 'off';
   settings.track = source.track === 'endless' && settings.lesson === 'starter' && settings.content === 'groups' ? 'endless' : 'course';
   if (settings.visualSupport === 'off') settings.showMorse = false;
-  if (isEndless(settings)) Object.assign(settings, { courseLevel: COURSE_LEVELS, courseCount: 26, level: 100 });
+  if (isEndless(settings)) Object.assign(settings, { courseLevel: 400, courseCount: 26, level: 100 });
   if (isGrowingCourse(settings)) {
     const stage = courseStage(settings.courseLevel);
     settings.courseCount = stage.letterCount;
@@ -97,7 +97,7 @@ function sanitizeStats(input) {
       const parts = JSON.parse(key);
       if (!Array.isArray(parts) || parts.length > 5) continue;
       if (parts.at(-1) === 'head') parts.pop();
-      if (![3, 4].includes(parts.length) || parts.length === 4 && !['mixed', 'endless'].includes(parts[3]) && (typeof parts[3] !== 'string' || !/^(?:course:(?:9[4-9]|1\d\d|200)|ear:(?:19[3-9]|2\d\d|3[0-8]\d|39[0-2]))$/.test(parts[3])) || !Object.hasOwn(CONTENT, parts[0]) ||
+      if (![3, 4].includes(parts.length) || parts.length === 4 && !['mixed', 'endless'].includes(parts[3]) && (typeof parts[3] !== 'string' || !/^(?:course:(?:9[4-9]|1\d\d|200|40[1-6])|ear:(?:19[3-9]|2\d\d|3[0-8]\d|39[0-2]))$/.test(parts[3])) || !Object.hasOwn(CONTENT, parts[0]) ||
           typeof parts[1] !== 'string' || parts[1].length > 50 || !Number.isInteger(parts[2]) || parts[2] < 1 || parts[2] > 100) continue;
       const value = safeObject(entry);
       // Old records held one worst-response time per group. Expanding that
@@ -285,7 +285,7 @@ export function sanitizeState(input) {
     collectBadges(profile);
     return profile;
   });
-  return { version: 1, profiles, activeId: profiles.some(p => p.id === input.activeId) ? input.activeId : profiles[0].id, theme: input.theme === 'light' ? 'light' : 'dark' };
+  return { version: 1, profiles, activeId: profiles.some(p => p.id === input.activeId) ? input.activeId : profiles[0].id, theme: input.theme === 'black' ? 'black' : ['light','darker'].includes(input.theme) ? 'darker' : 'dark' };
 }
 
 export function loadState(storage, cookie = '') {
@@ -381,7 +381,7 @@ export function nextPracticeStep(profile) {
   if (profile.round?.focus || profile.focus?.active || profile.round?.byEar || profile.listening?.active) return null;
   if (!profile.round?.solved || !profile.round.quick || !masteryFor(profile).mastered) return null;
   if (isGrowingCourse(settings)) {
-    if (settings.courseLevel >= COURSE_LEVELS) return { track: 'endless', courseLevel: COURSE_LEVELS, courseCount: 26, level: 100, addedCharacter: '' };
+    if (settings.courseLevel >= COURSE_LEVELS) return { track: 'endless', courseLevel: 400, courseCount: 26, level: 100, addedCharacter: '' };
     const courseLevel = settings.courseLevel === EAR_COURSE_END && settings.earReturnLevel ? settings.earReturnLevel : settings.courseLevel + 1;
     const stage = courseStage(courseLevel);
     return { courseLevel, level: stage.maxLength, courseCount: stage.letterCount, addedCharacter: stage.newSound ? stage.focus : stage.letterCount > settings.courseCount ? COURSE_LETTERS[stage.letterCount - 1] : '' };

@@ -1,6 +1,7 @@
-import { sanitizeShack, items, equipment, cost, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validRhythm, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, limitWpm, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
-import { timeline } from './morse.mjs';
-import { decodeSending } from './sending.mjs';
+import { setupRotary, paintRotary } from './rotary.mjs';
+import { sanitizeShack, items, equipment, cost, resalePrice, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validRhythm, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, limitWpm, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { timeline, timing } from './morse.mjs';
+import { decodeSending, sendingGapType } from './sending.mjs';
 import { BandRadio, Receiver } from './shack-radio.mjs';
 import { drawGear } from './shack-gear.mjs';
 import { heading, air, bench, shop, logbook, activity, button, tabs, esc, paddleControls } from './shack-views.mjs';
@@ -23,6 +24,7 @@ export class ShackUI {
     this.tab='air'; this.slot=0; this.f=SLOW_CW_CALLING_KHZ; this.edges=[]; this.monitor=false;
     this.hiss=false; this.qslVisit=0;
     this.groupSpeeds=new Map();
+    this.txEdges=[]; this.txText='';
     try {
       this.hiss=localStorage.getItem(hissPreference)==='1';
       for (const group of speedGroups) {
@@ -87,6 +89,8 @@ export class ShackUI {
     if(el) el.textContent=value;
   }
   clearCapture() {
+    clearTimeout(this.decodeTimer); this.txEdges=[]; this.txText=''; this.txLastUp=null;
+    const output=this.root.querySelector('[data-face="decoded"]'); if (output) output.textContent='';
     this.band?.cancelKey();
     this.start=null; this.captureOrigin=null; this.edges=[];
     const lcd=this.root.querySelector('[data-face="mode"]'); if(lcd?.textContent==='TX') lcd.textContent='RX';
@@ -130,6 +134,14 @@ export class ShackUI {
     }
     this.fillPanel(this.root,heading(this)+screen+detail+'<p class="shack-status" data-status role="status"></p>');
     this.root.querySelector('[data-status]').textContent=this.note || '';
+    setupRotary(this.root);
+    const speed=this.root.querySelector('#air-speed');
+    if (speed) speed.oninput=()=> {this.root.querySelector('#air-speed-output').textContent=speed.value+' WPM';};
+    if (speed) speed.onchange=()=> {
+      if (this.group) this.setGroupSpeed(speed.valueAsNumber);
+      else {this.p.settings.sendWpm=speed.valueAsNumber;this.persist();}
+      this.sender.updateActivity(); this.updateReceiver();
+    };
     for(const canvas of this.root.querySelectorAll('canvas[data-portrait]')) drawGear(canvas);
     if (this.tab==='air') this.connectBand();
     else if (this.band.key) this.band.close();
@@ -171,7 +183,7 @@ export class ShackUI {
     if (!face('frequency')) return;
     face('frequency').textContent=frequency(this.f);
     const h=hunt(), beacon=this.f===h.f, group=this.group;
-    const source={straight:'straight key (Space)',keyboard:'keyboard paddles ('+keyboardPaddles.dit+' / '+keyboardPaddles.dah+')',paddle:'paddle adapter',vband:'VBand adapter'}[input] || 'practice key';
+    const source={straight:'straight key (Space)',keyboard:'keyboard paddles ('+keyboardPaddles.dit+' / '+keyboardPaddles.dah+')',paddle:'paddle adapter',midi:'MIDI paddles',vband:'VBand adapter'}[input] || 'practice key';
     const needsConnection=(input==='paddle' || input==='vband' && this.sender.native) && !this.sender.connection.connected;
     face('mode').textContent=!built?'OFF':this.start!=null && mode==='air'?'TX':'RX';
     face('pace').textContent=group ? paceLabel(group) : beacon?'Beacon signal':'Virtual 40 m';
@@ -186,6 +198,10 @@ export class ShackUI {
     const dial=q('[data-dial]'), knob=q('.knob'); dial.value=this.f;
     knob.style.setProperty('--rotation',(-135+(this.f-7020)*9)+'deg');
     knob.setAttribute('aria-valuenow',String(this.f));knob.setAttribute('aria-valuetext',frequency(this.f)+' MHz');
+    const speed=q('#air-speed'), preferred=this.p.settings.sendWpm ?? this.p.settings.wpm;
+    speed.min=group?.min ?? 5; speed.max=group?.max ?? 80; speed.value=this.onAirWpm(preferred);
+    paintRotary(speed); q('#air-speed-output').textContent=speed.value+' WPM';
+    face('decoded').textContent=this.txText;
     this.showPitch(this.pitchPreview ?? this.sender.settings.tone);
     const ms=this.band.state==='live' ? this.band.delayMs : null;
     face('delay').textContent=ms==null ? '— ms' : ms+' ms';
@@ -285,6 +301,14 @@ export class ShackUI {
     } else return;
     this.persist();if (this.tab==='log' && !this.signing) this.render();
   }
+  finishTxCharacter() {
+    if (!this.txEdges.length) return;
+    const heard=decodeSending(this.txEdges,{wpm:this.txWpm,farnsworth:this.txWpm});
+    this.txEdges=[];
+    this.txText=(this.txText+(heard.valid ? heard.decoded : '?')).slice(-40);
+    const display=this.root.querySelector('[data-face="decoded"]');
+    if(display) display.textContent=this.txText;
+  }
   onKey(mode,event) {
     if (event.down) {
       if (this.start!=null) return;
@@ -294,6 +318,15 @@ export class ShackUI {
         if (!this.edges.length) this.captureOrigin=event.at;
         this.edges.push({down:true,at:event.at-this.captureOrigin});
       } else {
+        clearTimeout(this.decodeTimer);
+        const wpm=this.sender.settings.wpm;
+        if (this.txLastUp!=null) {
+          const gap=sendingGapType(event.at-this.txLastUp,timing(this.txWpm,this.txWpm));
+          if (gap!=='element') this.finishTxCharacter();
+          if (gap==='word' && this.txText && !this.txText.endsWith(' ')) this.txText+=' ';
+        }
+        if (!this.txEdges.length) {this.txOrigin=event.at;this.txWpm=wpm;}
+        this.txEdges.push({down:true,at:event.at-this.txOrigin});
         this.band.edge(true,event.at,this.sender.settings.wpm,event.duration);
         const lcd=this.root.querySelector('[data-face="mode"]'); if(lcd)lcd.textContent='TX';
       }
@@ -301,7 +334,13 @@ export class ShackUI {
     }
     const start=this.start;this.start=null;
     if(start==null || event.at<=start || event.at-start>10000){this.clearCapture();return;}
-    if(mode==='air') {this.band.edge(false,event.at);this.updateReceiver();return;}
+    if(mode==='air') {
+      this.band.edge(false,event.at);
+      this.txLastUp=event.at;
+      this.txEdges.push({down:false,at:event.at-this.txOrigin});
+      this.decodeTimer=setTimeout(()=>this.finishTxCharacter(),2400/this.txWpm);
+      this.updateReceiver();return;
+    }
     this.edges.push({down:false,at:event.at-this.captureOrigin});
     this.message(this.edges.length/2+' marks recorded.');
   }
@@ -323,6 +362,30 @@ export class ShackUI {
   }
   async act(el) {
     const {act,id}=el.dataset;
+    if (act==='details' || act==='sell-gear') {
+      const item=equipment(id);
+      if (!item) return;
+      const dialog=document.getElementById('equipment-dialog');
+      dialog.querySelector('h2').textContent=item.name;
+      const capabilities=['Keys live Morse when a radio and antenna are equipped.',
+        'Tunes 7.020–7.050 MHz. The equipped station value determines transmit access. Includes local TX decoding, key speed and CW pitch.',
+        'Enables reception with an equipped radio and contributes to transmit access.'];
+      dialog.querySelector('[data-game]').textContent=capabilities[item.slot]+' Station value '+item.price.toLocaleString()+' XP.';
+      const ref=dialog.querySelector('[data-reference]'); ref.hidden=!item.spec;
+      if (item.spec) {ref.querySelector('p').textContent=item.spec;ref.querySelector('a').href=item.url;}
+      const sell=dialog.querySelector('[data-sell]'); sell.hidden=act!=='sell-gear';
+      if (!sell.hidden) {
+        sell.textContent='Sell for '+resalePrice(this.s,id)+' XP';
+        sell.onclick=()=>{
+          const next=structuredClone(this.s), previous=this.s;
+          if (!sellEquipment(next,id)) return;
+          this.p.shack=next;
+          if (this.persist()===false) {this.p.shack=previous;return;}
+          dialog.close();this.render();this.message(item.name+' sold.');
+        };
+      }
+      dialog.showModal();this.updateReceiver();return;
+    }
     if (act==='tab') {this.mount(id);return;}
     if (act==='shop-radios') {this.slot=1;this.mount('shop');return;}
     if (act==='settings' || act==='profile') {
@@ -345,7 +408,7 @@ export class ShackUI {
       this.tune(act==='tune'?Number(el.dataset.f):this.f+Number(el.dataset.step));this.focus();return;
     }
     if (act==='buy' || act==='bundle') {
-      const batch=act==='buy'?[id]:items.filter(i=>i.level===Number(el.dataset.tier) && !this.s.orders[i.id] && cost(this.s,i)>0).map(i=>i.id);
+      const batch=act==='buy'?[id]:items.filter(i=>!i.spec && i.level===Number(el.dataset.tier) && !this.s.orders[i.id] && cost(this.s,i)>0).map(i=>i.id);
       const next=structuredClone(this.s);
       if (purchase(next,batch,Date.now(),this.xp(this.p))) {
         const previous=this.s; this.p.shack=next;

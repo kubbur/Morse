@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { alphabet, sanitizeShack } from '../website/public/js/shack-model.mjs';
+import { alphabet, sanitizeShack, purchase, equip } from '../website/public/js/shack-model.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -90,20 +90,28 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       ['browser','sending-feedback-scenario.js'],
       ['browser','leaderboard-visibility-scenario.js'],
       ['browser','shack-scenario.js'],
+      ['browser','practice-update-scenario.js',1080,820],
+      ['browser','practice-update-scenario.js',390,844],
+      ['browser','practice-update-scenario.js',320,568],
       ['browser','shack-audio-scenario.js'],
       ['mac-website','shack-scenario.js'],
     ];
-    for(const [mode, scenario] of cases) await t.test(mode+' '+scenario,async()=>{
+    for(const [mode, scenario, width, height] of cases) await t.test([mode,scenario,width].filter(Boolean).join(' '),async()=>{
       const bootstrap=join(dir,mode+'.js');
       const state=oldSave(), listing=scenario==='leaderboard-visibility-scenario.js';
       if (scenario==='shack-scenario.js') {state.profiles[0].stats.xp=13333;state.profiles[0].callsign='TF3KBR';state.profiles[0].shack=sanitizeShack({copied:alphabet,sent:alphabet.replace('E','')});}
       if (scenario==='sending-controls-scenario.js') state.profiles[0].stats.xp=4990;
+      if (scenario==='practice-update-scenario.js') {
+        const p=state.profiles[0];p.stats.xp=170000;p.callsign='TEST1';p.leaderboard=false;p.guidance.welcomed=true;
+        p.shack=sanitizeShack({converted:p.stats.xp}); const gear=width>700?['kubbur-paddle','elecraft-kh1','2-0']:['0-0','1-0','2-0'];
+        purchase(p.shack,gear,1);gear.forEach((id,slot)=>equip(p.shack,id,slot,2));
+      }
       if (listing) Object.assign(state.profiles[0],{callsign:'TEST1',leaderboard:true});
       const savedInput=mode==='browser' && scenario==='shack-scenario.js'
         ? "localStorage.setItem('morse.send-input.v1','keyboard');localStorage.setItem('morse.keyboard-paddles.v1',JSON.stringify({dit:'z',dah:'x',showButtons:true}));\n" : '';
-      await writeFile(bootstrap,'window.fixture='+JSON.stringify({mode,state,listing})+';\n'+savedInput+setup);
+      await writeFile(bootstrap,'window.fixture='+JSON.stringify({mode,state,listing,midi:scenario==='practice-update-scenario.js'})+';\n'+savedInput+setup);
       const base=mode==='browser' ? root : staged;
-      const viewport=mode==='browser' && scenario==='shack-scenario.js' ? ['390'] : [];
+      const viewport=width ? [String(width),String(height)] : mode==='browser' && scenario==='shack-scenario.js' ? ['390'] : [];
       execFileSync(binary,[join(base,'website/public'),bootstrap,join(fixtures,scenario),...viewport],{timeout:60000,stdio:'pipe'});
     });
   } finally {await rm(dir,{recursive:true,force:true});}

@@ -7,10 +7,10 @@ if (api) {
   panel.innerHTML=`<div id="native-hardware" class="field">
     <label for="native-output">Sidetone output</label><select id="native-output"></select><small id="native-playing"></small>
     <label><input type="checkbox" id="native-words"> Use timed word spaces when typing</label>
-    <button type="button" id="native-start">Calibrate input</button>
-    <div id="native-cal" hidden><p id="native-step" role="status"></p>
+    <button type="button" id="native-start" class="button secondary">Calibrate input</button>
+    <div id="native-cal" hidden><div class="section-heading"><strong>Input calibration</strong><button type="button" class="text-button" id="native-cancel">Close calibration</button></div><p id="native-step" role="status"></p>
       <label><input type="checkbox" id="native-boost"> Boost wired sensing signal</label>
-      <button type="button" id="native-measure">Measure</button><button type="button" id="native-auto">Automatic levels</button><button type="button" id="native-cancel">Close calibration</button></div>
+      <div class="calibration-actions"><button type="button" class="button primary" id="native-measure">Measure</button><button type="button" class="button secondary" id="native-auto">Automatic levels</button></div></div>
     <label for="native-write"><input type="checkbox" id="native-write" aria-describedby="native-write-help"> Write in the focused app</label>
     <small id="native-write-help">Switch to a text field. After each app switch, release both paddles and start a new letter.</small>
     <small id="native-write-state" role="status"></small><small id="native-feedback" role="status"></small></div>`;
@@ -63,9 +63,9 @@ if (api) {
   };
   const updates = document.createElement('section');
   updates.className='card update-bar'; updates.id='mac-updates';
-  updates.innerHTML=`<div class="update-version"><h2>Updates</h2><span id="mac-version" class="muted small-copy"></span></div>
-    <label class="update-auto" for="update-channel">Channel <select id="update-channel" aria-label="Update channel" title="Dev uses a separate practice profile on this Mac"><option value="stable">Stable</option><option value="dev">Dev</option></select></label>
-    <p id="update-status" role="status"></p>
+  updates.innerHTML=`<div class="update-version"><h2>Updates</h2><span id="mac-version" class="muted small-copy"></span><p id="update-status" role="status"></p></div>
+    <div class="channel-options" role="group" aria-label="Update channel" id="update-channel"><strong>Update channel</strong>
+      <label><input name="update-channel" type="radio" value="stable"><span>Stable</span></label><label><input name="update-channel" type="radio" value="dev"><span>Dev</span></label></div>
     <div class="pair-actions"><button type="button" class="button secondary" id="update-check">Check for updates</button>
     <button type="button" class="button primary" id="update-install" hidden>Install update</button>
     <button type="button" class="text-button" id="update-release" hidden>Open GitHub release</button></div>
@@ -86,7 +86,9 @@ if (api) {
     const busy=state.phase==='checking';
     $('mac-version').textContent='Installed version '+state.version;
     const dev=state.channel==='dev', channel=dev ? 'Dev' : 'Stable';
-    $('update-channel').value=dev ? 'dev' : 'stable'; $('update-channel').disabled=!state.enabled;
+    for (const input of $('update-channel').querySelectorAll('input')) {
+      input.checked = input.value === (dev ? 'dev' : 'stable'); input.disabled = !state.enabled;
+    }
     $('update-status').textContent=state.message || (busy ? 'Checking '+channel+'…' : state.manualSwitch ? 'Download '+channel+' '+state.available+' and move '+(dev?'Morse Dev.app':'Morse.app')+' to Applications to use both builds.' :
         state.available ? 'Morse '+state.available+' is available.' : !state.enabled ? 'Update checks are disabled in this test session.' :
         state.phase==='checked' ? (dev ? 'No newer Dev build is available.' : 'You’re up to date.') : '');

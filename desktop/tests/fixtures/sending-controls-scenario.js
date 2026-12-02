@@ -114,12 +114,12 @@
     for (let i = 0; i < 3; i++) {
       tap('e','KeyL'); // configured dash sends T
       await wait(() => el('send-capture').dataset.result === 'good', 'Manual level answer');
-      if (i === 2) check(current().sending.pendingLevel === 3 && current().sending.level === 2, 'Mastered level advanced before E');
+      if (i === 2) check(current().sending.pendingLevel === 231 && current().sending.level === 2, 'Mastered level advanced before E');
       const n = heard.length;
       tap('e','KeyL'); // the same key now continues
-      await wait(() => heard.length === n + 1 && !el('send-listen').disabled, 'Manual next signal or level');
+      await wait(() => (i === 2 ? current().sending.level === 231 && heard.length === n : heard.length === n + 1) && !el('send-listen').disabled, 'Manual next signal or silent level');
     }
-    check(current().sending.level === 3 && !current().sending.pendingLevel, 'Manual next level');
+    check(current().sending.level === 231 && !current().sending.pendingLevel, 'Manual next level');
     tab('lab'); change('send-continue-mode','timed'); change('send-pause',0.8); tab('send');
     el('send-listen').click(); await wait(() => !el('send-listen').disabled, 'Timed keyboard listen');
     const n = heard.length, prior = current().sending.attempts;
@@ -145,7 +145,7 @@
     testPaddleElement(0, 20000); testPaddleElement(1, 20100); testPaddleElement(2, 20140); testPaddleElement(0, 23139);
     check(heard.length === 6 && current().sending.attempts === nativeBefore + 1, 'Native replay before the requested quiet interval');
     testPaddleElement(0, 23140);
-    await wait(() => heard.length === 7, 'Native replay did not use the last mark and watermark');
+    await wait(() => current().sending.level === 228 && heard.length === 6, 'Native grade did not enter silent recall at the requested watermark');
   }
   window.testComplete = true;
 })().catch(error => { window.testFailure = error.message; });

@@ -19,6 +19,10 @@ export class PrivateStore extends SyncStore {
       CREATE TRIGGER IF NOT EXISTS keep_removed_save BEFORE DELETE ON saves
         BEGIN INSERT INTO revisions(save_id, created, reason, raw) VALUES(OLD.id, unixepoch(), 'removed', OLD.profile); END;`);
   }
+  retainedAccount(id) {
+    return !!this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_keys'") &&
+      !!(this.get('SELECT 1 FROM account_keys WHERE save_id=?',id) || this.get('SELECT 1 FROM account_google WHERE save_id=?',id));
+  }
   listing() { /* Private writes never modify public standings. */ }
   ensure(token, profile, label) {
     const result = super.ensure(token, profile, label);
@@ -26,6 +30,10 @@ export class PrivateStore extends SyncStore {
     return result;
   }
   pairedProfile(left,right) {
+    if (this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_keys'")) {
+      this.run('UPDATE account_keys SET save_id=? WHERE save_id=?',left.id,right.id);
+      this.run('UPDATE account_google SET save_id=? WHERE save_id=?',left.id,right.id);
+    }
     const foundation = row => JSON.parse(this.get('SELECT raw FROM foundations WHERE save_id=?',row.id)?.raw || JSON.stringify(row.profile));
     for (const [reason,row] of [['paired-owner',left],['paired-joining',right]]) {
       this.run('INSERT INTO revisions(save_id,created,reason,raw) VALUES(?,?,?,?)',left.id,Math.floor(this.now()/1000),reason,JSON.stringify(row.profile));
