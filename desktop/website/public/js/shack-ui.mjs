@@ -43,6 +43,9 @@ export class ShackUI {
     this.sinks.air.limitWpm=wpm=>this.onAirWpm(wpm);
     this.root.addEventListener('click',e=>{const el=e.target.closest('button[data-act]'); if(el) void this.act(el);});
     this.root.addEventListener('submit',e=>{e.preventDefault();this.submit(e.target);});
+    this.root.addEventListener('close',e=>{
+      if (e.target.id==='hiss-dialog') this.updateReceiver();
+    },true);
     this.root.addEventListener('input',e=>{
       const input=e.target;
       if (input.matches('[data-dial]')) this.tune(Number(input.value));
@@ -90,6 +93,7 @@ export class ShackUI {
   }
   get capturing() { return this.start!=null || !!this.edges.length; }
   get transmit() { return assembled(this.s) && canTransmit(this.f,installed(this.s)); }
+  get canListen() { return this.active && this.tab==='air' && receiving(this.s) && !document.querySelector('dialog[open]:not(#hiss-dialog)'); }
   connectBand() {
     if (!receiving(this.s)) { this.band.close(); return; }
     const equipped=this.s.equipped.map(slot=>slot?.id || null);
@@ -174,6 +178,7 @@ export class ShackUI {
       if (this.signing) mode='signature';
       else if (this.tab==='air' && !this.hunting) mode=this.transmit ? 'air' : '';
     }
+    this.sinks.air.bug=this.s.equipped[0]?.id==='vibroplex-original';
     this.sender.setKeyTarget(this.sinks[mode] || null);
     const {source:input,keyboardPaddles}=this.sender;
     const showPaddles=input==='keyboard' && keyboardPaddles.showButtons;
@@ -183,7 +188,7 @@ export class ShackUI {
       for (const key of paddles.children) key.disabled=!mode;
     }
     const built=receiving(this.s);
-    const listen=built && this.tab==='air' && !modal;
+    const listen=this.canListen;
     this.sender.setShackRadio(listen);
     if (listen!==this.monitor) {
       this.monitor=listen;
@@ -283,10 +288,10 @@ export class ShackUI {
   }
   scheduleBeacon() {
     clearTimeout(this.beaconTimer);
-    if (!this.active || this.tab!=='air' || !this.monitor || this.f!==hunt().f || !receiving(this.s) || document.querySelector('dialog[open]')) return;
+    if (!this.monitor || !this.canListen || this.f!==hunt().f) return;
     const play=()=>{
       const h=hunt();
-      if (!this.active || !this.monitor || this.tab!=='air' || this.f!==h.f || !receiving(this.s) || document.querySelector('dialog[open]')) return;
+      if (!this.monitor || !this.canListen || this.f!==h.f) return;
       const audio=rhythm('RVK '+h.pin,{...this.sender.settings,wpm:10,farnsworth:10});
       this.receiver.play(audio);
       this.beaconTimer=setTimeout(play,audio.reduce((t,[d,g])=>t+d+g,0)+2500);
@@ -297,7 +302,7 @@ export class ShackUI {
     if (!this.active || event.f!==this.f) return;
     if (event.type==='silence') { this.receiver.live?.stop(); return; }
     if (event.type==='key' || event.type==='signal') {
-      if (this.monitor && receiving(this.s) && this.tab==='air' && !document.querySelector('dialog[open]')) {
+      if (this.monitor && this.canListen) {
         if (event.type==='key') {
           this.receiver.key(event);
           if (event.edge==='up') this.band.heard=event.peer;
@@ -387,7 +392,8 @@ export class ShackUI {
       const capabilities=['Keys live Morse when a radio and antenna are equipped.',
         'Tunes 7.020–7.050 MHz. The equipped station value determines transmit access. Includes local TX decoding, key speed and CW pitch.',
         'Enables reception with an equipped radio and contributes to transmit access.'];
-      dialog.querySelector('[data-game]').textContent=capabilities[item.slot]+' Station value '+item.price.toLocaleString()+' XP.';
+      const handling=item.id==='vibroplex-original' ? ' On air, touch or keyboard paddles repeat dots and let you time each dash.' : '';
+      dialog.querySelector('[data-game]').textContent=capabilities[item.slot]+handling+' Station value '+item.price.toLocaleString()+' XP.';
       const ref=dialog.querySelector('[data-reference]'); ref.hidden=!item.spec;
       if (item.spec) {ref.querySelector('p').textContent=item.spec;ref.querySelector('a').href=item.url;}
       const sell=dialog.querySelector('[data-sell]'); sell.hidden=act!=='sell-gear';
@@ -412,7 +418,7 @@ export class ShackUI {
       return;
     }
     if (act==='pitch-step') {this.setPitch(this.sender.settings.tone+Number(el.dataset.step));return;}
-    if (act==='hiss-settings') {this.root.querySelector('#hiss-dialog').showModal();return;}
+    if (act==='hiss-settings') {this.root.querySelector('#hiss-dialog').showModal();this.updateReceiver();return;}
     if (act==='hiss-done') {this.root.querySelector('#hiss-dialog').close();return;}
     if (act==='hiss') {
       this.hiss=!this.hiss;

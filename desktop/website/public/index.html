@@ -59,7 +59,7 @@
     </nav>
     <div class="header-actions">
       <button class="icon-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to darker theme"><svg class="icon"><use href="#i-sun"/></svg></button>
-      <span class="practice-xp" id="practice-xp" data-practice-xp title="Available XP after equipment purchases" hidden></span>
+      <span class="practice-xp" id="practice-xp" data-practice-xp title="Available XP after equipment purchases"></span>
       <button class="icon-button progress-menu-button" id="open-progress" type="button" aria-haspopup="dialog" aria-label="Saved progress"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="progress-menu-label">Saved progress</span></button>
     </div>
   </header>
@@ -137,7 +137,7 @@
             <p class="trace-feedback"></p>
           </div>
         </div>
-        <div class="send-key-controls" id="send-key-controls"><button type="button" class="button primary straight-key" id="send-key">Hold to key <kbd>Space</kbd></button><div id="send-paddles" hidden><button type="button" class="button primary" id="send-dit">Dot <kbd>Z</kbd></button><button type="button" class="button primary" id="send-dah">Dash <kbd>X</kbd></button></div></div>
+        <div class="send-key-controls" id="send-key-controls"><button type="button" class="button primary straight-key" id="send-key">Hold to key <kbd>Space</kbd></button><div class="paddle-pair" id="send-paddles" role="group" aria-label="On-screen paddles" hidden><button type="button" id="send-dit">Dot <kbd>Z</kbd></button><button type="button" id="send-dah">Dash <kbd>X</kbd></button></div></div>
         <p class="gap-detail" id="send-gap-detail" role="status"></p>
         <p id="send-feedback" class="send-feedback" role="status">Your answer is checked after you release the key and pause.</p>
         <div class="send-metrics" id="send-metrics" hidden></div>

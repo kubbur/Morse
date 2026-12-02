@@ -7,7 +7,7 @@ import { DEFAULT_SENDING_SETTINGS, decodeSending, gradeSending, timingTolerance,
 import { BuiltInPaddle, NativeSidetone } from './native-paddle.mjs';
 import { VBandKeys, loadInput, saveInput } from './vband.mjs';
 import { keyLabel, loadKeyboardPaddles, paddleCharacter, saveKeyboardPaddles } from './keyboard-paddles.mjs';
-import { PaddleKeyer, PaddleConnection } from './paddle.mjs';
+import { BugKeyer, PaddleKeyer, PaddleConnection } from './paddle.mjs';
 import { PaddleSidetone } from './paddle-control.mjs';
 import { ScreenWake } from './screen-wake.mjs';
 import { RewardEffects } from './rewards.mjs';
@@ -791,7 +791,8 @@ export class SendingUI {
   }
 
   makeKeyer(local) {
-    return new PaddleKeyer({ wpm: this.settings.wpm, mode: this.settings.keyer,
+    const Keyer = local && this.keyTarget?.bug ? BugKeyer : PaddleKeyer;
+    return new Keyer({ wpm: this.settings.wpm, mode: this.settings.keyer,
       onEdge: (edge, duration) => this.edge(edge, local, duration),
       onReplay: local || this.keyTarget ? null : edges => this.replacePaddleCapture(edges),
     });

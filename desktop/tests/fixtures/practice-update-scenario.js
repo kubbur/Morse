@@ -13,6 +13,12 @@
     await go(v);
     check(!by('view-'+v).hidden,'Failed to enter '+v);
     check(document.documentElement.scrollWidth<=innerWidth+1,v+' overflows '+innerWidth+' with '+document.documentElement.scrollWidth+' pixels');
+    const header=q('.site-header'), xp=by('practice-xp');
+    scrollTo(0,180);await delay(30);
+    check(Math.abs(header.getBoundingClientRect().top)<1 && xp.getBoundingClientRect().height>0 &&
+      xp.getBoundingClientRect().right<=innerWidth && q('.main-nav').getBoundingClientRect().bottom<=header.getBoundingClientRect().bottom+1,
+      'Navigation or XP left the viewport in '+v+' at scroll position '+scrollY);
+    scrollTo(0,0);
   }
   for (const theme of ['darker','black','dark']) {
     by('theme-toggle').click();

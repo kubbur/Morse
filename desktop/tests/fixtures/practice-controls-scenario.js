@@ -15,6 +15,12 @@
   window.dispatchEvent(new Event('focus'));
   await nav('practice');
   const rxFrame=rect(q('.receiver')), xp=by('practice-xp');
+  const rxTitle=by('receiver-heading'), rxSize=getComputedStyle(rxTitle).fontSize, rxInset=rect(rxTitle).left;
+  if(innerWidth<=760) {
+    document.body.classList.add('practice-keyboard');
+    check(rect(xp).height>0 && Math.abs(rect(q('main')).top-rect(q('.site-header')).bottom)<2,'Keyboard hides XP or covers the practice workspace');
+    document.body.classList.remove('practice-keyboard');
+  }
   check(!xp.hidden && xp.nextElementSibling===by('open-progress'),'RX XP beside Saved progress');
   change(by('rx-level'),'32');
   if(by('guidance-dialog').open)by('guidance-dialog').close();
@@ -34,7 +40,8 @@
   check(rect(q('.rx-dials')).top>=rect(by('practice-workspace')).bottom-1,'RX knobs above exercise');
   await nav('send');
   const txFrame=rect(by('sender'));
-  check(!xp.hidden && Math.abs(txFrame.width-rxFrame.width)<2 && Math.abs(txFrame.left-rxFrame.left)<2,'Practice frame widths differ');
+  check(!xp.hidden && ['left','top','width'].every(key=>Math.abs(txFrame[key]-rxFrame[key])<2),'Practice frames differ');
+  check(getComputedStyle(by('send-stage-title')).fontSize===rxSize && Math.abs(rect(by('send-stage-title')).left-rxInset)<2,'Practice title size or inset differs');
   by('tx-course-picker').click();check(by('tx-courses-dialog').open && !by('activity-dialog').open,'TX opened RX activity picker');
   change(by('tx-picker-level'),'154');by('tx-picker-done').click();
   check(by('send-level').value==='154' && profile().sending.level===154,'TX picker level diverged from main level');
@@ -61,6 +68,8 @@
   await nav('send');change(by('send-level'),'110');
   if(!by('tx-skip-playback').checked)by('tx-skip-playback').click();
   const dash=by('send-dah'), dot=by('send-dit');
+  const padStyle=button=>['backgroundColor','color','minHeight','borderRadius','fontSize','fontWeight'].map(key=>getComputedStyle(button)[key]).join('|');
+  const txPadStyle=padStyle(dot);
   dash.scrollIntoView({block:'center'});await delay(40);
   dash.setPointerCapture=()=>{}; // The WebKit fixture has no physical pointer.
   const a=rect(dash), b=rect(dot), x=a.left+a.width/2, y=a.top+a.height/2, dx=b.left+b.width/2;
@@ -72,14 +81,27 @@
   pointer(dash,'pointerdown',x,y,10);pointer(dash,'pointercancel',x,y,10);
   check(!dash.hasAttribute('data-held') && !dot.hasAttribute('data-held'),'Cancelled touch left a paddle down');
   await nav('shack');
+  check(txPadStyle===padStyle(q('[data-shack-paddle=dit]')),'TX and Shack paddles have different styles');
   const pitch=rect(q('.pitch-knob')), speed=rect(by('air-speed').closest('.rotary'));
   check(Math.abs(pitch.width-speed.width)<1 && Math.abs(pitch.height-speed.height)<1,'On air knobs differ in size');
   q('[data-act=hiss-settings]').click();
+  check(q('[data-shack-paddle=dit]').disabled,'An open receiver adjustment accepted key input');
   const hiss=by('hiss-level');hiss.value=31;hiss.dispatchEvent(new Event('input',{bubbles:true}));change(hiss,31);
   q('[data-act=hiss-done]').click();
   check(JSON.parse(localStorage.getItem('morse.shack.hiss.settings')).level===31,'Hiss preference was lost');
   q('[data-act=tab][data-id=shop]').click();
+  const merchant=q('.shopkeeper img');await merchant.decode();
+  check(merchant.naturalWidth>0 && q('.shopkeeper').textContent.includes('Vibroplex'),'Missing shopkeeper or key pitch');
+  const bug='vibroplex-original', buy=q('[data-act=buy][data-id="'+bug+'"]');
+  const walletBefore=xp.textContent;
+  buy.click();
+  check(profile().shack.orders[bug] && xp.textContent!==walletBefore,'Bug purchase failed to update wallet');
+  q('[data-act=tab][data-id=bench]').click();
+  q('[data-act=equip][data-id="'+bug+'"]').click();
+  check(profile().shack.equipped[0].id===bug,'Bug did not equip');
+  q('[data-act=tab][data-id=shop]').click();
   q('[data-act=category][data-slot="1"]').click();
+  check(q('.shopkeeper p').textContent.includes('KH1'),'Shopkeeper did not switch to radios');
   const radio=q('.catalog [data-act=details]');
   check(radio.querySelector('canvas') && radio.querySelector('.inspect'),'Missing radio artwork or inspection');
   radio.click();check(by('equipment-dialog').open,'Shop item did not open its capabilities');by('equipment-dialog').close();

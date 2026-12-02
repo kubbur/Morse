@@ -94,6 +94,7 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       ['browser','practice-update-scenario.js',390,844],
       ['browser','practice-update-scenario.js',320,568],
       ...[[1080,820],[390,844],[320,568]].map(size=>['browser','practice-controls-scenario.js',...size]),
+      ['mac-dev','practice-controls-scenario.js',1200,900],
       ['browser','shack-audio-scenario.js'],
       ['mac-website','shack-scenario.js'],
     ];

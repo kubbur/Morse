@@ -27,6 +27,7 @@ export const items = tiers.flatMap(([tier, prices, names], level) =>
 const models = [
   ['kubbur-paddle',0,1,'Kristófer’s 3D-printed paddle','Two printed levers operate tactile switches and a 3.5 mm jack.','https://github.com/kubbur/Morse/tree/main/docs/assembly'],
   ['bencher-by1',0,2,'Bencher BY-1','Twin-lever iambic paddle with a black base.','https://vibroplex.com/contents/en-us/p199.html'],
+  ['vibroplex-original',0,3,'Vibroplex Original bug','Semi-automatic mechanical key. The weighted pendulum repeats dots. The operator times each dash by hand.','https://www.vibroplex.com/contents/en-us/p36_Original_Standard.html'],
   ['qrplabs-qmx',1,2,'QRP Labs QMX','Five-band QRP transceiver kit with keyed CW. Band coverage depends on the kit version.','https://qrp-labs.com/qmx'],
   ['elecraft-kh1',1,3,'Elecraft KH1','Handheld CW transceiver for 40, 30, 20, 17 and 15 metres.','https://elecraft.com/products/kh1-transceiver'],
   ['band-hopper-iv',2,1,'SOTABEAMS Band Hopper IV','Portable linked dipole for 80, 40, 30 and 20 metres.','https://www.sotabeams.co.uk/band-hopper-iv-four-band-20m-30m-40m-80m-portable-dipole-antenna-system/'],

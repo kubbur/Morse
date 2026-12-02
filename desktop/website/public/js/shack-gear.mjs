@@ -29,6 +29,14 @@ export function drawGear(canvas) {
     }
     disc(37,44,4,'#1b2121'); return;
   }
+  if (item.id==='vibroplex-original') {
+    deck(17,46,99,9,'#292e2b');
+    for (const x of [41,65,102]) {rect(x,25,5,18,'#939f98');disc(x+2,25,4,'#d6d9c9');}
+    line(29,36,109,30,'#c0c7bd',3);
+    rect(78,26,10,10,'#d2c9a0');rect(83,27,2,8,'#767a6b');
+    line(49,24,67,24,'#d4d7c9',3);disc(48,30,4,'#e3cf93');
+    rect(21,31,11,9,'#875737');disc(26,29,6,'#372c23');return;
+  }
   if (item.id==='elecraft-kh1') {
     deck(47,20,37,36,metal);line(73,15,91,0,'#aaa',1);
     rect(51,24,27,8,'#b4ca93');disc(68,42,7,'#28382d');return;

@@ -6,9 +6,9 @@ import { SENDING_LEVELS } from './sending-course.mjs';
 export const esc = v => String(v).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => n.toLocaleString();
 export const button = (label, action, attrs='', type='quiet') => `<button type="button" class="${type}" data-act="${action}" ${attrs}>${esc(label)}</button>`;
-export const paddleControls = `<div class="shack-paddles" role="group" aria-label="On-screen paddles" hidden>
-  <button type="button" class="quiet" data-shack-paddle="dit">Dot</button>
-  <button type="button" class="quiet" data-shack-paddle="dah">Dash</button></div>`;
+export const paddleControls = `<div class="shack-paddles paddle-pair" role="group" aria-label="On-screen paddles" hidden>
+  <button type="button" data-shack-paddle="dit">Dot</button>
+  <button type="button" data-shack-paddle="dah">Dash</button></div>`;
 const portrait = item => `<canvas width="144" height="72" data-portrait="${item.id}" aria-hidden="true"></canvas>`;
 export const tabs = new Map([['air','On air'],['bench','Workbench'],['shop','Shop'],['log','Logbook']]);
 const tabIcons = {
@@ -116,14 +116,19 @@ export function shop(ui) {
   const bundle=t<0?[]:items.filter(i=>!i.spec && i.level===t && !s.orders[i.id] && cost(s,i)>0);
   const price=bundle.reduce((sum,i)=>sum+cost(s,i),0);
   const badges=ui.badges(ui.p);
-  return `<div class="storefront"><header class="store-header"><div><h2>Equipment shop</h2><p>Upgrade your station for the difference in price.</p></div>
+  const pitch=[
+    'Try the Vibroplex bug. Hold for a run of dots, then give each dash your own swing.',
+    'Taking your station out for a walk? That little KH1 fits in one hand.',
+    'Got room for a wire? Pair a dipole with your radio and listen in.',
+  ][ui.slot];
+  return `<div class="storefront"><header class="store-header"><div class="shopkeeper"><img src="/shopkeeper.png" alt="The Shack shopkeeper at his counter" width="96" height="96"><div><h2>Equipment shop</h2><p>“${pitch}”</p></div></div>
     <div class="wallet"><div><span class="label">Available XP</span><strong>${fmt(xp)} XP</strong></div><div><span class="label">Badge credits</span><strong>${fmt(credits)} cr</strong></div></div></header>
     ${bundle.length?`<section class="card bundle"><div class="bundle-art" aria-hidden="true">${bundle.map(portrait).join('')}</div>
       <div class="bundle-info"><span class="label">Equipment set</span><h3>${esc(tiers[t][0])} station</h3><p class="tiny">${bundle.map(i=>esc(i.name)).join(' · ')}</p>
       ${button(`Buy set · ${payment(price)}`,'bundle',`data-tier="${t}" ${price>money?'disabled':''}`,'quiet')}</div></section>`:''}
     <section class="catalog" aria-label="Equipment catalog">
     <nav class="tabs" aria-label="Shop categories">${slots.map((name,i)=>button(name,'category',`data-slot="${i}" ${ui.slot===i?'aria-current="page"':''}`,'')).join('')}</nav>
-    <div class="inventory-grid">${shelf}</div></section>
+    <p class="tiny">An upgrade costs the difference from the best item you own in that slot.</p><div class="inventory-grid">${shelf}</div></section>
     <section class="card badge-counter"><h2>Badge counter</h2><p class="panel-copy">Sell each badge once. Your achievement stays in Progress.</p>
     ${badges.map(b=>`<div class="sale"><strong>${esc(b.title)}</strong>${s.sold.includes(b.id)?'<span class="tiny">Sold</span>':button(`Sell · ${badgePrice(b.id)} cr`,'sell',`data-id="${esc(b.id)}"`,'mini')}</div>`).join('') || '<p class="tiny">Earn badges in RX and TX.</p>'}</section></div>`;
 }

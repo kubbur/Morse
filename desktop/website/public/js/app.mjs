@@ -721,7 +721,6 @@ function canOpenShack() {
 }
 function updateShackTab() {
   const label = $('practice-xp');
-  label.hidden = view !== 'practice' && view !== 'send';
   label.textContent = governingXP(profile()).toLocaleString() + ' XP';
   $('nav-shack').hidden = !canOpenShack();
 }
@@ -1381,7 +1380,11 @@ async function refreshLeaderboard(force = false) {
       listing?.visible === false ? `${callsign} · hidden` : `${callsign} · outside the displayed rankings`;
     const change = row.visibilityQueue?.find(intent => intent.call === callsign);
     const status = change ? (change.visible ? ' · Waiting to show on the website' : ' · Waiting to hide on the website') : !p.leaderboard ? ' · Sharing off' : pendingXP ? ` · ${pendingXP.toLocaleString()} XP waiting to upload` : !row.listings ? ' · Only eligible shared results count. You can include earlier XP in Saved progress.' : '';
-    $('leaderboard-me').textContent = callsign ? `${comparison} · ${governingXP(p).toLocaleString()} available XP${status}` : '';
+    const shared = station ? station.lifetimeXP ?? station.xp : listing?.visible ? listing.xp : null;
+    const earned = storage.scoreTotal(p);
+    const publicTotal = shared == null ? '' : ` · ${shared.toLocaleString()} shared lifetime XP`;
+    const spending = station && shared > station.xp ? ' Equipment purchases reduce your leaderboard balance.' : '';
+    $('leaderboard-me').textContent = callsign ? `${comparison}${publicTotal}.${spending} This learner has ${earned.toLocaleString()} lifetime XP · ${governingXP(p).toLocaleString()} available XP${status}` : '';
     $('leaderboard-message').textContent = result.entries.length ? 'Top 50 stations' : 'No leaderboard entries yet.';
     leaderboardUpdated = Date.now();
   } catch { publicOperators.clear(); $('leaderboard-rows').replaceChildren(); $('leaderboard-message').textContent = 'The leaderboard is offline. Your progress stays saved here.'; }

@@ -3,11 +3,20 @@ import assert from 'node:assert/strict';
 import { timeline, timing, MORSE } from '../../website/public/js/morse.mjs';
 import { SENDING_LEVELS, SENDING_CHAPTERS, nextSendingLevel, SENDING_LETTERS, SENDING_DIGITS, sendingStage, sendingTokens, sendingExercise, legacySendingLevel } from '../../website/public/js/sending-course.mjs';
 import { emptySending, sanitizeSending, sanitizeSendingSettings, gradeSending, decodeSending, recordSending, sendingMastery, advanceSending, mergeSending, SEND_BADGES, earnedSendBadges } from '../../website/public/js/sending.mjs';
-import { PaddleKeyer, PaddleConnection, paddleSnapshot, PADDLE_URL } from '../../website/public/js/paddle.mjs';
+import { BugKeyer, PaddleKeyer, PaddleConnection, paddleSnapshot, PADDLE_URL } from '../../website/public/js/paddle.mjs';
 import { newProfile, sanitizeState, resetLearnerProgress, resetSendingProgress, importState, startRound, finishRound } from '../../website/public/js/progress.mjs';
 import { syncProfile, mergeProgress } from '../../website/public/js/sync-data.mjs';
 
 const settings = { wpm: 30, farnsworth: 15 };
+test('the bug repeats dots at the chosen speed and follows both edges of a hand-timed dash',()=>{
+  const edges=[],bug=new BugKeyer({wpm:20,onEdge:({down,at},duration)=>edges.push([down,at,duration])});
+  bug.contacts(true,false,0);bug.advance(121);bug.contacts(false,false,153);bug.advance(250);
+  bug.contacts(false,true,300);bug.advance(900);bug.contacts(false,false,919);
+  bug.contacts(false,true,960);bug.contacts(false,false,1035);
+  assert.deepEqual(edges,[[true,0,60],[false,60,undefined],[true,120,60],[false,180,undefined],
+    [true,300,undefined],[false,919,undefined],[true,960,undefined],[false,1035,undefined]]);
+  assert.equal(bug.busy,false);
+});
 function edgesFor(text, s = settings) {
   return timeline(text, s).tones.flatMap(t => [{ down: true, at: t.start * 1000 }, { down: false, at: (t.start + t.duration) * 1000 }]);
 }

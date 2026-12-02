@@ -38,6 +38,11 @@ int main(int argc,const char **argv) { @autoreleasepool {
         [NSString stringWithFormat:@"<head><script>%@</script>",bootstrap]];
     CGFloat width=argc>=5 ? [@(argv[4]) doubleValue] : [bootstrap containsString:@"\"mode\":\"mac-website\""] ? 440 : 1080;
     WebView *web=[[WebView alloc] initWithFrame:NSMakeRect(0,0,width,argc>=6 ? [@(argv[5]) doubleValue] : 820) frameName:nil groupName:origin];
+    // WebKit needs a window to update viewport-relative geometry after a scroll.
+    __attribute__((objc_precise_lifetime)) NSWindow *window=[[NSWindow alloc] initWithContentRect:web.frame
+        styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    window.contentView=web;
+    [window displayIfNeeded];
     WebPreferences *prefs=[[WebPreferences alloc] initWithIdentifier:origin];
     prefs.autosaves=NO; prefs.privateBrowsingEnabled=YES; web.preferences=prefs;
     [web setMaintainsBackForwardList:NO];

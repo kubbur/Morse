@@ -922,6 +922,22 @@ test('losing a desktop window disconnects its live receivers and a new window ca
   } finally { client.closeBand(); }
 });
 
+test('a new-result-only station accrues shared lifetime XP even while shop spending keeps ranked XP at zero',async t=>{
+  const exchange=new Exchange(':memory:');t.after(()=>exchange.close());
+  const f=fixture(exchange);
+  f.earn(12000);f.share(true);f.earn(40);
+  await f.station.flushScores();
+  const shack=f.p.shack=sanitizeShack();
+  assert.ok(purchase(shack,['0-0','1-0','2-0'],10,f.p.stats.xp));
+  assert.ok(equip(shack,'0-0',0,11));
+  await f.station.flushScores();
+  const before=ranks(exchange)[0];
+  assert.equal(before.xp,0);assert.equal(before.lifetimeXP,40);
+  f.earn(20);await f.station.flushScores();
+  const after=ranks(exchange)[0];
+  assert.equal(after.xp,0);assert.equal(after.lifetimeXP,60);assert.equal(f.p.stats.xp,12060);
+});
+
 test('checkout lowers the published rank and profiles show only equipped gear across retries and visibility changes',async t=>{
   const exchange=new Exchange(':memory:');t.after(()=>exchange.close());
   let lose=true;
