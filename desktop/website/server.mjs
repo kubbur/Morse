@@ -7,6 +7,7 @@ import { isIP } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { practiceWorker } from './lib/offline-worker.mjs';
 import { Exchange } from './lib/exchange.mjs';
+import { devOrigin } from './public/js/service-origin.mjs';
 import { SyncStore, SyncError, credential, syncCookie } from './lib/sync-store.mjs';
 import { parseProgressJson } from './public/js/import-validation.mjs';
 import webPackage from './package.json' with { type: 'json' };
@@ -96,7 +97,10 @@ export async function createApp(config = configuration(), { log = console.warn, 
       `data-move-from="${encodeURIComponent(config.moveFromOrigin)}" data-move-to="${encodeURIComponent(config.publicOrigin)}"`);
     files.set('/move-progress.html', { type: file.type, content: Buffer.from(html) });
   }
-  if (exchange) files.set('/practice-worker.mjs',{content:practiceWorker(files),type:MIME['.mjs']});
+  if (exchange) {
+    exchange.scores.callsignPractice = config.publicOrigin === devOrigin;
+    files.set('/practice-worker.mjs',{content:practiceWorker(files),type:MIME['.mjs']});
+  }
   const store = syncStore || exchange?.private || new SyncStore(config.syncPath);
   if (config.accounts && exchange) exchange.accounts = new Accounts(store,config.accounts);
   const rates = new Map();
@@ -147,7 +151,8 @@ export async function createApp(config = configuration(), { log = console.warn, 
       if (req.url === '/api/v2/capabilities') {
         if (req.method !== 'GET') return reject(405, 'Use GET');
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true,...(exchange.accounts ? {accounts:true} : {})}));
+        return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true,
+          ...(exchange.scores.callsignPractice ? {callsignPractice:true} : {}),...(exchange.accounts ? {accounts:true} : {})}));
       }
       void exchange.handle(req,res); return;
     }

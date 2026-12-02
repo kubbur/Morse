@@ -35,12 +35,13 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
       const response = await fetcher(origin+'/api/v2/capabilities', {
         redirect:'error', credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(5000)
       });
-      let v2 = false;
+      let v2 = false, callsignPractice = false;
       if (response.ok) {
         const info = await response.json();
         v2 = info.application === 'morse' && info.protocol === 2 && info.privateSync === true && info.scores === true;
+        callsignPractice = v2 && origin === devOrigin && info.callsignPractice === true;
       } else if (response.status !== 404) throw Error('The website could not be reached.');
-      const value = {privateSync:v2, scores:v2, leaderboard:true};
+      const value = {privateSync:v2, scores:v2, leaderboard:true, ...(callsignPractice ? {callsignPractice:true} : {})};
       cached = { value, until:Date.now()+60000 };
       return value;
     })();

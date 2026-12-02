@@ -19,6 +19,8 @@ Each combined Mac build also produces a `Morse-web` Actions artifact. Hand the i
 
 The first Mac Dev build using this hostname starts with a fresh local profile in `Morse Development/morse-dev.kubbur.digital`. Earlier Dev builds keep their saves in the parent directory. To restore existing Dev progress, use a pairing link or recovery code from the Dev service.
 
+On Dev, enable leaderboard sharing with the same callsign to add new RX and TX rounds to a visible station from a fresh browser or Mac. Saved progress shows the station’s public XP and any rounds waiting on this device. The original publisher and devices linked to its private save control profile details, visibility and publication of the full XP balance. When an older browser joins a pair on the same website, Morse reuses its existing device login if it is still available.
+
 ```sh
 npm ci --prefix website --omit=dev
 npm test

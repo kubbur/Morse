@@ -125,7 +125,8 @@ export class PrivateStore extends SyncStore {
       if (publisherOwner && publisherOwner !== owner && !erased)
         throw new SyncError(403,'Use a device linked to this private backup to delete it.');
       if (body.requirePublisher && !owner && !erased && !priorPublisherErase &&
-          (!publisher || !this.get('SELECT 1 FROM publishers WHERE key=?',publisher) || this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher)))
+          (!publisher || this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher) ||
+            !this.get('SELECT 1 FROM publishers WHERE key=? UNION ALL SELECT 1 FROM practice_sharing WHERE publisher=? LIMIT 1',publisher,publisher)))
         throw new SyncError(403,'Use the device that shared this leaderboard entry to delete it.');
       const keys = new Set();
       if (publisher && !this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher)) keys.add(publisher);
@@ -146,6 +147,7 @@ export class PrivateStore extends SyncStore {
       }
       for (const key of keys) {
         this.run('INSERT OR IGNORE INTO revoked_publishers VALUES(?)',key);
+        this.run('DELETE FROM practice_sharing WHERE publisher=?',key);
         this.run('INSERT OR REPLACE INTO erasures VALUES(?,?)',key,this.now()+366*86400000);
         this.run('DELETE FROM publishers WHERE key=?',key);
         this.run('DELETE FROM publisher_devices WHERE key=?',key);

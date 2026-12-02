@@ -10,7 +10,7 @@ export const actions = new Set([
   ...['options','export','google','google-finish','register','register-finish','authenticate','authenticate-finish'].map(a=>'account/'+a),
   ...['presence','open','poll','feed','probe','edges','send','sign','signatures','leave'].map(a=>'shack/'+a),
   ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','adopt','erase'].map(a=>'private/'+a),
-  ...['session','listing','visibility','total','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
+  ...['session','listing','visibility','total','practice','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
 ]);
 export function cookieNames(scope) {
   if (typeof scope !== 'string' || !/^[\w-]{1,80}$/.test(scope)) throw new SyncError(400,'Invalid learner.');

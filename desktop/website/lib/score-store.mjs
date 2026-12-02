@@ -9,6 +9,13 @@ export const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw new SyncError(status, message); };
 const uuid = v => typeof v === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v);
 const exact = (body, fields) => Object.keys(body).every(k => fields.includes(k));
+const publicScores = `SELECT scores.callsign, scores.earned, g.equipped, scores.summary,
+  max(0,scores.earned-coalesce(g.spent,0)) AS xp FROM (
+    SELECT s.call AS callsign, a.summary, min(1000000000,max(coalesce(l.best,0),s.historical+coalesce(sum(r.xp),0))+coalesce(a.qsl_cards,0)*${QSL_XP}) AS earned
+    FROM stations s LEFT JOIN score_listings l ON l.call=s.call LEFT JOIN score_results r ON r.call=s.call
+    LEFT JOIN operator_achievements a ON a.call=s.call
+    WHERE coalesce(l.visible,1)=1 GROUP BY s.call
+  ) scores LEFT JOIN shack_stations g ON g.call=scores.callsign`;
 function validateSnapshot({xp, marks, activity, absoluteOnly}) {
   if (!Number.isSafeInteger(xp) || xp < 0 || xp > 1e9 || !marks || typeof marks !== 'object' || Array.isArray(marks))
     fail(400,'Invalid score total.');
@@ -22,6 +29,7 @@ function validateSnapshot({xp, marks, activity, absoluteOnly}) {
 export class ScoreStore {
   constructor(privateStore) {
     this.store = privateStore;
+    this.callsignPractice = false;
     privateStore.db.exec(`CREATE TABLE IF NOT EXISTS stations(call TEXT PRIMARY KEY, creator TEXT NOT NULL, owner TEXT, historical INTEGER NOT NULL DEFAULT 0, import_id TEXT);
       CREATE TABLE IF NOT EXISTS shack_stations(call TEXT PRIMARY KEY REFERENCES stations(call) ON DELETE CASCADE, receipts TEXT NOT NULL, spent INTEGER NOT NULL, equipped TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS operator_achievements(call TEXT PRIMARY KEY REFERENCES stations(call) ON DELETE CASCADE, summary TEXT NOT NULL, qsl_cards INTEGER NOT NULL DEFAULT 0);
@@ -31,6 +39,8 @@ export class ScoreStore {
       CREATE TABLE IF NOT EXISTS publishers(key TEXT PRIMARY KEY, gen INTEGER NOT NULL, enabled INTEGER NOT NULL, call TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS score_results(id TEXT PRIMARY KEY, call TEXT NOT NULL REFERENCES stations(call), xp INTEGER NOT NULL, day TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS scores_by_call ON score_results(call);
+      CREATE TABLE IF NOT EXISTS practice_sharing(publisher TEXT NOT NULL,call TEXT NOT NULL REFERENCES stations(call) ON DELETE CASCADE,
+        generation INTEGER NOT NULL,revision INTEGER NOT NULL,enabled INTEGER NOT NULL,PRIMARY KEY(publisher,call));
       CREATE TABLE IF NOT EXISTS score_listings(call TEXT PRIMARY KEY REFERENCES stations(call),visible INTEGER NOT NULL,revision INTEGER NOT NULL,best INTEGER NOT NULL,writer TEXT NOT NULL,generation INTEGER NOT NULL,absolute_only INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS score_counters(call TEXT NOT NULL REFERENCES stations(call),stream TEXT NOT NULL,amount INTEGER NOT NULL,PRIMARY KEY(call,stream));
       CREATE TABLE IF NOT EXISTS legacy_score_grants(publisher TEXT NOT NULL,call TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(publisher,call));
@@ -58,6 +68,36 @@ export class ScoreStore {
     return newXP;
   }
 
+  publicPracticeStatus(call) {
+    const s = this.store;
+    const score = s.get('SELECT xp FROM (' + publicScores + ') WHERE callsign=?', call);
+    const revision = s.get('SELECT revision FROM score_listings WHERE call=?', call)?.revision ?? 0;
+    return { practiceOnly:true, visible:!!score, revision, xp:score?.xp ?? 0 };
+  }
+
+  // This opt-in belongs to one publisher. It only credits practice receipts on
+  // a visible public station. The station's owner controls its profile and visibility.
+  contribute(key, body) {
+    if (!this.callsignPractice) fail(404, 'Callsign practice is unavailable here.');
+    const {callsign, generation, revision, enabled, results} = body;
+    if (!exact(body,['callsign','generation','revision','enabled','results']) || !callsign || sanitizeCallsign(callsign)!==callsign ||
+        !Number.isSafeInteger(generation) || generation<0 || !Number.isSafeInteger(revision) || revision<0 ||
+        typeof enabled!=='boolean' || !Array.isArray(results) || results.length>25 || (!enabled && results.length))
+      fail(400,'Invalid callsign practice request.');
+    const s = this.store;
+    if (!s.get('SELECT 1 FROM stations WHERE call=?',callsign)) fail(404,'Station unavailable.');
+    const status = this.publicPracticeStatus(callsign);
+    const last = s.get('SELECT * FROM practice_sharing WHERE publisher=? AND call=?',key,callsign);
+    if (last && (last.generation>generation || (last.generation===generation &&
+        (!!last.enabled!==enabled || (enabled && last.revision!==revision)))))
+      fail(409,'Practice sharing changed on this device.');
+    if (enabled && (!status.visible || status.revision!==revision)) fail(409,'The station visibility changed.');
+    s.run('INSERT OR REPLACE INTO practice_sharing VALUES(?,?,?,?,?)',key,callsign,generation,status.revision,+enabled);
+    const newXP = this.results(callsign,results,true);
+    if (newXP) s.run('UPDATE score_listings SET best=min(1000000000,best+?) WHERE call=?',newXP,callsign);
+    return {...status, xp:newXP ? this.publicPracticeStatus(callsign).xp : status.xp, acknowledged:results.map(result=>result.id)};
+  }
+
   // A callsign is public. Only its original publisher or a device belonging
   // to the linked save can inspect or change the owner's listing.
   listing(action, key, privateToken, body, publisher) {
@@ -65,8 +105,11 @@ export class ScoreStore {
     if (!call || call !== body.callsign) fail(400, 'Invalid callsign.');
     const device = s.device(privateToken);
     const station = s.get('SELECT * FROM stations WHERE call=?', call);
-    if (station && station.creator !== key && (!device || station.owner !== device.save_id))
+    const includePractice=this.callsignPractice && action==='listing' && body.includePractice===true && exact(body,['callsign','includePractice']);
+    if (station && station.creator !== key && (!device || station.owner !== device.save_id)) {
+      if (includePractice) return this.publicPracticeStatus(call);
       fail(403, 'This callsign is claimed. Link an authorized device first.');
+    }
     const listing = s.get('SELECT * FROM score_listings WHERE call=?', call);
     const revision = listing?.revision || 0;
     const ledger = () => station ? s.get('SELECT historical + (SELECT coalesce(sum(xp),0) FROM score_results WHERE call=?) AS xp FROM stations WHERE call=?', call, call).xp : 0;
@@ -75,7 +118,7 @@ export class ScoreStore {
     const cards = s.get('SELECT qsl_cards FROM operator_achievements WHERE call=?',call)?.qsl_cards || 0;
     const status = () => ({ revision, visible: listing ? !!listing.visible : null, xp: Math.max(listing?.best || 0, ledger()), ...(cards ? {qslCards:cards} : {}), ...(listing?.absolute_only ? {absoluteOnly:true} : {}) });
     if (action === 'listing') {
-      if (!exact(body,['callsign'])) fail(400, 'Invalid listing request.');
+      if (!includePractice && !exact(body,['callsign'])) fail(400, 'Invalid listing request.');
       const saved=s.get('SELECT receipts FROM shack_stations WHERE call=?',call);
       return {...status(),...(saved ? {station:JSON.parse(saved.receipts)} : {})};
     }
@@ -167,13 +210,7 @@ export class ScoreStore {
     return s.transaction(() => {
       const key = token && digest(token), publisher = key && s.get('SELECT * FROM publishers WHERE key=?', key);
       if (action === 'leaderboard') {
-        const rows = s.all(`SELECT scores.callsign, scores.earned, g.equipped, scores.summary,
-          max(0,scores.earned-coalesce(g.spent,0)) AS xp FROM (
-            SELECT s.call AS callsign, a.summary, min(1000000000,max(coalesce(l.best,0),s.historical+coalesce(sum(r.xp),0))+coalesce(a.qsl_cards,0)*${QSL_XP}) AS earned
-            FROM stations s LEFT JOIN score_listings l ON l.call=s.call LEFT JOIN score_results r ON r.call=s.call
-            LEFT JOIN operator_achievements a ON a.call=s.call
-            WHERE coalesce(l.visible,1)=1 GROUP BY s.call
-          ) scores LEFT JOIN shack_stations g ON g.call=scores.callsign ORDER BY xp DESC,scores.callsign`);
+        const rows = s.all(publicScores + ' ORDER BY xp DESC,scores.callsign');
         const entries = rows.map(({callsign,xp,equipped,earned,summary}, i) => {
           const row={callsign,xp,...(equipped ? {lifetimeXP:earned,equipped:JSON.parse(equipped)} : {})};
           const days = Object.fromEntries(s.all('SELECT DISTINCT day FROM score_results WHERE call=? ORDER BY day DESC LIMIT 366', row.callsign).map(r => [r.day,1]));
@@ -184,6 +221,7 @@ export class ScoreStore {
       }
       if (!key) fail(401, 'Publisher credential required.');
       if (s.get('SELECT key FROM revoked_publishers WHERE key=?',key)) fail(403,'This device was revoked.');
+      if (action==='practice') return this.contribute(key,body);
       if (action === 'station' || action === 'achievements') {
         const {callsign,generation,revision,station,achievements}=body;
         const owner=s.get('SELECT creator,owner FROM stations WHERE call=?',callsign);
