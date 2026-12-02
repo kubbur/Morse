@@ -47,7 +47,10 @@
   document.dispatchEvent(new Event('visibilitychange'));await wait(()=>by('nav-shack').title==='0 on air','Presence did not observe an empty Shack');
   by('tx-difficulty').focus();const focus=document.activeElement;
   testMidi(51,true);
+  testMidi(51,false);
   await wait(()=>by('send-decoded').textContent.includes('E'),'Configured MIDI did not key TX');
+  // Keep a second note held while the presence notification arrives.
+  testMidi(51,true);
   testBandMembers.add('second-client');window.testArrivals=1;document.dispatchEvent(new Event('visibilitychange'));
   await wait(()=>by('nav-shack').classList.contains('arrival'),'First arrival did not pulse');
   check(document.activeElement===focus && !by('view-send').hidden,'Presence stole focus');
