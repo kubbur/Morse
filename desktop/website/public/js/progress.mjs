@@ -15,7 +15,7 @@ export const STORAGE_KEY = 'morse.progress.v1';
 export const DEFAULT_SETTINGS = Object.freeze({
   level: 1, courseVersion: 3, earReturnLevel: 0, lesson: 'starter', content: 'groups', courseLevel: 1, courseCount: 4, kochCount: 2, custom: 'ETAN',
   wpm: 30, farnsworth: 15, tone: 600, volume: 55, rise: 5, fall: 5,
-  curve: 'smooth', adaptive: true, timingMode: 'adaptive', goal: 10, recallSeconds: 1.5, showMorse: true,
+  curve: 'smooth', adaptive: true, timingMode: 'adaptive', goal: 1000, goalVersion: 2, recallSeconds: 1.5, showMorse: true,
   copyMode: 'flexible', visualSupport: 'auto', track: 'course',
 });
 export const QUICK_LETTER_XP = 2;
@@ -55,14 +55,14 @@ export function sanitizeSettings(input = {}) {
   settings.curve = ['linear', 'exponential'].includes(source.curve) ? source.curve : 'smooth';
   settings.adaptive = source.adaptive !== false;
   settings.timingMode = source.timingMode === 'fixed' ? 'fixed' : 'adaptive';
-  settings.goal = integer(source.goal, 5, 50, 10);
+  settings.goal = source.goalVersion !== 2 && source.goal === 10 ? 1000 : integer(source.goal, 5, 1000, 1000);
   settings.recallSeconds = Math.round(clamp(numeric(source.recallSeconds ?? 1.5), 0.5, 4, 1.5) * 10) / 10;
   settings.showMorse = source.showMorse !== false;
   settings.copyMode = source.copyMode === 'head' ? 'head' : 'flexible';
   settings.visualSupport = ['auto', 'always', 'off'].includes(source.visualSupport) ? source.visualSupport : settings.showMorse ? 'auto' : 'off';
   settings.track = source.track === 'endless' && settings.lesson === 'starter' && settings.content === 'groups' ? 'endless' : 'course';
   if (settings.visualSupport === 'off') settings.showMorse = false;
-  if (isEndless(settings)) Object.assign(settings, { courseLevel: COURSE_LEVELS, courseCount: 26, level: 100 });
+  if (isEndless(settings)) Object.assign(settings, { courseLevel: 400, courseCount: 26, level: 100 });
   if (isGrowingCourse(settings)) {
     const stage = courseStage(settings.courseLevel);
     settings.courseCount = stage.letterCount;
@@ -97,7 +97,7 @@ function sanitizeStats(input) {
       const parts = JSON.parse(key);
       if (!Array.isArray(parts) || parts.length > 5) continue;
       if (parts.at(-1) === 'head') parts.pop();
-      if (![3, 4].includes(parts.length) || parts.length === 4 && !['mixed', 'endless'].includes(parts[3]) && (typeof parts[3] !== 'string' || !/^(?:course:(?:9[4-9]|1\d\d|200)|ear:(?:19[3-9]|2\d\d|3[0-8]\d|39[0-2]))$/.test(parts[3])) || !Object.hasOwn(CONTENT, parts[0]) ||
+      if (![3, 4].includes(parts.length) || parts.length === 4 && !['mixed', 'endless'].includes(parts[3]) && (typeof parts[3] !== 'string' || !/^(?:course:(?:9[4-9]|1\d\d|200|40[1-6])|ear:(?:19[3-9]|2\d\d|3[0-8]\d|39[0-2]))$/.test(parts[3])) || !Object.hasOwn(CONTENT, parts[0]) ||
           typeof parts[1] !== 'string' || parts[1].length > 50 || !Number.isInteger(parts[2]) || parts[2] < 1 || parts[2] > 100) continue;
       const value = safeObject(entry);
       // Old records held one worst-response time per group. Expanding that
@@ -172,6 +172,7 @@ function sanitizeRound(input, settings, endless, focus, listening) {
     heard: input.heard === true, assisted: introduction || !!recovery || input.assisted === true, introduction, recovery,
     ...(Number.isInteger(input.heardWpm) ? {heardWpm:integer(input.heardWpm,5,80,settings.wpm)} : {}),
     completed: input.completed === true, solved: input.solved === true,
+    ...(input.completed === true && input.answerRevealed === true ? {answerRevealed:true} : {}),
     awarded: integer(input.awarded, 0, 220, 0),
     clean: input.clean === true, hintOpen: input.hintOpen === true,
     saluteId: isSaluteId(input.saluteId) ? input.saluteId : '',
@@ -270,7 +271,8 @@ export function sanitizeState(input) {
     // totals predating this format remain an unattributed legacy balance.
     profile.credits=Object.fromEntries(Object.entries(safeObject(source.credits)).filter(([key,n])=>
       /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key) && Number.isSafeInteger(n) && n>0 && n<=1e9));
-    if (Math.min(1e9,Object.values(profile.credits).reduce((sum,n)=>sum+n,0))>stats.xp) throw new Error('The result credits exceed the saved XP.');
+    if (Math.min(1e9,Object.values(profile.credits).reduce((sum,n)=>sum+n,0))>stats.xp) throw new Error('The result credits exceed the saved coins.');
+    if (source.shackIntroSeen===true) profile.shackIntroSeen=true;
     if (source.shack) profile.shack = sanitizeShack(source.shack);
     profile.sending = sanitizeSending(source.sending);
     profile.soundVersion = 1;
@@ -285,10 +287,10 @@ export function sanitizeState(input) {
     collectBadges(profile);
     return profile;
   });
-  return { version: 1, profiles, activeId: profiles.some(p => p.id === input.activeId) ? input.activeId : profiles[0].id, theme: input.theme === 'light' ? 'light' : 'dark' };
+  return { version: 1, profiles, activeId: profiles.some(p => p.id === input.activeId) ? input.activeId : profiles[0].id, theme: input.theme === 'black' ? 'black' : ['light','darker'].includes(input.theme) ? 'darker' : 'dark' };
 }
 
-export function loadState(storage, cookie = '') {
+export function loadState(storage, cookie = '', { rememberDevice = false } = {}) {
   let state;
   let warning = '';
   try {
@@ -316,9 +318,18 @@ export function loadState(storage, cookie = '') {
         warning = 'We could not read your last save. A recovery copy was kept on this device.';
       }
     }
-  } catch { warning = 'Local storage is unavailable. Export your progress before leaving to keep it.'; }
-  state ||= newState();
+  } catch { warning = 'Local storage is unavailable. Keep this window open and check your browser storage settings.'; }
   const selected = cookie.split(';').map(c => c.trim()).find(c => c.startsWith('morse_learner='))?.slice(14);
+  if (!state) {
+    state = newState();
+    // The selector only locates a learner's HttpOnly device cookie. The server
+    // validates that independent credential before returning any private save.
+    if (rememberDevice && !warning && safeId(selected) &&
+        !['constructor','prototype','__proto__'].includes(selected)) {
+      state.activeId = selected;
+      state.profiles[0].id = selected;
+    }
+  }
   if (selected && state.profiles.some(p => p.id === selected)) state.activeId = selected;
   return { state, warning };
 }
@@ -381,7 +392,7 @@ export function nextPracticeStep(profile) {
   if (profile.round?.focus || profile.focus?.active || profile.round?.byEar || profile.listening?.active) return null;
   if (!profile.round?.solved || !profile.round.quick || !masteryFor(profile).mastered) return null;
   if (isGrowingCourse(settings)) {
-    if (settings.courseLevel >= COURSE_LEVELS) return { track: 'endless', courseLevel: COURSE_LEVELS, courseCount: 26, level: 100, addedCharacter: '' };
+    if (settings.courseLevel >= COURSE_LEVELS) return { track: 'endless', courseLevel: 400, courseCount: 26, level: 100, addedCharacter: '' };
     const courseLevel = settings.courseLevel === EAR_COURSE_END && settings.earReturnLevel ? settings.earReturnLevel : settings.courseLevel + 1;
     const stage = courseStage(courseLevel);
     return { courseLevel, level: stage.maxLength, courseCount: stage.letterCount, addedCharacter: stage.newSound ? stage.focus : stage.letterCount > settings.courseCount ? COURSE_LETTERS[stage.letterCount - 1] : '' };

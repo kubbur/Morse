@@ -1,6 +1,6 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { SyncError } from './sync-store.mjs';
-import { validFrequency, canTransmit, validRhythm, equipment, shackUnlocked, SHACK_UNLOCK_XP, maxStationPrice, speedGroup, limitWpm } from '../public/js/shack-model.mjs';
+import { validFrequency, canTransmit, validRhythm, equipment, stationValue, shackUnlocked, SHACK_UNLOCK_XP, maxStationPrice, speedGroup, limitWpm } from '../public/js/shack-model.mjs';
 
 const fail = (code, message) => { throw new SyncError(code,message); };
 const lease = 45000;
@@ -29,6 +29,7 @@ export class ShackBand {
   constructor(clock = Date.now) {
     this.now = clock;
     this.sessions = new Map();
+    this.instance=randomUUID(); this.arrivals=0;
     this.events = [];
     this.contacts = new Map();
     this.feeds = new Map();
@@ -112,6 +113,7 @@ export class ShackBand {
     const now = this.now();
     this.sweep(now);
     if (!body || typeof body !== 'object') fail(400,'Invalid station.');
+    if (action === 'presence') return {online:this.sessions.size, arrivals:this.arrivals, instance:this.instance};
     if (action === 'signatures') {
       if (!Array.isArray(body.cards) || body.cards.length>80) fail(400,'Invalid QSL request.');
       const signatures=[];
@@ -133,14 +135,14 @@ export class ShackBand {
       return {};
     }
     if (action === 'open') {
-      if (!shackUnlocked(body.lifetimeXP)) fail(403,`The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime XP.`);
+      if (!shackUnlocked(body.lifetimeXP)) fail(403,`The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime coins.`);
       let value=body.invested, keyed=true;
       if (body.equipped!==undefined) {
         const gear=body.equipped;
         if (!Array.isArray(gear) || gear.length!==3 || !gear[1] || !gear[2] ||
             gear.some((id,slot)=>!(slot===0 && id===null) && equipment(id)?.slot!==slot))
           fail(400,'Equip a radio and antenna to receive.');
-        value=gear.reduce((sum,id)=>sum+(equipment(id)?.price || 0),0);
+        value=gear.reduce((sum,id)=>sum+stationValue(id),0);
         keyed=!!gear[0];
       }
       const minimum = keyed ? SHACK_UNLOCK_XP : SHACK_UNLOCK_XP - equipment('0-0').price;
@@ -151,6 +153,7 @@ export class ShackBand {
       const s = { id, call:body.call, f:body.f, value, keyed, live:body.live===true, keySeq:0, seen:now, seq:0, last:null, window:now, count:0 };
       s.group=speedGroup(s.f); s.token=token;
       s.probes=s.live && body.probes===true;
+      if (!this.sessions.size) this.arrivals++;
       this.sessions.set(token,s);
       for (const feed of this.feeds.values()) feed.wake();
       return {token, id, live:s.live, probes:s.probes, cursor:this.serial, serverTime:now, activity:this.activity()};

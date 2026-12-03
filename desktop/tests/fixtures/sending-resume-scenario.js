@@ -58,7 +58,25 @@
   finishPlayback();
   await new Promise(resolve => setTimeout(resolve, 0));
   check(el('send-target-label').textContent === 'LISTEN FIRST' && testPaddleMuted(), 'Interrupted first playback unlocked sending');
-  el('send-listen').click();
+  const resume = el('tx-resume-dialog'), play = el('tx-resume-play'), skip = el('tx-resume-continue');
+  check(resume.open && document.activeElement === play, 'Returning must offer the current prompt with Play focused');
+  const a = play.getBoundingClientRect(), b = skip.getBoundingClientRect();
+  check(a.height >= 44 && b.height >= 44 && (b.left - a.right >= 12 || b.top - a.bottom >= 12),
+    'Both resume actions need separate, finger-sized buttons');
+  const press = (key, options = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true, ...options}));
+  press('t', {ctrlKey:true}); press('t', {repeat:true});
+  check(resume.open, 'A modified or repeating T must leave the prompt open');
+  const target = el('send-target').textContent;
+  press('T');
+  await wait(ready, 'T must enable sending even when the first playback was interrupted');
+  check(!resume.open && plays === 1 && attempts() === before && el('send-target').textContent === target &&
+    !el('send-decoded').textContent, 'T must keep the current exercise without replaying or entering an answer');
+  focus(false); focus(true);
+  skip.click();
+  await wait(ready, 'Continue without replay button must enable sending');
+  check(!resume.open && plays === 1 && attempts() === before, 'Clicking Continue must be silent');
+  focus(false); focus(true);
+  press('e');
   await wait(() => plays === 2, 'Second prompt started');
   change('send-wpm', 26);
   check(el('send-listen').disabled && testPaddleMuted(), 'Slider interrupted prompt playback');
@@ -71,11 +89,14 @@
   testPaddleElement(2, 140); testPaddleElement(0, 1500);
   const buffered = [[0,1510], [1,1520], [2,1560], [0,2800]].map(([kind, ms]) => testPaddleElement(kind, ms, true));
   visible(true); focus(true);
+  check(el('tx-resume-dialog').open && plays===2,'No automatic playback after returning');
+  el('tx-resume-play').click();
+  await wait(()=>plays===3,'Replay after returning'); finishPlayback();
   await wait(ready, 'Returning to Morse muted a completed prompt');
   buffered.forEach(deliver => deliver());
   // The paddle was held outside Morse. Wait for neutral before accepting a new press.
   testPaddleElement(1, 2810); testPaddleElement(2, 2850); testPaddleElement(0, 3000);
-  check(!el('send-decoded').textContent && attempts() === before && plays === 2, 'Background input entered the answer');
+  check(!el('send-decoded').textContent && attempts() === before && plays === 3, 'Background input entered the answer');
 
   for (const [id, field, value] of [['send-volume','volume',72], ['send-pitch','pitch',850], ['send-wpm','wpm',30], ['send-farnsworth','farnsworth',19]]) {
     el(id).focus();
@@ -100,18 +121,18 @@
   testPaddleElement(1, 1500); testPaddleElement(2, 1560); testPaddleElement(0, 3000);
   await wait(() => attempts() === before + 1 && el('send-capture').dataset.result === 'good', 'Fresh answer after reconnect');
   focus(false); focus(true);
-  check(el('send-target-label').textContent === 'ATTEMPT COMPLETE' && attempts() === before + 1 && plays === 2, 'Returning changed the graded result');
+  check(el('send-target-label').textContent === 'ATTEMPT COMPLETE' && attempts() === before + 1 && plays === 3, 'Returning changed the graded result');
 
   tab('lab'); change('send-continue-mode', 'timed'); change('send-pause', 2); tab('send');
   change('send-level', 1); change('send-farnsworth', 20);
   el('send-listen').click();
-  await wait(() => plays === 3, 'Timed prompt started');
+  await wait(() => plays === 4, 'Timed prompt started');
   finishPlayback(); await wait(ready, 'Timed prompt finished');
   testPaddleElement(0, 8000); testPaddleElement(1, 8100); testPaddleElement(2, 8160);
   testPaddleElement(0, 10159);
-  check(attempts() === before + 1 && plays === 3, 'Timed answer advanced early at 20 WPM');
+  check(attempts() === before + 1 && plays === 4, 'Timed answer advanced early at 20 WPM');
   testPaddleElement(0, 10160);
-  await wait(() => attempts() === before + 2 && plays === 4, '20 WPM did not advance at the selected two-second pause');
+  await wait(() => attempts() === before + 2 && plays === 5, '20 WPM did not advance at the selected two-second pause');
   finishPlayback();
   await wait(ready,'Next timed prompt finished');
   let clock = 20000;

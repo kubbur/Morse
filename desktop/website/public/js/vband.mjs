@@ -1,5 +1,5 @@
 const inputKey = 'morse.send-input.v1';
-const inputs = ['paddle', 'vband', 'straight', 'keyboard'];
+const inputs = ['paddle', 'vband', 'straight', 'keyboard', 'midi'];
 
 export function loadInput() {
   try {

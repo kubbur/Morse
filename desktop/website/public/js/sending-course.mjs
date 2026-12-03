@@ -1,6 +1,7 @@
-import { MORSE, PROSIGNS, patternFor } from './morse.mjs';
+import { MORSE, PROSIGNS, ICELANDIC_LETTERS, normalizeText, patternFor, prosignExplanation } from './morse.mjs';
 
-export const SENDING_LEVELS = 218;
+const firstRecall = 228;
+export const SENDING_LEVELS = firstRecall - 1 + 3 * (26 + ICELANDIC_LETTERS.length);
 export const SENDING_LETTERS = 'ETANKMURSPLWIJZFOYVGQHBCDX';
 export const SENDING_DIGITS = '5019283746';
 export const SENDING_MARKS = '?/.,-';
@@ -14,7 +15,52 @@ export const SENDING_CHAPTERS = Object.freeze([
   { start: 173, end: 196, name: 'Radio signals', description: 'Learn joined BT, AS, AR, KN, SK and BK separately, then combine them with familiar characters.' },
   { start: 197, end: 206, name: 'Sending messages', description: 'Short CW words, callsigns, reports and station details.' },
   { start: 207, end: 218, name: 'Listen and answer', description: 'Hear the other station and key a reply. Finish with a simulated contact.' },
+  { start: 219, end: 224, name: 'Icelandic letters', description: 'Hear and key six Icelandic Morse characters.' },
+  { start: 225, end: 227, name: 'On-air phrases', description: 'Practise word spacing during a call, a report and a sign-off.' },
+  { start: firstRecall, end: SENDING_LEVELS, name: 'Silent recall', description: 'After each new letter, key a single, a pair and a triple from memory.' },
 ]);
+
+// Published lesson IDs are save keys. Insert recall into the learning path without renumbering old saves.
+const introductions = [1,2, ...Array.from({length:24}, (_,i)=>9+i*4), ...Array.from({length:6}, (_,i)=>219+i)];
+const path = [];
+for (let level = 1; level < firstRecall; level++) {
+  path.push(level);
+  const intro = introductions.indexOf(level);
+  if (intro >= 0) for (let phase = 0; phase < 3; phase++) path.push(firstRecall + intro*3 + phase);
+}
+export const nextSendingLevel = level => path.includes(level) ? path[path.indexOf(level) + 1] ?? null : null;
+export const lessonsInChapter = chapter => path.filter(id => {
+  const base = id >= firstRecall ? introductions[Math.floor((id-firstRecall)/3)] : id;
+  return base >= chapter.start && base <= chapter.end;
+});
+export function sendingLevelLabel(id) {
+  if (id < firstRecall) return String(id);
+  const offset = id - firstRecall;
+  return introductions[Math.floor(offset/3)] + ['a','b','c'][offset%3];
+}
+export const validPracticeCall = value => typeof value === 'string' && /^[A-Z0-9][A-Z0-9/]{1,15}$/.test(value);
+export const validPracticePlace = value => typeof value === 'string' && value.length > 0 && value.length <= 32 && [...value].every(c => c === ' ' || Object.hasOwn(MORSE,c));
+export function sanitizePractice(value = {}) {
+  const options = {};
+  if (value?.course === 'callsigns') options.course = 'callsigns';
+  for (const [key,max] of [['list',64], ['callsigns',5]]) {
+    if (!Array.isArray(value?.[key])) continue;
+    const calls = [...new Set(value[key].slice(0,max).filter(v => typeof v === 'string').map(normalizeText).filter(validPracticeCall))];
+    if (calls.length) options[key] = calls;
+  }
+  for (const key of ['name','location']) if (typeof value?.[key] === 'string') {
+    const text = normalizeText(value[key]);
+    if (validPracticePlace(text)) options[key] = text;
+  }
+  return options;
+}
+export function randomPracticeCalls(random = Math.random) {
+  const pick = values => values[Math.floor(random()*values.length)];
+  return Array.from({length:5}, (_,i) => ['TF','G','K','DL','EA'][i] + pick('0123456789') + pick(SENDING_LETTERS) + pick(SENDING_LETTERS) + pick(SENDING_LETTERS));
+}
+export function activeSendingStage(sending) {
+  return sendingStage(sending.practice?.course === 'callsigns' ? 0 : sending.level, sending.practice);
+}
 
 export function sendingTokens(text) {
   if (typeof text !== 'string' || text.length > 200) return [];
@@ -96,11 +142,39 @@ export function legacySendingLevel(level, { resume = false } = {}) {
   return newStart + Math.floor(offset / 2) * 4 + (offset % 2 ? resume ? 1 : 3 : 0);
 }
 
-export function sendingStage(value) {
+export function sendingStage(value, practice = {}) {
+  if (value === 0) {
+    const calls = practice.list?.length ? practice.list : messages[4][1];
+    return { ...sendingStage(201), level:0, chapter:'Custom callsigns', title:'Callsign practice',
+      instruction:'Key each complete callsign from your list.', items:calls.map(c=>exercise(c)), distinct:1 };
+  }
   const level = Math.max(1, Math.min(SENDING_LEVELS, Number.isFinite(Number(value)) ? Math.floor(Number(value)) : 1));
   const chapter = SENDING_CHAPTERS.find(c => level >= c.start && level <= c.end);
   let title, instruction, items, focus = '', known = 'ET', kind = 'copy', guided = false, required = 3, focusCopies = 0;
-  if (level <= 8) {
+  let silent = false;
+  if (level >= firstRecall) {
+    const offset = level - firstRecall, index = Math.floor(offset / 3), length = 1 + offset % 3;
+    known = (SENDING_LETTERS + ICELANDIC_LETTERS).slice(0,index+1);
+    focus = known.at(-1); silent = true;
+    const prior = known.at(-2) || focus;
+    title = `${focus} · silent ${['single','pairs','triples'][length-1]}`;
+    instruction = 'Key the displayed letters from memory.';
+    const targets = length === 1 ? [focus] : length === 2 ? [focus+prior, prior+focus] : [focus+prior+focus, prior+focus+prior, focus+focus+prior];
+    items = [...new Set(targets)].map(t=>exercise(t));
+    required = length === 1 ? 1 : items.length;
+  } else if (level >= 225) {
+    const words = [
+      ['Call on a clear frequency', ['QRL QRL','CQ TEST','DE TF3CW']],
+      ['Exchange a report', ['UR RST','FB SIG','QSL TNX']],
+      ['Close the contact', ['TNX FER QSO','CU AGN','TU 73']],
+    ][level-225];
+    title = words[0]; instruction = 'Send the phrase with a clear gap between words.';
+    items = words[1].map(t=>exercise(t)); known = SENDING_LETTERS + SENDING_DIGITS;
+  } else if (level >= 219) {
+    focus = ICELANDIC_LETTERS[level-219]; known = SENDING_LETTERS + ICELANDIC_LETTERS.slice(0,level-218);
+    title = 'Send ' + focus; instruction = 'Hear the Icelandic letter, then key it as one character.';
+    guided = true; items = [exercise(focus)];
+  } else if (level <= 8) {
     const entry = foundations[level - 1];
     [title, , instruction] = entry;
     items = entry[1].map(t => exercise(t));
@@ -141,21 +215,36 @@ export function sendingStage(value) {
       instruction = `Send pairs containing ${focus} and an earlier character. No three-character groups in this introduction.`;
       items = pairWith(familiar);
     }
-    if (start === 173) instruction += ` Send ${focus} as one joined pattern. ${PROSIGNS[SENDING_SIGNALS[index]].meaning}.`;
+    if (level === 116) instruction = 'Key the digit 5 and the letter shown. Five dots make 5. Leave a letter gap between the two displayed characters.';
+    if (start === 153) {
+      const examples = [['AGN?', 'QTH?'], ['M/P','K/M'], ['1.5','2.5'], ['R,T','A,B'], ['1-2','5-9']][index];
+      required = phase < 2 ? 3 : 2; focusCopies = phase === 1 ? 1 : 0;
+      if (phase === 3) { title = focus + ' in a message'; instruction = 'Use the new mark in a short radio exchange.'; items = examples; }
+      else if (phase === 0) instruction = 'Listen for the whole punctuation mark, then key it three times across three turns.';
+      else if (phase === 1) instruction = 'Key the punctuation mark, then revisit two familiar characters.';
+    }
+    if (start === 173) instruction += ' ' + prosignExplanation(SENDING_SIGNALS[index]);
     items = items.map(t => exercise(t));
   } else if (level <= 206) {
     const entry = messages[level - 197];
     [title, , instruction] = entry;
     items = entry[1].map(t => exercise(t));
+    if (level === 201 && practice.callsigns?.length) items = practice.callsigns.map(t=>exercise(t));
+    if (level === 203 && practice.name) items = [exercise('NAME ' + practice.name)];
     known = SENDING_LETTERS + SENDING_DIGITS + SENDING_MARKS;
   } else {
     [title, instruction, items] = replies[level - 207];
     known = SENDING_LETTERS + SENDING_DIGITS + SENDING_MARKS;
     kind = 'reply';
+    if (level === 209 && practice.location) {
+      const target = 'QTH ' + practice.location;
+      instruction = 'Your practice station is in ' + practice.location + '. Listen for the location request.';
+      items = [exercise(target, 'QTH?', 'Send ' + target + '.')];
+    }
   }
   if (kind === 'reply' && items.length > 1) required = items.length;
   return {
-    level, chapter: chapter.name, title, instruction, items, focus, known, kind, guided, required,
+    level, chapter: chapter.name, title, instruction, items, focus, known, kind, guided, silent, required,
     window: Math.max(5, required + 2), focusCopies,
     distinct: kind === 'reply' ? items.length : Math.min(3, new Set(items.map(i => i.target)).size),
     tolerance: level <= 8 ? 0.5 : level <= 112 ? 0.4 : 0.3,
@@ -165,7 +254,7 @@ export function sendingStage(value) {
 }
 
 export function sendingExercise(sending, previous = '', random = Math.random) {
-  const stage = sendingStage(sending.level);
+  const stage = activeSendingStage(sending);
   const record = sending.records[String(stage.level)];
   if (stage.kind === 'reply') return stage.items[(record?.turn || 0) % stage.items.length];
   if (stage.focusCopies && (record?.focusHistory || []).slice(-stage.window).filter(Boolean).length < stage.focusCopies) return stage.items.find(item => item.target === stage.focus);

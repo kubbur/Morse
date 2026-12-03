@@ -11,15 +11,17 @@
   const current=()=>{const state=testState();return state.profiles.find(p=>p.id===state.activeId);};
   if(get('callsign-intro-dialog').open) get('skip-callsign').click();
   if(get('guidance-dialog').open) get('guidance-close').click();
-  expect(document.querySelector('.main-nav button').textContent==='Listen','Listen tab title');
+  expect(document.querySelector('.main-nav button').textContent==='RX','Listen tab title');
   get('copy-pace').click(); await tick();
-  expect(document.activeElement===get('lab-timing-mode'),'Response timing shortcut');
+  expect(get('timing-dialog').open && !get('view-practice').hidden && document.activeElement===get('lab-timing-mode'),'Response timing opens over RX');
+  get('timing-dialog').querySelector('[data-close]').click(); await tick();
+  expect(get('settings-timing').contains(get('lab-timing-mode')),'Timing control returns to Settings');
   const keys=[...document.querySelectorAll('[data-setting]')].map(n=>n.dataset.setting);
-  expect(new Set(keys).size===keys.length,'Duplicate settings controls');
+  expect(keys.filter((k,i)=>keys.indexOf(k)!==i).every(k=>['wpm','farnsworth'].includes(k)),'Duplicate settings controls');
   expect(get('view-lab').contains(get('send-source')) && get('view-lab').contains(get('send-keyer')), 'Input settings placement');
   expect(!get('view-lab').contains(get('send-setup')) && !get('view-lab').querySelector('[data-view="practice"]'),'Settings still shows quick controls or forced return');
   expect(get('view-lab').textContent.includes('Listening preferences') && !get('view-lab').contains(get('lab-lesson')),'Listening preferences and activity separation');
-  expect(document.querySelector('label[for=lab-goal]').textContent==='Daily listening goal','Goal scope');
+  expect(document.querySelector('label[for=lab-goal]').textContent==='Daily goal for RX and TX','Goal scope');
   if (fixture.mode === 'browser') {
     const old = current().settings.courseLevel;
     tab('practice');
@@ -48,10 +50,10 @@
     expect(get('update-notes').open && get('update-notes-text').textContent.includes('<em>') && !get('update-notes-text').children.length,'Release notes presentation');
     get('update-auto').click(); expect(get('update-auto').checked,'Automatic update choice');
     get('update-install').click(); expect(window.testInstallRequested,'Install action');
-    expect(get('mac-updates').contains(get('update-channel')) && get('update-channel').value==='stable','Stable channel beside installed version');
-    get('update-channel').value='dev'; get('update-channel').dispatchEvent(new Event('change'));
+    expect(get('mac-updates').contains(get('update-channel')) && get('update-channel').querySelector('input:checked').value==='stable','Stable channel beside installed version');
+    get('update-channel').querySelector('input[value="dev"]').click();
     await wait(()=>get('update-status').textContent.includes('2.0.1-dev.10'),'Dev build in the Updates bar');
-    get('update-channel').value='stable'; get('update-channel').dispatchEvent(new Event('change'));
+    get('update-channel').querySelector('input[value="stable"]').click();
     await wait(()=>get('update-install').hidden,'Return to Stable updates');
   } else expect(!get('mac-updates'),'Mac updater in browser');
   if(mac) await wait(()=>get('sound-choices').textContent.includes('Use Paddle'),'Native migration unavailable');
@@ -71,9 +73,9 @@
     get('native-write').click(); await wait(()=>get('native-write').checked && !get('native-write').disabled,'Enable external typing');
     get('native-write').click(); await wait(()=>!get('native-write').checked && !get('native-write').disabled,'Stop external typing');
   }
-  tab('send'); const quick=get('send-setup'); quick.open=true;
+  tab('send'); const quick=get('send-setup'); expect(quick.tagName==='SECTION' && !quick.hidden,'Input and speed stays open');
   expect(!get('send-next') && get('send-decoded').textContent==='' && !get('send-marks'),'Redundant capture controls');
-  expect([...quick.querySelectorAll('input,select,button')].map(n=>n.id).join(',')==='send-wpm,send-farnsworth,send-pitch,send-volume','Unexpected quick control');
+  expect([...quick.querySelectorAll('input,select')].map(n=>n.id).join(',')==='send-wpm,send-farnsworth,send-pitch,send-volume','Unexpected practice dial');
   expect(get('send-pitch').step==='50' && get('send-pitch').type==='range','Pitch control');
   change('send-wpm',52);change('send-farnsworth',42);change('send-pitch',1150);change('send-volume',64);
   expect(get('send-farnsworth').max==='80','Fixed spacing range');
@@ -108,31 +110,8 @@
   expect(!get('journey-recovery'),'Duplicate progress dialog button');
   get('open-progress').click();
   expect(!get('station-empty') && !get('saved-learner'),'Multiple learner controls');
-  expect(!get('earlier-saves').hidden && get('earlier-exports').children.length===1,'Old learner export');
-  let download;
-  const createURL=URL.createObjectURL, clickLink=HTMLAnchorElement.prototype.click;
-  try {
-    URL.createObjectURL=blob=>{download=blob;return createURL.call(URL,blob);};
-    HTMLAnchorElement.prototype.click=()=>{};
-    get('earlier-saves').open=true;
-    get('earlier-exports').firstElementChild.click();
-  } finally { URL.createObjectURL=createURL; HTMLAnchorElement.prototype.click=clickLink; }
-  const legacyExport=JSON.parse(await download.text());
-  expect(legacyExport.profiles.length===1 && legacyExport.profiles[0].id===fixture.state.profiles[1].id && legacyExport.activeId===legacyExport.profiles[0].id,'Export included another learner');
-  expect(!legacyExport.delivery,'Export included private delivery data');
-  const selectFile=()=>{
-    const selected=new DataTransfer();
-    selected.items.add(new File([JSON.stringify(fixture.state)],'old.json',{type:'application/json'}));
-    get('import-file').files=selected.files;
-    get('import-file').dispatchEvent(new Event('change',{bubbles:true}));
-  };
-  selectFile();
-  await wait(()=>!get('import-confirmation').hidden,'Missing import preview');
-  expect(!get('import-selection').hidden,'Old file did not offer a learner choice');
-  change('import-learner',legacyExport.activeId);
-  expect(get('import-summary').textContent.includes('11 XP'),'Preview used the wrong earlier learner');
-  get('cancel-import').click();
-  expect(current().stats.xp===70 && testState().profiles.length===2,'Cancelled import altered saved learners');
+  expect(!get('export-progress') && !get('import-file') && !get('earlier-saves'),'Progress file transfer still available');
+  expect(current().stats.xp===70 && testState().profiles.length===2,'Earlier learners were lost');
   expect(get('storage-note').textContent.includes(mac?'this Mac':'this browser'),'Wrong storage description');
   expect(get('station-recovery').disabled,'Recovery enabled while unlinked');
   expect(!get('open-progress').dataset.sync && !get('delete-all-data').hidden,'Unlinked save controls');
@@ -166,6 +145,7 @@
     get('station-recovery').click();
     await wait(()=>!get('recovery-issued').hidden && get('recovery-output').textContent.length===32,'Missing code');
     expect(testRequests.includes('private/recovery-code'),'Wrong recovery path');
+    const createURL=URL.createObjectURL, clickLink=HTMLAnchorElement.prototype.click;
     let codeName, codeFile;
     try {
       URL.createObjectURL=blob=>{codeFile=blob;return createURL.call(URL,blob);};
@@ -188,20 +168,6 @@
     get('cancel-delete-data').click();
     get('progress-dialog').querySelector('[data-close]').click(); await tick();
     expect(get('recovery-issued').hidden && !get('recovery-output').textContent,'Code retained after close');
-  }
-  if(fixture.mode==='mac-local') {
-    const active=current().id;
-    for(let attempt=0;attempt<2;attempt++) {
-      if(!get('progress-dialog').open) get('open-progress').click();
-      selectFile();
-      await wait(()=>!get('import-confirmation').hidden,'Repeat import preview '+attempt);
-      change('import-learner',legacyExport.activeId);
-      get('confirm-import').click();
-      await wait(()=>get('import-confirmation').hidden && current().stats.xp===11,'Selected save was not restored');
-      const state=testState();
-      expect(state.activeId===active && state.profiles.length===2 && state.profiles[1].id===legacyExport.activeId,'Import created or removed a learner');
-      expect(!state.delivery.learners[active].scores.length,'Import queued a public score');
-    }
   }
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   // An offscreen WebView is hidden to WebKit. Exercise foreground Send with
@@ -297,7 +263,7 @@
     const beforeXP=current().stats.xp;
     sendEE(8000);
     await wait(()=>get('send-hit').dataset.finish==='perfect','Perfect match should appear after last release');
-    expect(heard.length===3 && current().stats.xp===beforeXP,'A live match advanced playback or awarded XP early');
+    expect(heard.length===3 && current().stats.xp===beforeXP,'A live match advanced playback or awarded coins early');
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) expect(get('send-capture').querySelector('.send-fireworks'),'Final release missed the fireworks');
     stable('during the completion fireworks');
     await wait(()=>heard.length===4 && captureCleared(),'Replay recovered and cleared the last answer');
@@ -384,11 +350,11 @@
   await wait(()=>current().callsign==='TEST1' && !current().leaderboard,'Saved callsign');
   const xpBeforeSharing = current().stats.xp;
   sharing.click();
-  expect(current().leaderboard && testState().delivery.learners[current().id].scores.length===0,'Checkbox must enable future results immediately without queuing old XP');
+  expect(current().leaderboard && testState().delivery.learners[current().id].scores.length===0,'Checkbox must enable future results immediately without queuing old coins');
   get('progress-dialog').querySelector('[data-close]').click();
   if (fixture.mode !== 'mac-local') {
     get('refresh-leaderboard').click();
-    await wait(()=>get('leaderboard-me').textContent.includes('30 leaderboard XP') && get('leaderboard-me').textContent.includes(xpBeforeSharing.toLocaleString()+' total XP'),'Could not compare public and total XP');
+    await wait(()=>get('leaderboard-me').textContent.includes('30 leaderboard coins') && get('leaderboard-me').textContent.includes(xpBeforeSharing.toLocaleString()+' available coins'),'Could not compare public and total coins');
   }
   window.testComplete=true;
 })().catch(error=>{window.testFailure=error.message;});

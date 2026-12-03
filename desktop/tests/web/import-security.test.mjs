@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_IMPORT_BYTES, parseProgressJson, decodeProgressFile } from '../../website/public/js/import-validation.mjs';
+import { MAX_IMPORT_BYTES, parseProgressJson } from '../../website/public/js/import-validation.mjs';
 import { STORAGE_KEY, newState, newProfile, importState, loadState, sanitizeSettings, mirrorSendingSpeed, startRound } from '../../website/public/js/progress.mjs';
 import { practiceKey } from '../../website/public/js/lessons.mjs';
 
@@ -33,16 +33,12 @@ test('JSON has bounded depth and complexity while quoted brackets and escapes re
   for (const malformed of ['{"a":}', '[1,]', '{"a":"unterminated\\"}']) assert.throws(() => parseProgressJson(malformed), /JSON/);
 });
 
-test('file limits count actual UTF-8 bytes and malformed UTF-8 is rejected', () => {
+test('stored JSON limits count actual UTF-8 bytes', () => {
   assert.throws(() => parseProgressJson(' '.repeat(MAX_IMPORT_BYTES + 1)), /smaller/);
   const multibyte = JSON.stringify({ ignored: 'é'.repeat(1_000_000) });
   assert.ok(multibyte.length < MAX_IMPORT_BYTES);
   assert.throws(() => parseProgressJson(multibyte), /smaller/);
-  assert.throws(() => decodeProgressFile(new Uint8Array([0x7b, 0xc0, 0xaf, 0x7d]).buffer), /UTF-8/);
-  assert.throws(() => decodeProgressFile(new ArrayBuffer(MAX_IMPORT_BYTES + 1)), /smaller/);
-  const state = newState();
-  const bytes = new TextEncoder().encode('\ufeff' + JSON.stringify(state));
-  assert.equal(importState(decodeProgressFile(bytes.buffer)).profiles[0].id, state.profiles[0].id);
+
 });
 
 test('unexpected scalar types and embedded mastery JSON cannot coerce objects or escape the state allowlist', () => {

@@ -79,6 +79,11 @@ function registerIPC() {
   ipcMain.handle('shack-key-access',e=>trusted(e) && window.isFocused() && paddle
     ? paddle.command('shack-key-access') : {error:'Open Input settings in the Morse window.'});
   ipcMain.handle('learner-exchange',(e,action,payload)=>trusted(e) ? exchange(action,payload).catch(()=>({status:503,error:'Saved locally. Waiting to reconnect.'})) : {status:403});
+  ipcMain.handle('open-account',async (event,id)=>{
+    if (!trusted(event) || syncMode!=='website' || typeof id!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(id)) return false;
+    await shell.openExternal(serviceOrigin(syncMode,buildChannel)+'/mac-signin.html#request='+id);
+    return true;
+  });
   ipcMain.handle('mac-update', async (event, action, value) => {
     if (!trusted(event)) return;
     if (action === 'state') return updates.state();
@@ -226,7 +231,7 @@ else {
     const notes = await readFile(new URL('../assets/release-notes.json', import.meta.url), 'utf8').then(JSON.parse).catch(() => ({}));
     const updateEnabled = app.isPackaged && process.platform === 'darwin' && !isolated && !staged;
     const preference = channelPreference(dir);
-    updates = new UpdateManager({ version, installedNotes: notes?.[version] || '', enabled: updateEnabled,
+    updates = new UpdateManager({ version, installedNotes: notes?.[version] || notes?.[version.replace(/-dev\.\d+$/, '-dev')] || '', enabled: updateEnabled,
       automatic: db.automaticUpdates, storeAutomatic: value => { db.automaticUpdates = value; },
       channel: updateEnabled ? preference.read(buildChannel) : buildChannel, storeChannel: value => preference.write(value),
       lookup: channel => checkUpdate(version, process.arch, fetch, channel), installer: updateEnabled ? await macInstaller(process.resourcesPath).catch(() => null) : null,

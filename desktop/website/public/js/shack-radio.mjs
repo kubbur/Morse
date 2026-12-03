@@ -205,13 +205,26 @@ export class BandRadio {
   }
 }
 
+export const hissControls = [
+  {key:'level', label:'Hiss level', unit:'%', min:0, max:100, step:1, initial:50},
+  {key:'frequency', label:'Filter center', unit:'Hz', min:300, max:3500, step:50, initial:1350},
+  {key:'resonance', label:'Filter resonance', unit:'Q', min:0.3, max:3, step:0.1, initial:0.7},
+];
+export function hissSettings(values = {}) {
+  return Object.fromEntries(hissControls.map(({key,min,max,step,initial}) => {
+    const value = values?.[key];
+    if (!Number.isFinite(value)) return [key,initial];
+    return [key, Number((min + Math.round((Math.min(max,Math.max(min,value))-min)/step)*step).toFixed(1))];
+  }));
+}
+
 export class Receiver {
   constructor(settings) { this.settings=settings; this.audio=new MorseAudio(); this.voices=new Set(); this.clocks=new Map(); this.live=new LiveKeyReceiver(); }
   unlock() { return this.audio.unlock(); }
   key(event) {this.live.key(this.audio.context,this.settings(),event);}
-  setHiss(enabled) {
+  setHiss(enabled, options = hissSettings()) {
     const ctx=this.audio.context;
-    const level=enabled && ctx ? Math.max(0,Math.min(100,this.settings().volume)) / 100 * .055 : 0;
+    const level=enabled && ctx ? Math.max(0,Math.min(100,this.settings().volume)) / 100 * (options.level / 100) * .11 : 0;
     if (!level || ctx.state==='closed') {
       if (this.hissVoice) {
         const {source,gain}=this.hissVoice;
@@ -232,12 +245,18 @@ export class Receiver {
       }
       const source=ctx.createBufferSource(), filter=ctx.createBiquadFilter(), gain=ctx.createGain();
       source.buffer=this.noiseBuffer; source.loop=true;
-      filter.type='bandpass'; filter.frequency.value=1350; filter.Q.value=.7;
+      filter.type='bandpass'; filter.frequency.value=options.frequency; filter.Q.value=options.resonance;
       gain.gain.value=0;
       source.connect(filter).connect(gain).connect(ctx.destination);
       source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};
       source.start();
-      this.hissVoice={source,gain,level:0};
+      this.hissVoice={source,filter,gain,level:0,frequency:options.frequency,resonance:options.resonance};
+    }
+    const voice=this.hissVoice;
+    if (voice.frequency!==options.frequency || voice.resonance!==options.resonance) {
+      voice.filter.frequency.setTargetAtTime(options.frequency,ctx.currentTime,.012);
+      voice.filter.Q.setTargetAtTime(options.resonance,ctx.currentTime,.012);
+      voice.frequency=options.frequency; voice.resonance=options.resonance;
     }
     if (this.hissVoice.level!==level) {
       this.hissVoice.gain.gain.setTargetAtTime(level,ctx.currentTime,.008);

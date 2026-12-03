@@ -5,7 +5,7 @@ import { configuration, createApp } from '../website/server.mjs';
 import { Exchange } from '../website/lib/exchange.mjs';
 import { newProfile, sanitizeState } from '../website/public/js/progress.mjs';
 import { mergeProgress, syncProfile, hasLocalChanges } from '../website/public/js/sync-data.mjs';
-import { sanitizeShack, mergeShack, purchase, equip, wallet, balances, sellBadge, installed, receiving, assembled, invested, canTransmit, certify, alphabet, qualificationCredit, shackUnlocked, tiers, equipmentSnapshot, qslCount, QSL_XP, localLifetimeXP } from '../website/public/js/shack-model.mjs';
+import { items, equipment, cost, resalePrice, sanitizeShack, mergeShack, purchase, equip, wallet, balances, sellBadge, installed, receiving, assembled, invested, canTransmit, certify, alphabet, qualificationCredit, shackUnlocked, tiers, equipmentSnapshot, qslCount, QSL_XP, localLifetimeXP } from '../website/public/js/shack-model.mjs';
 import { ShackUI } from '../website/public/js/shack-ui.mjs';
 import { decodeSending } from '../website/public/js/sending.mjs';
 import { SendingUI } from '../website/public/js/send-ui.mjs';
@@ -63,7 +63,7 @@ test('shop receipts, equipped windows, upgrades and independent XP survive saves
   s.converted=p.stats.xp=13333;assert.equal(purchase(s,['0-1','1-1','2-1'],30),true);
   assert.equal(invested(s),13333);assert.equal(wallet(s),0);
   equip(s,'0-1',0,40);
-  assert.deepEqual(s.orders['0-0'],{at:10,version:2});equip(s,'',0,50);
+  assert.deepEqual(s.orders['0-0'],{at:10,version:3});equip(s,'',0,50);
   const restored=sanitizeState({version:1,activeId:p.id,profiles:[p]}).profiles[0];
   assert.equal(restored.stats.xp,13333);assert.equal(restored.shack.equipped[0].id,'');
   assert.deepEqual(restored.shack.orders,s.orders);assert.equal(assembled(restored.shack),false);
@@ -176,29 +176,29 @@ test('Progress routes target real practice views; Workbench contains only owned 
   assert.match(logbook(ui),/QSL wall/);
 });
 
-test('checkout spends earned XP once, uses existing badge credit first and migrates old wallets',()=>{
+test('checkout spends coins once and adds unspent badge proceeds to the same balance',()=>{
   const s=sanitizeShack({converted:6000});
-  assert.deepEqual(balances(s,6000),{xp:6000,spent:0,credits:0});
+  assert.deepEqual(balances(s,6000),{xp:6000,spent:0});
   const starter=['0-0','1-0','2-0'];
   assert.equal(purchase(s,starter,10,6000),true);
   assert.equal(purchase(s,starter,10,6000),true);
-  assert.deepEqual(balances(s,6000),{xp:1000,spent:5000,credits:0});
+  assert.deepEqual(balances(s,6000),{xp:1000,spent:5000});
   sellBadge(s,'send-first',10);
-  assert.deepEqual(balances(s,6000),{xp:1000,spent:5000,credits:35});
+  assert.deepEqual(balances(s,6000),{xp:1035,spent:4965});
   assert.equal(purchase(s,['0-1'],20,6000),true);
-  assert.deepEqual(balances(sanitizeShack(s),6020),{xp:221,spent:5799,credits:0});
+  assert.deepEqual(balances(sanitizeShack(s),6020),{xp:221,spent:5799});
   const legacy=sanitizeShack({converted:800,sold:['send-first'],orders:{'1-0':1,'0-0':1,'2-0':1}});
-  assert.deepEqual(balances(legacy,800),{xp:535,spent:265,credits:0});
+  assert.deepEqual(balances(legacy,800),{xp:535,spent:265});
   const beforeUpgrade=structuredClone(legacy);
   assert.equal(purchase(legacy,['0-1'],20,5000),true);
-  assert.deepEqual(balances(legacy,5000),{xp:3901,spent:1099,credits:0});
+  assert.deepEqual(balances(legacy,5000),{xp:3901,spent:1099});
   assert.deepEqual(mergeShack(legacy,beforeUpgrade),mergeShack(beforeUpgrade,legacy));
   assert.deepEqual(balances(mergeShack(beforeUpgrade,legacy),5000),balances(legacy,5000));
   const fresh=sanitizeShack();
   assert.equal(purchase(fresh,['0-0'],10,4999),false);
   assert.equal(purchase(fresh,starter,10,4999),false);
   assert.equal(purchase(fresh,starter,10,5000),true);
-  assert.deepEqual(balances(fresh,5000),{xp:0,spent:5000,credits:0});
+  assert.deepEqual(balances(fresh,5000),{xp:0,spent:5000});
   assert.equal(shackUnlocked(4999),false);assert.equal(shackUnlocked(5000),true);
 });
 test('tier totals and the most expensive station survive the public equipment snapshot',()=>{
@@ -221,6 +221,7 @@ test('receiver needs radio and antenna, the transmitter also needs the equipped 
     send(tx);
     assert.equal(band.request('poll',{token:rx.token,f,cursor:rx.cursor}).events.length,1);
     assert.throws(()=>send(rx),/Receive only/);
+    assert.equal(send(open(['kubbur-paddle',gear[1],gear[2]])).ack,1);
     assert.throws(()=>send(open(gear,7030),7030),/Receive only/);
     for (const freq of [7031,7036]) assert.equal(send(open(['0-1','1-1','2-1'],freq),freq).ack,1);
     const s=sanitizeShack({converted:25000});
@@ -230,4 +231,44 @@ test('receiver needs radio and antenna, the transmitter also needs the equipped 
     for(const i of [0,1,2]) equip(s,i+'-2',i,4);
     assert.equal(installed(s),25000);assert.equal(send(open(s.equipped.map(slot=>slot.id),7050),7050).ack,1);
   } finally {exchange.close();}
+});
+
+test('all unowned gear costs coins, discounts apply only to upgrades and old purchases keep their value',()=>{
+  const printed=equipment('kubbur-paddle');
+  assert.equal(printed.tier,'Starter');
+  assert.equal(items[0],printed);
+  assert.ok(printed.price>0 && items.slice(1).every(i=>i.price>printed.price));
+  for (const item of items) {
+    const s=sanitizeShack({converted:3000000});
+    assert.ok(purchase(s,[item.id],1));
+    for (const other of items.filter(i=>i.slot===item.slot && i!==item)) {
+      const price=other.price>item.price ? other.price-item.price : other.price;
+      const copy=structuredClone(s);
+      assert.equal(cost(copy,other),price);
+      assert.ok(purchase(copy,[other.id],2));
+      assert.equal(wallet(sanitizeShack(copy)),wallet(s)-price);
+    }
+  }
+  const old=sanitizeShack({converted:5000,orders:{'kubbur-paddle':{version:2,at:1},'0-0':{version:2,at:2}}});
+  assert.equal(wallet(old),3333);
+  assert.equal(resalePrice(old,'kubbur-paddle'),833);
+  assert.equal(resalePrice(old,'0-0'),0);
+  const broke=sanitizeShack({converted:5000});
+  assert.ok(purchase(broke,['0-0','1-0','2-0'],1));
+  assert.equal(purchase(broke,['kubbur-paddle'],2),false);
+  assert.equal(broke.orders['kubbur-paddle'],undefined);
+});
+test('legacy unspent proceeds and signed-in badge sales use one wallet across devices',()=>{
+  const s=sanitizeShack({converted:5000,sold:['first']});
+  assert.equal(wallet(s),5025);
+  assert.equal(wallet(sanitizeShack(equipmentSnapshot(s))),5025);
+  const second=structuredClone(s);
+  sellBadge(s,'send-first',2);sellBadge(second,'send-first',3);
+  const merged=mergeShack(s,second);
+  assert.equal(wallet(merged),5060);
+  assert.ok(purchase(merged,['0-0','1-0','2-0'],4));
+  assert.equal(wallet(mergeShack(merged,s)),60);
+  const p=newProfile();p.shackIntroSeen=true;
+  const empty=syncProfile(newProfile());
+  assert.equal(mergeProgress(empty,syncProfile(p),empty).shackIntroSeen,true);
 });

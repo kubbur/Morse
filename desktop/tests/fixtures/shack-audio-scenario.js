@@ -45,14 +45,22 @@
     createBiquadFilter:()=>offline.createBiquadFilter(),createGain:()=>offline.createGain(),createOscillator:()=>offline.createOscillator()};
   clock=.05;rx.setHiss(true);
   const voice=rx.hissVoice;
-  clock=.12;rx.setHiss(true);
-  if(rx.hissVoice!==voice) throw Error('Refreshing the radio duplicated the noise source');
+  clock=.12;rx.setHiss(true,{level:25,frequency:1800,resonance:1.2});
+  if(rx.hissVoice!==voice || voice.frequency!==1800 || voice.resonance!==1.2 || Math.abs(voice.level-.70*.25*.11)>1e-9)
+    throw Error('Live hiss adjustment should retune the same noise source at the selected level');
   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
   const listener=Object.assign(Object.create(ShackUI.prototype),{
     active:true,monitor:true,tab:'air',f:7026,receiver:rx,profile:()=>({shack:{equipped:[null,{id:'1-0'},{id:'2-0'}]}}),
+    hiss:true,hissOptions:{level:25,frequency:1800,resonance:1.2},band:{state:'live'},
+    sinks:{air:{}},sender:{keyboardPaddles:{},setKeyTarget(target){this.target=target;},setShackRadio(){}},
+    root:document.createElement('div'),
   });
+  const dialog=document.createElement('dialog');dialog.id='hiss-dialog';document.body.append(dialog);dialog.showModal();
+  listener.updateReceiver();
+  if(!listener.monitor || rx.hissVoice!==voice || listener.sender.target)throw Error('Relay update disconnected the receiver or left TX active in hiss settings');
   const mark={type:'key',f:7026,peer:'test',stream:'pitch',edge:'down',offset:0,duration:100,wpm:30};
   listener.receive(mark);
+  dialog.close();dialog.remove();
   clock=.38;rx.setHiss(false);
   clock=.5;
   for (const tab of ['shop','bench','log']) {

@@ -1,11 +1,11 @@
-import { MORSE, PROSIGNS, patternFor, supportedCharacters } from './morse.mjs';
+import { MORSE, PROSIGNS, prosignExplanation, patternFor, supportedCharacters } from './morse.mjs';
 import { LESSONS, CONTENT, alphabetFor, courseStage, legacyCourseLevel, isGrowingCourse, isEndless, COURSE_LEVELS } from './lessons.mjs';
 
 export const guidanceKey = settings => {
   const stage = isGrowingCourse(settings) ? courseStage(settings.courseLevel) : null;
   const level = stage?.legacyLevel ?? settings.courseLevel;
   return JSON.stringify([
-    settings.lesson, settings.content, alphabetFor(settings), isEndless(settings) ? legacyCourseLevel(COURSE_LEVELS) : stage ? level : settings.level,
+    settings.lesson, settings.content, alphabetFor(settings), isEndless(settings) ? legacyCourseLevel(400) : stage ? level : settings.level,
     ...(isEndless(settings) ? ['endless'] : stage?.audioCourse ? [stage.materialRevision ? 'ear-v2' : 'ear-v1'] : stage && level >= 94 ? [stage.materialRevision && !stage.newSound ? 'cw-v4' : level <= 100 || level >= 141 && !stage.newSound ? 'cw-v3' : 'cw-v2'] : []),
     ...(settings.copyMode === 'head' ? ['head'] : []),
   ]);
@@ -79,8 +79,8 @@ export function lessonGuidance(learner, { reference = false } = {}) {
     instruction: reference ? '' : 'No letters or spaces. Type along or listen first, then type. Copy three different frequencies correctly within your time goal, alongside the letter meter.',
   });
   if (!reference && !first && !added.length && isEndless(settings)) Object.assign(detail, {
-    title: 'Endless radio', copy: 'Course complete. Copy simulated radio contacts to earn Paragon XP.',
-    instruction: 'Copy five messages to finish each simulated contact. Earn XP toward Paragon ranks, with no final rank. Your sound settings and earned course progress stay saved.', examples: [],
+    title: 'Endless radio', copy: 'Course complete. Copy simulated radio contacts to earn Paragon coins.',
+    instruction: 'Copy five messages to finish each simulated contact. Earn coins toward Paragon ranks, with no final rank. Your sound settings and earned course progress stay saved.', examples: [],
   });
   if (stage?.audioCourse) {
     const sounds = reference ? stage.pool ? [] : [...alphabet, ...signals] : stage.reintroduced ? stage.introducedSounds : [];
@@ -96,6 +96,10 @@ export function lessonGuidance(learner, { reference = false } = {}) {
   if (!reference && !first && !added.length && settings.copyMode === 'head') {
     if (!isEndless(settings) && !stage?.shortCopies && !stage?.audioCourse) { detail.title = 'Head-copy · listen first'; detail.copy = 'Hear the whole group, hold it in your head, then type it.'; }
     detail.instruction += ' In Head-copy, typing opens after the final beep. The response allowance starts there and scales with the number of characters. Head-copy has its own course progress and timing.';
+  }
+  if (signals.length) {
+    const relevant = reference ? signals : added.filter(sign => signals.includes(sign));
+    if (relevant.length) detail.copy += ' ' + relevant.map(prosignExplanation).join(' ');
   }
   return detail;
 }

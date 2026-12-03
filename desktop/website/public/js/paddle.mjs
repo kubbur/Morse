@@ -103,6 +103,27 @@ export class PaddleKeyer {
   get busy() { return this.phase !== 'idle'; }
 }
 
+// The bug's pendulum times dots, while the dash contact follows the operator's hand.
+export class BugKeyer extends PaddleKeyer {
+  start(at) {
+    if (!this.dah) { super.start(at); return; }
+    this.phase='manual'; this.due=Infinity;
+    this.onEdge({down:true,at});
+  }
+  contacts(dit,dah,at) {
+    if (typeof dit!=='boolean' || typeof dah!=='boolean' || !Number.isFinite(at) || at<this.clock) return false;
+    this.advance(at);
+    if (dit && !this.dit) this.memory.dit=true;
+    this.dit=dit; this.dah=dah;
+    if (this.phase==='manual' && !dah) {
+      this.onEdge({down:false,at});
+      if (dit || this.memory.dit) {this.phase='gap';this.due=at+this.unit;}
+      else {this.phase='idle';this.due=Infinity;}
+    } else if (this.phase==='idle') this.start(at);
+    return true;
+  }
+}
+
 export class PaddleConnection {
   constructor({ onContacts = () => {}, onStatus = () => {}, onReset = () => {}, onIntent = () => {}, enabled = true, wanted = false, EventSourceClass = globalThis.EventSource, now = () => performance.now(), timers = globalThis } = {}) {
     Object.assign(this, { onContacts, onStatus, onReset, onIntent, enabled, wanted, EventSourceClass, now, timers });

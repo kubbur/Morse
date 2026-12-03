@@ -2,7 +2,7 @@ import { localLifetimeXP } from "../public/js/shack-model.mjs";
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { syncProfile, mergeProgress } from '../public/js/sync-data.mjs';
-import { sanitizeCallsign, dayStreak, resetListeningProgress, resetSendingProgress } from '../public/js/progress.mjs';
+import { sanitizeCallsign, dayStreak, resetLearnerProgress, resetListeningProgress, resetSendingProgress } from '../public/js/progress.mjs';
 
 export class SyncError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -60,14 +60,15 @@ export class SyncStore {
   }
   device(token) { return validToken(token) ? this.get('SELECT * FROM devices WHERE token = ?', hash(token)) : null; }
   save(device) { return this.get('SELECT * FROM saves WHERE id = ?', device.save_id); }
-  courseResetScope(saveId, from, to) {
-    const scopes = new Set();
+  courseEpochChanges(saveId, from, to) {
+    const changes = {listen:false, send:false, paired:false};
     for (let i = 0; i < 100; i++) {
       const step = this.get('SELECT * FROM epochs WHERE save_id = ? AND old_epoch = ?', saveId, from);
-      if (!step || !['reset', 'reset-send', 'reset-listen'].includes(step.reason)) return null;
-      if (step.reason !== 'reset-send') scopes.add('listen');
-      if (step.reason !== 'reset-listen') scopes.add('send');
-      if (step.new_epoch === to) return scopes.size === 2 ? 'all' : [...scopes][0];
+      if (!step || !['pair', 'reset', 'reset-send', 'reset-listen'].includes(step.reason)) return null;
+      if (step.reason==='pair') changes.paired=true;
+      if (step.reason==='reset' || step.reason==='reset-listen') changes.listen=true;
+      if (step.reason==='reset' || step.reason==='reset-send') changes.send=true;
+      if (step.new_epoch === to) return changes;
       from = step.new_epoch;
     }
     return null;
@@ -101,6 +102,20 @@ export class SyncStore {
   pairedProfile(left, right) {
     // Retained for the deployed v1 protocol during source comparison.
     return right.profile.stats.xp > left.profile.stats.xp ? right.profile : left.profile;
+  }
+  combineSaves(left, right, callsign) {
+    const winner = this.pairedProfile({ ...left, profile: JSON.parse(left.profile) }, { ...right, profile: JSON.parse(right.profile) });
+    if (callsign) winner.callsign = callsign;
+    const epoch = randomUUID();
+    this.run('UPDATE epochs SET save_id=? WHERE save_id=?',left.id,right.id);
+    for (const old of [left.epoch,right.epoch]) this.run('INSERT INTO epochs VALUES(?,?,?,?)',left.id,old,epoch,'pair');
+    this.run('UPDATE saves SET profile = ?, epoch = ?, revision = revision + 1, updated = ? WHERE id = ?', JSON.stringify(winner), epoch, this.now(), left.id);
+    this.run('UPDATE devices SET save_id = ? WHERE save_id = ?', left.id, right.id);
+    this.run('DELETE FROM invites WHERE owner IN (SELECT id FROM devices WHERE save_id = ?) OR claimant IN (SELECT id FROM devices WHERE save_id = ?)', left.id, left.id);
+    this.run('DELETE FROM saves WHERE id = ?', right.id);
+    this.listing(left.id, winner);
+    this.run('UPDATE saves SET profile = ? WHERE id = ?', JSON.stringify(winner), left.id);
+    return winner;
   }
   ensure(token, profile, name) {
     const existing = this.device(token);
@@ -176,15 +191,7 @@ export class SyncStore {
         if (!invite) fail(409, 'That pairing request is no longer available.');
         const joining = this.get('SELECT * FROM devices WHERE id = ?', invite.claimant);
         if (this.all('SELECT id FROM devices WHERE save_id = ?', joining.save_id).length !== 1) fail(409, 'That device is already paired elsewhere.');
-        const left = this.save(device), right = this.save(joining);
-        const a = JSON.parse(left.profile), b = JSON.parse(right.profile);
-        const winner = this.pairedProfile({ ...left, profile: a }, { ...right, profile: b });
-        this.run('UPDATE saves SET profile = ?, epoch = ?, revision = revision + 1, updated = ? WHERE id = ?', JSON.stringify(winner), randomUUID(), this.now(), left.id);
-        this.run('UPDATE devices SET save_id = ? WHERE save_id = ?', left.id, right.id);
-        this.run('DELETE FROM invites WHERE owner IN (SELECT id FROM devices WHERE save_id = ?) OR claimant IN (SELECT id FROM devices WHERE save_id = ?)', left.id, left.id);
-        this.run('DELETE FROM saves WHERE id = ?', right.id);
-        this.listing(left.id, winner);
-        this.run('UPDATE saves SET profile = ? WHERE id = ?', JSON.stringify(winner), left.id);
+        const winner = this.combineSaves(this.save(device), this.save(joining));
         return { ...this.snapshot(device), paired: true, selectedXp: winner.stats.xp };
       }
       if (action === 'cancel') {
@@ -196,7 +203,7 @@ export class SyncStore {
         const other = this.get('SELECT id FROM devices WHERE id = ? AND save_id = ?', target, device.save_id);
         if (!other) fail(404, 'Device not found.');
         this.run('DELETE FROM devices WHERE id = ?', target);
-        if (!this.get('SELECT id FROM devices WHERE save_id = ?', device.save_id)) this.run('DELETE FROM saves WHERE id = ?', device.save_id);
+        if (!this.get('SELECT id FROM devices WHERE save_id = ?', device.save_id) && !this.retainedAccount?.(device.save_id)) this.run('DELETE FROM saves WHERE id = ?', device.save_id);
         return target === device.id ? { connected: false, setToken: '' } : this.snapshot(device);
       }
       if (action === 'erase') {
@@ -211,11 +218,11 @@ export class SyncStore {
       if (body.epoch !== save.epoch) {
         // A course restart clears levels, not lifetime score. Keep new offline
         // listening credit across resets, but never reintroduce old level marks.
-        const scope = this.courseResetScope(save.id, body.epoch, save.epoch);
-        if (body.seq === device.seq + 1 && !body.replace && scope) {
+        const changes = this.courseEpochChanges(save.id, body.epoch, save.epoch);
+        if (body.seq === device.seq + 1 && !body.replace && (changes?.listen || changes?.send)) {
           const remote = syncProfile(JSON.parse(save.profile)), merged = mergeProgress(body.base, body.profile, remote);
-          const updated = scope === 'send' ? merged : { ...remote, stats: { ...merged.stats, mastery: remote.stats.mastery }, review: merged.review };
-          if (scope === 'listen') updated.sending = merged.sending;
+          const updated = changes.listen ? { ...remote, stats: { ...merged.stats, mastery: remote.stats.mastery }, review: merged.review } : merged;
+          if (!changes.send) updated.sending = merged.sending;
           else updated.sending = { ...merged.sending, level: remote.sending.level, pendingLevel: remote.sending.pendingLevel, records: remote.sending.records, settings: remote.sending.settings };
           this.listing(save.id, updated);
           this.run('UPDATE saves SET profile = ?, revision = revision + 1, updated = ? WHERE id = ?', JSON.stringify(updated), this.now(), save.id);
@@ -228,12 +235,13 @@ export class SyncStore {
       if (body.seq !== device.seq + 1) fail(409, 'Sync sequence changed. Reopen this page.');
       const current = syncProfile(body.profile);
       const reason = body.replace && body.reason;
+      if (body.replace && !['reset','reset-listen','reset-send'].includes(reason)) fail(400,'Unknown replacement operation.');
       const merged = () => mergeProgress(body.base, current, JSON.parse(save.profile));
       const updated = reason === 'reset-send' ? resetSendingProgress(merged()) :
-        reason === 'reset-listen' ? resetListeningProgress(merged()) : body.replace === true ? current : merged();
+        reason === 'reset-listen' ? resetListeningProgress(merged()) : reason === 'reset' ? resetLearnerProgress(merged()) : merged();
       this.listing(save.id, updated);
       const epoch = body.replace === true ? randomUUID() : save.epoch;
-      if (body.replace === true) this.run('INSERT INTO epochs VALUES (?, ?, ?, ?)', save.id, save.epoch, epoch, ['reset', 'reset-listen', 'reset-send'].includes(reason) ? reason : 'import');
+      if (body.replace === true) this.run('INSERT INTO epochs VALUES (?, ?, ?, ?)', save.id, save.epoch, epoch, reason);
       this.run('UPDATE saves SET profile = ?, epoch = ?, revision = revision + 1, updated = ? WHERE id = ?', JSON.stringify(updated), epoch, this.now(), save.id);
       this.run('UPDATE devices SET seq = ?, updated = ? WHERE id = ?', body.seq, this.now(), device.id);
       device = this.device(token);

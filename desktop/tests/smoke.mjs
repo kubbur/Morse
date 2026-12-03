@@ -80,45 +80,30 @@ try {
   await page.locator('#answer').fill((await saved(page)).round.target);
   await page.waitForFunction(()=>JSON.parse(morseMac.loadSave(null).raw).profiles[0].stats.solved===1);
   await page.locator('#open-progress').click();
-  await page.locator('#export-progress').waitFor();
+  await page.locator('#progress-dialog').waitFor();
   assert.equal(await page.locator('#private-sync').evaluate(section => section.hidden), true);
   checked('bundled listening lesson and local result write without a network connection');
-  // Validate the export without automating the operating system's save dialog.
-  const download = await page.evaluate(async () => {
-    const originalURL = URL.createObjectURL, originalClick = HTMLAnchorElement.prototype.click;
-    let blob, filename;
-    try {
-      URL.createObjectURL = value => { blob = value; return originalURL(value); };
-      HTMLAnchorElement.prototype.click = function () { filename = this.download; };
-      document.getElementById('export-progress').click();
-    } finally { URL.createObjectURL = originalURL; HTMLAnchorElement.prototype.click = originalClick; }
-    return { filename, contents: await blob.text() };
-  });
-  assert.match(download.filename, /^morse-progress-[\d-]+\.json$/);
-  assert.equal(JSON.parse(download.contents).profiles[0].stats.solved, 1);
-  checked('progress export produces valid current-save JSON with the expected filename');
-
-  const exported = await page.evaluate(() => morseMac.loadSave(null).raw);
-  const imported = JSON.parse(exported); imported.profiles[0].stats.xp = 4321; imported.profiles[0].settings.tone = 770;
-  await page.locator('#import-file').setInputFiles({ name: 'desktop-progress.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(imported)) });
-  await page.locator('#import-confirmation').waitFor(); await page.locator('#confirm-import').click();
-  await page.waitForFunction(() => JSON.parse(morseMac.loadSave(null).raw).profiles[0].stats.xp === 4321);
-  if (await page.locator('#guidance-dialog').isVisible()) await page.keyboard.press('Escape');
-  checked('confirmed progress import through the sandboxed file worker');
+  assert.equal(await page.locator('#export-progress,#import-file,#import-progress').count(),0);
+  await page.keyboard.press('Escape');
+  const beforeRestart=await saved(page);
+  assert.ok(beforeRestart.stats.xp>0);
   await page.screenshot({ path: join(output, 'desktop-practice.png'), fullPage: true });
   await stop(); page = await launch();
-  assert.equal((await saved(page)).stats.xp, 4321); assert.equal((await saved(page)).settings.tone, 750);
+  assert.equal((await saved(page)).stats.xp,beforeRestart.stats.xp);
+  assert.equal((await saved(page)).id,beforeRestart.id);
+  assert.equal((await saved(page)).settings.tone,beforeRestart.settings.tone);
   checked('save and sound preferences survive a full application quit and restart');
   await page.locator('.main-nav [data-view="send"]').click();
   assert.equal(await page.locator('#send-connect').isVisible(),false);
-  await page.locator('#send-setup summary').click();
+  assert.ok(await page.locator('#send-setup-title').isVisible());
   assert.deepEqual(await page.locator('#send-setup input').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-wpm','send-farnsworth','send-pitch','send-volume']);
   await page.locator('#send-pitch').focus(); await page.keyboard.press('ArrowRight');
-  assert.equal((await saved(page)).settings.tone,800);
+  assert.equal((await saved(page)).settings.tone,beforeRestart.settings.tone+50);
   await page.locator('.main-nav [data-view="practice"]').click();
-  assert.equal(await page.locator('#summary-tone').innerText(),'800 Hz');
+  assert.equal(await page.locator('#summary-tone').innerText(),(beforeRestart.settings.tone+50)+' Hz');
   assert.equal(await page.locator('#send-pitch').isVisible(),false);
-  assert.equal(await page.locator('.main-nav [data-view="practice"]').innerText(),'Listen');
+  assert.equal(await page.locator('.main-nav [data-view="practice"]').innerText(),'RX');
+  assert.equal(await page.locator('.main-nav [data-view="send"]').innerText(),'TX');
   await page.locator('.main-nav [data-view="lab"]').click();
   await page.locator('#lab-curve').selectOption('exponential');
   assert.equal((await saved(page)).settings.curve,'exponential');

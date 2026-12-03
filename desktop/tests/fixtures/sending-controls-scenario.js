@@ -24,7 +24,7 @@
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
   window.dispatchEvent(new Event('focus'));
-  check(el('nav-shack').hidden && el('progress-total').disabled,'The Shack is open below the XP threshold');
+  check(el('nav-shack').hidden && el('progress-total').disabled,'The Shack is open below the coins threshold');
   location.hash='shack';
   await wait(()=>location.hash==='#journey' && !el('view-journey').hidden,'Locked Shack link did not return to Progress');
   check(document.querySelector('.shack-xp').disabled && !el('shack-station').children.length,'Locked Progress entry or station mounted');
@@ -89,6 +89,9 @@
   key('keydown','Ö','Semicolon',{shiftKey:true}); key('keyup','ö','Semicolon');
   await wait(() => el('send-capture').dataset.result === 'good', 'Layout-aware dot was graded');
   check(current().stats.xp>=5000 && !el('nav-shack').hidden,'Sending across the threshold did not reveal the tab');
+  await wait(()=>el('shack-unlocked').open,'No introduction on reaching 5,000 coins');
+  check(current().shackIntroSeen && el('shack-unlocked-copy').textContent.includes('live'),'Shack introduction missing or unsaved');
+  el('shack-unlocked').querySelector('[data-close]').click();
   const xp = current().sending.earned;
   await waitMs(1300);
   check(heard.length === 2 && el('send-instruction').textContent.includes('Press E'), 'Manual result did not wait');
@@ -98,6 +101,7 @@
   check(!el('send-decoded').textContent && current().sending.earned === xp, 'Continue dit affected the score');
 
   tab('lab'); el('show-paddle-buttons').click(); tab('send');
+  check(!el('shack-unlocked').open,'Shack introduction repeated');
   check(!el('send-key-controls').hidden && !el('send-paddles').hidden, 'On-screen paddles did not return');
   if (fixture.mode === 'browser') {
     el('send-listen').click(); await wait(() => heard.length === 4 && !el('send-listen').disabled, 'On-screen listen');
@@ -114,12 +118,12 @@
     for (let i = 0; i < 3; i++) {
       tap('e','KeyL'); // configured dash sends T
       await wait(() => el('send-capture').dataset.result === 'good', 'Manual level answer');
-      if (i === 2) check(current().sending.pendingLevel === 3 && current().sending.level === 2, 'Mastered level advanced before E');
+      if (i === 2) check(current().sending.pendingLevel === 231 && current().sending.level === 2, 'Mastered level advanced before E');
       const n = heard.length;
       tap('e','KeyL'); // the same key now continues
-      await wait(() => heard.length === n + 1 && !el('send-listen').disabled, 'Manual next signal or level');
+      await wait(() => (i === 2 ? current().sending.level === 231 && heard.length === n : heard.length === n + 1) && !el('send-listen').disabled, 'Manual next signal or silent level');
     }
-    check(current().sending.level === 3 && !current().sending.pendingLevel, 'Manual next level');
+    check(current().sending.level === 231 && !current().sending.pendingLevel, 'Manual next level');
     tab('lab'); change('send-continue-mode','timed'); change('send-pause',0.8); tab('send');
     el('send-listen').click(); await wait(() => !el('send-listen').disabled, 'Timed keyboard listen');
     const n = heard.length, prior = current().sending.attempts;
@@ -145,7 +149,7 @@
     testPaddleElement(0, 20000); testPaddleElement(1, 20100); testPaddleElement(2, 20140); testPaddleElement(0, 23139);
     check(heard.length === 6 && current().sending.attempts === nativeBefore + 1, 'Native replay before the requested quiet interval');
     testPaddleElement(0, 23140);
-    await wait(() => heard.length === 7, 'Native replay did not use the last mark and watermark');
+    await wait(() => current().sending.level === 228 && heard.length === 6, 'Native grade did not enter silent recall at the requested watermark');
   }
   window.testComplete = true;
 })().catch(error => { window.testFailure = error.message; });

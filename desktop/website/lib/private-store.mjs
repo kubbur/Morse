@@ -13,11 +13,21 @@ export class PrivateStore extends SyncStore {
       CREATE TABLE IF NOT EXISTS revoked_publishers(key TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS foundations(save_id TEXT PRIMARY KEY, raw TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS recovery_codes(hash TEXT PRIMARY KEY, save_id TEXT UNIQUE REFERENCES saves(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS paired_recovery_codes(hash TEXT PRIMARY KEY, save_id TEXT NOT NULL REFERENCES saves(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS account_callsigns(call TEXT PRIMARY KEY, save_id TEXT UNIQUE NOT NULL REFERENCES saves(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS callsign_confirmations(save_id TEXT PRIMARY KEY REFERENCES saves(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, save_id TEXT NOT NULL, created INTEGER NOT NULL, reason TEXT NOT NULL, raw TEXT NOT NULL);
       CREATE TRIGGER IF NOT EXISTS save_revision BEFORE UPDATE OF profile ON saves WHEN OLD.profile!=NEW.profile
         BEGIN INSERT INTO revisions(save_id, created, reason, raw) VALUES(OLD.id, unixepoch(), 'update', OLD.profile); END;
       CREATE TRIGGER IF NOT EXISTS keep_removed_save BEFORE DELETE ON saves
         BEGIN INSERT INTO revisions(save_id, created, reason, raw) VALUES(OLD.id, unixepoch(), 'removed', OLD.profile); END;`);
+  }
+  accountCall(id) {
+    return id && this.get('SELECT call FROM account_callsigns WHERE save_id=?',id)?.call;
+  }
+  retainedAccount(id) {
+    return !!this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_keys'") &&
+      !!(this.get('SELECT 1 FROM account_keys WHERE save_id=?',id) || this.get('SELECT 1 FROM account_google WHERE save_id=?',id));
   }
   listing() { /* Private writes never modify public standings. */ }
   ensure(token, profile, label) {
@@ -26,6 +36,20 @@ export class PrivateStore extends SyncStore {
     return result;
   }
   pairedProfile(left,right) {
+    const a=this.accountCall(left.id), b=this.accountCall(right.id);
+    if (a && b) throw new SyncError(409,'These saves belong to different registered accounts.');
+    if (b) this.run('UPDATE account_callsigns SET save_id=? WHERE save_id=?',left.id,right.id);
+    this.run('INSERT OR IGNORE INTO callsign_confirmations SELECT ? FROM callsign_confirmations WHERE save_id=?',left.id,right.id);
+    if (this.get("SELECT 1 FROM sqlite_schema WHERE name='legacy_callsign_groups' AND type='table'"))
+      this.run(`INSERT INTO legacy_callsign_groups SELECT ?,call,prepaid_xp FROM legacy_callsign_groups WHERE save_id=?
+        ON CONFLICT(save_id,call) DO UPDATE SET prepaid_xp=max(prepaid_xp,excluded.prepaid_xp)`,left.id,right.id);
+    // Both previous recovery codes keep working until the owner rotates the code.
+    this.run('INSERT OR IGNORE INTO paired_recovery_codes SELECT hash,? FROM recovery_codes WHERE save_id=?',left.id,right.id);
+    this.run('UPDATE paired_recovery_codes SET save_id=? WHERE save_id=?',left.id,right.id);
+    if (this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_keys'")) {
+      this.run('UPDATE account_keys SET save_id=? WHERE save_id=?',left.id,right.id);
+      this.run('UPDATE account_google SET save_id=? WHERE save_id=?',left.id,right.id);
+    }
     const foundation = row => JSON.parse(this.get('SELECT raw FROM foundations WHERE save_id=?',row.id)?.raw || JSON.stringify(row.profile));
     for (const [reason,row] of [['paired-owner',left],['paired-joining',right]]) {
       this.run('INSERT INTO revisions(save_id,created,reason,raw) VALUES(?,?,?,?)',left.id,Math.floor(this.now()/1000),reason,JSON.stringify(row.profile));
@@ -34,6 +58,7 @@ export class PrivateStore extends SyncStore {
     this.run('INSERT OR REPLACE INTO foundations VALUES(?,?)',left.id,JSON.stringify(merged.foundation));
     this.run('DELETE FROM foundations WHERE save_id=?',right.id);
     this.run('UPDATE stations SET owner=? WHERE owner=?',left.id,right.id);
+    if (a || b) merged.profile.callsign=a || b;
     return merged.profile;
   }
   adopt(token, legacyToken) {
@@ -58,22 +83,24 @@ export class PrivateStore extends SyncStore {
       if (body.epoch!==save.epoch) {
         // Old progress is a baseline only. Carry forward newly earned counts.
         // Preserve the reset course cursor and avoid reintroducing old marks.
-        const reset=this.courseResetScope(save.id,body.epoch,save.epoch);
-        if (reset) {
-          if (reset!=='send') next={...remote,credits:next.credits,stats:{...next.stats,mastery:remote.stats.mastery},review:next.review,sending:next.sending};
-          if (reset!=='listen') next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel,records:remote.sending.records,settings:remote.sending.settings};
+        const changes=this.courseEpochChanges(save.id,body.epoch,save.epoch);
+        if (changes?.listen) next={...remote,credits:next.credits,stats:{...next.stats,mastery:remote.stats.mastery},review:next.review,sending:next.sending};
+        if (changes?.send) next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel,records:remote.sending.records,settings:remote.sending.settings};
+        if (!body.replace && changes?.paired) {
+          if (!changes.listen) next.settings.courseLevel=Math.max(remote.settings.courseLevel,next.settings.courseLevel);
+          if (!changes.send && remote.sending.level>next.sending.level)
+            next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel};
         }
       }
       if (body.replace) {
-        // Preserve work that reached the server after this device's baseline.
-        if (body.reason==='import') next=mergeProgress(base,remote,local);
-        else if (body.reason==='reset-send') next=resetSendingProgress(next);
+        if (body.reason==='reset-send') next=resetSendingProgress(next);
         else if (body.reason==='reset-listen') next=resetListeningProgress(next);
         else if (body.reason==='reset') next=resetLearnerProgress(next);
         else throw new SyncError(400,'Unknown replacement operation.');
         epoch=randomUUID();
         this.run('INSERT INTO epochs VALUES(?,?,?,?)',save.id,save.epoch,epoch,body.reason);
       }
+      next.callsign=this.accountCall(save.id) || next.callsign;
       this.run('UPDATE saves SET profile=?,epoch=?,revision=revision+1,updated=? WHERE id=?',JSON.stringify(next),epoch,this.now(),save.id);
       this.run('UPDATE devices SET seq=?,updated=? WHERE id=?',body.seq,this.now(),device.id);
       return {...this.snapshot(this.device(token)),rebased:true};
@@ -117,7 +144,8 @@ export class PrivateStore extends SyncStore {
       if (publisherOwner && publisherOwner !== owner && !erased)
         throw new SyncError(403,'Use a device linked to this private backup to delete it.');
       if (body.requirePublisher && !owner && !erased && !priorPublisherErase &&
-          (!publisher || !this.get('SELECT 1 FROM publishers WHERE key=?',publisher) || this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher)))
+          (!publisher || this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher) ||
+            !this.get('SELECT 1 FROM publishers WHERE key=? UNION ALL SELECT 1 FROM practice_sharing WHERE publisher=? LIMIT 1',publisher,publisher)))
         throw new SyncError(403,'Use the device that shared this leaderboard entry to delete it.');
       const keys = new Set();
       if (publisher && !this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher)) keys.add(publisher);
@@ -138,6 +166,7 @@ export class PrivateStore extends SyncStore {
       }
       for (const key of keys) {
         this.run('INSERT OR IGNORE INTO revoked_publishers VALUES(?)',key);
+        this.run('DELETE FROM practice_sharing WHERE publisher=?',key);
         this.run('INSERT OR REPLACE INTO erasures VALUES(?,?)',key,this.now()+366*86400000);
         this.run('DELETE FROM publishers WHERE key=?',key);
         this.run('DELETE FROM publisher_devices WHERE key=?',key);
@@ -184,10 +213,12 @@ export class PrivateStore extends SyncStore {
       if (action === 'recovery-code') {
         if (!device) throw new SyncError(401,'Link this device first.');
         const code = randomBytes(24).toString('base64url');
+        this.run('DELETE FROM paired_recovery_codes WHERE save_id=?',device.save_id);
         this.run('INSERT OR REPLACE INTO recovery_codes VALUES(?,?)',digest(code),device.save_id);
         return { code };
       }
-      const record = typeof body.code === 'string' && body.code.length === 32 && this.get('SELECT save_id FROM recovery_codes WHERE hash=?',digest(body.code));
+      const record = typeof body.code === 'string' && body.code.length === 32 &&
+        this.get('SELECT save_id FROM recovery_codes WHERE hash=? UNION ALL SELECT save_id FROM paired_recovery_codes WHERE hash=?',digest(body.code),digest(body.code));
       if (!record) throw new SyncError(403,'Recovery code not accepted.');
       if (device) {
         if (device.save_id===record.save_id) return this.snapshot(device);

@@ -198,12 +198,15 @@ export class PracticeStorage {
       row.visibilityQueue = row.visibilityQueue.filter(intent => intent.call !== call);
       const snapshot = scoreSnapshot(profile,row);
       if (call === old) snapshot.xp = Math.max(snapshot.xp,priorTotal);
-      row.visibilityQueue.push({ call, visible:show, generation:row.generation, revision:row.listings[call]?.revision ?? null, snapshot, legacyFence:!show && wasLegacy && wasSharing });
+      const coveredThrough=show && row.scores.at(-1)?.id;
+      row.visibilityQueue.push({ call, visible:show, generation:row.generation, revision:row.listings[call]?.revision ?? null, snapshot,
+        ...(coveredThrough ? {coveredThrough} : {}), legacyFence:!show && wasLegacy && wasSharing });
     };
     if (old && old !== callsign && (wasSharing || row.listings[old]?.visible)) queue(old,false);
     if (visible || callsign && (old === callsign && wasSharing || row.listings[callsign])) queue(callsign, visible);
     row.needsConsent = false;
-    row.scores = [];
+    // consent() clears results on a change. Saving the same choice keeps pending rounds.
+    if (!visible) row.scores = [];
     delete row.previousScores;
     delete row.listingError;
     if (row.history?.decision === 'queued') row.history.decision = 'pending';

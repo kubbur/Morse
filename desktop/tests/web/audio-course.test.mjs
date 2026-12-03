@@ -16,7 +16,7 @@ function copy(p, target, extra = {}) {
 }
 
 test('guided radio symbols precede a full hundred-level alphabet restart from E and T', () => {
-  assert.equal(COURSE_LEVELS, 400); assert.equal(EAR_COURSE_START, 193); assert.equal(EAR_COURSE_END, 392);
+  assert.equal(COURSE_LEVELS, 406); assert.equal(EAR_COURSE_START, 193); assert.equal(EAR_COURSE_END, 392);
   for (const [index, sound] of [...COURSE_MARKS, ...COURSE_PROSIGNS].entries()) {
     const level = 149 + index * 4, stage = courseStage(level);
     assert.equal(stage.focus, sound); assert.equal(stage.newSound, true); assert.notEqual(stage.byEar, true);

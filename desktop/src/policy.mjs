@@ -35,14 +35,13 @@ export function allowedRequest(value, method = 'GET') {
 export function allowedPermission(permission, requestingOrigin, documentUrl) {
   if (!appDocument(documentUrl)) return false;
   try { if (new URL(requestingOrigin).origin !== APP_ORIGIN) return false; } catch { return false; }
-  return ['screen-wake-lock', 'persistent-storage'].includes(permission);
+  return ['screen-wake-lock', 'persistent-storage', 'midi'].includes(permission);
 }
 
 export function progressExport(value, filename) {
   try {
     const url = new URL(value);
     return url.protocol === 'blob:' && url.origin === APP_ORIGIN &&
-      (/^morse-progress-[\d-]+\.json$/.test(filename) ||
-       /^Morse(?:-Dev)?-recovery-(?:[A-Z0-9-]{2,16}|no-callsign)-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ\.txt$/.test(filename));
+      /^Morse(?:-Dev)?-recovery-(?:[A-Z0-9-]{2,16}|no-callsign)-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ\.txt$/.test(filename);
   } catch { return false; }
 }

@@ -12,6 +12,7 @@ await cp(join(source, 'docs/THIRD-PARTY-LICENSES.md'), join(root, 'website/THIRD
 const hashes = {};
 async function walk(directory) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
+    if (item.name === "node_modules" || item.name.startsWith(".env") && item.name !== ".env.example") continue;
     const path = join(directory, item.name);
     if (item.isDirectory()) await walk(path);
     else if (item.isFile()) hashes[relative(join(root, 'website'), path)] = createHash('sha256').update(await readFile(path)).digest('hex');

@@ -26,7 +26,7 @@ static NSString *directory, *origin;
 @end
 
 int main(int argc,const char **argv) { @autoreleasepool {
-    if (argc!=4 && argc!=5) return 2;
+    if (argc<4 || argc>6) return 2;
     directory=[@(argv[1]) stringByStandardizingPath];
     origin=[NSUUID.UUID.UUIDString.lowercaseString stringByAppendingString:@".invalid"];
     [NSURLProtocol registerClass:FixtureProtocol.class];
@@ -34,10 +34,16 @@ int main(int argc,const char **argv) { @autoreleasepool {
     NSString *bootstrap=[NSString stringWithContentsOfFile:@(argv[2]) encoding:NSUTF8StringEncoding error:nil];
     NSString *scenario=[NSString stringWithContentsOfFile:@(argv[3]) encoding:NSUTF8StringEncoding error:nil];
     if (!html || !bootstrap || !scenario) return 2;
+    if ([[@(argv[3]) lastPathComponent] isEqual:@"callsign-welcome-scenario.js"]) origin=@"morse-dev.kubbur.digital";
     html=[html stringByReplacingOccurrencesOfString:@"<head>" withString:
         [NSString stringWithFormat:@"<head><script>%@</script>",bootstrap]];
-    CGFloat width=argc==5 ? [@(argv[4]) doubleValue] : [bootstrap containsString:@"\"mode\":\"mac-website\""] ? 440 : 1080;
-    WebView *web=[[WebView alloc] initWithFrame:NSMakeRect(0,0,width,820) frameName:nil groupName:origin];
+    CGFloat width=argc>=5 ? [@(argv[4]) doubleValue] : [bootstrap containsString:@"\"mode\":\"mac-website\""] ? 440 : 1080;
+    WebView *web=[[WebView alloc] initWithFrame:NSMakeRect(0,0,width,argc>=6 ? [@(argv[5]) doubleValue] : 820) frameName:nil groupName:origin];
+    // WebKit needs a window to update viewport-relative geometry after a scroll.
+    __attribute__((objc_precise_lifetime)) NSWindow *window=[[NSWindow alloc] initWithContentRect:web.frame
+        styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    window.contentView=web;
+    [window displayIfNeeded];
     WebPreferences *prefs=[[WebPreferences alloc] initWithIdentifier:origin];
     prefs.autosaves=NO; prefs.privateBrowsingEnabled=YES; web.preferences=prefs;
     [web setMaintainsBackForwardList:NO];

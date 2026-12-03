@@ -1,16 +1,17 @@
-// Publish the two tested artifacts of one Dev run using the existing Mac Keychain signer.
+// Publish both tested apps and their matching website using the Mac Keychain signer.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { root } from './stage.mjs';
 
-const runId = process.argv[2];
-if (process.platform !== 'darwin' || !/^[1-9]\d*$/.test(runId) || process.argv.length !== 3)
-  throw Error('Usage on the publishing Mac: node scripts/publish-dev.mjs GITHUB_RUN_ID');
+const [runId, option, webPath, ...extra] = process.argv.slice(2);
+if (process.platform !== 'darwin' || !/^[1-9]\d*$/.test(runId) || extra.length ||
+    (option !== undefined && (option !== '--web-zip' || !webPath)))
+  throw Error('Usage: node scripts/publish-dev.mjs GITHUB_RUN_ID [--web-zip MATCHING_DEV_ARCHIVE]');
 const repo = 'kubbur/Morse', api = 'repos/' + repo;
 const gh = (...args) => execFileSync('gh', args, {encoding:'utf8', maxBuffer:8 * 1024 * 1024});
 const run = JSON.parse(gh('api', api + '/actions/runs/' + runId));
@@ -44,6 +45,25 @@ try {
     assert.equal(await digest(file),build.sha256);
     files.push(file, join(work,'appcast-mac-' + arch + '.xml'));
   }
+  const webName = 'Morse-' + version + '-web.zip';
+  const {artifacts} = JSON.parse(gh('api', api + '/actions/runs/' + runId + '/artifacts?per_page=100'));
+  let web;
+  if (artifacts.some(artifact => artifact.name === 'Morse-web')) {
+    const dir = join(work, 'website');
+    gh('run','download',runId,'--repo',repo,'--name','Morse-web','--dir',dir);
+    web = join(dir, webName);
+    const hash = await digest(web);
+    assert.equal(await readFile(web + '.sha256','utf8'), hash + '  ' + webName + '\n', 'Incorrect website checksum');
+    if (webPath) assert.equal(await digest(resolve(webPath)), hash, 'Local website differs from this Actions run');
+  } else {
+    assert.ok(webPath, 'This older run has no website artifact. Supply its matching ZIP using --web-zip.');
+    web = resolve(webPath);
+  }
+  assert.equal(basename(web), webName, 'Website archive must match the tested build');
+  const manifest = JSON.parse(execFileSync('unzip',['-p',web,'Morse-web/package.json'],{encoding:'utf8'}));
+  assert.equal(manifest.version,version);
+  assert.match(execFileSync('unzip',['-p',web,'Morse-web/Dockerfile'],{encoding:'utf8'}),/^ENV MORSE_PUBLIC_ORIGIN=https:\/\/morse-dev\.kubbur\.digital$/m);
+  files.push(web);
   const buildDir = join(root,'build');
   await mkdir(buildDir,{recursive:true});
   // Sign using the publishing Mac. CI only receives a public key.
@@ -64,8 +84,10 @@ try {
   const existing = spawnSync('gh',view,{encoding:'utf8'});
   if (existing.status) {
     if (!/release not found|HTTP 404/i.test(existing.stderr)) throw Error(existing.stderr || 'Could not inspect Dev release');
+    const notes = JSON.parse(await readFile(join(root,'assets/release-notes.json'),'utf8'));
+    const highlights = notes[version] || notes[version.replace(/-dev\.\d+$/, '-dev')] || '';
     gh('release','create',tag,'--repo',repo,'--draft','--prerelease','--latest=false','--target',sha,'--title','Morse ' + version,
-      '--notes','Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
+      '--notes',(highlights ? highlights+'\n\n' : '')+'Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
   }
   const release = JSON.parse(gh(...view));
   assert.ok(release.isPrerelease && release.targetCommitish === sha, 'Release must be a Dev prerelease for this commit');

@@ -35,7 +35,7 @@ export class DeviceSync {
   }
   save(value) {
     try { if (value) this.storage.setItem(SYNC_KEY, JSON.stringify(value)); else this.storage.removeItem(SYNC_KEY); }
-    catch { throw new Error('Private sync paused because the save could not be written. Use Export progress to keep a copy.'); }
+    catch { throw new Error('Private sync paused because the save could not be written. Keep this window open and check your storage.'); }
   }
   report(changes) { Object.assign(this.status, changes); this.onStatus(this.status); }
   async request(action, body = {}) {
@@ -67,13 +67,14 @@ export class DeviceSync {
     try { if (this.storage.getItem(SYNC_KEY)) this.schedule(); } catch { /* The primary save reports unavailable storage. */ }
   }
   replace(reason = 'reset') {
+    if (!['reset','reset-listen','reset-send'].includes(reason)) throw new Error('Unknown replacement operation.');
     const meta = this.meta();
     if (!meta) return;
     // Coalesce local resets that have not yet been sent. An in-flight request
     // already has its own immutable sequence and snapshot.
-    if (meta.replacement && meta.replacement !== meta.pending?.replacement && reason !== 'import') {
+    if (meta.replacement && meta.replacement !== meta.pending?.replacement) {
       const previous = meta.replacementReason;
-      if (previous === 'import' || previous === 'reset') reason = previous;
+      if (previous === 'reset') reason = previous;
       else if (previous && previous !== reason) reason = 'reset';
     }
     meta.replacement = uuid();
@@ -155,10 +156,17 @@ export class DeviceSync {
     return this.exclusive(async () => {
       let meta = this.meta();
       if (!meta) return;
+      // Upgrade old journals without replaying a file replacement. The regular
+      // merge still carries unsent practice and preserves its sequence number.
+      if (meta.replacementReason==='import' || meta.pending?.reason==='import') {
+        if (meta.replacementReason==='import') { delete meta.replacement; delete meta.replacementReason; }
+        if (meta.pending?.reason==='import') { meta.pending.replace=false; delete meta.pending.reason; }
+        this.save(meta);
+      }
       if (meta.force) { this.apply(meta); return; }
       const local = syncProfile(this.getProfile());
       if (!meta.pending && (meta.replacement || hasLocalChanges(meta, local))) {
-        meta.pending = { seq: meta.seq + 1, epoch: meta.epoch, base: meta.base, profile: local, replace: !!meta.replacement, reason: meta.replacementReason || 'import', replacement: meta.replacement || null };
+        meta.pending = { seq: meta.seq + 1, epoch: meta.epoch, base: meta.base, profile: local, replace: !!meta.replacement, reason: meta.replacementReason, replacement: meta.replacement || null };
         this.save(meta); // persist the exact request before any network operation
       }
       if (!meta.pending) {
@@ -170,7 +178,7 @@ export class DeviceSync {
       this.report({ message: 'Syncing…', error: false });
       const result = await this.request('push', pending);
       if (result.erased) { this.receive(result, meta); return; }
-      // A reset/import may happen while this request is in flight.
+      // A reset may happen while this request is in flight.
       meta = this.meta() || meta;
       if (!result.conflict && (result.epoch === meta.epoch || pending.replace || result.rebased)) {
         meta.seq = result.seq;

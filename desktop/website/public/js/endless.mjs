@@ -1,11 +1,11 @@
-import { COURSE_LEVELS, legacyCourseLevel, courseStage } from './course.mjs';
+import { legacyCourseLevel, courseStage } from './course.mjs';
 import { normalizeText } from './morse.mjs';
 
 const integer = (value, maximum, fallback = 0) => typeof value === 'number' && Number.isFinite(value) ? Math.min(maximum, Math.max(0, Math.floor(value))) : fallback;
 export const emptyEndless = () => ({ unlocked: false, rank: 1, xp: 0, earned: 0, contacts: 0, seed: 17321, step: 0, solved: 0, missionRank: 1, formatVersion: 2, finished: false });
 export const rankGoal = rank => 100 + Math.floor(Math.sqrt(Math.max(0, rank - 1)) * 25);
 export const isEndless = settings => settings.lesson === 'starter' && settings.content === 'groups' && settings.track === 'endless';
-const finalCourseKey = `course:${legacyCourseLevel(COURSE_LEVELS)}`;
+const finalCourseKey = `course:${legacyCourseLevel(400)}`;
 
 export function courseCompleted(stats = {}) {
   return Object.entries(stats.mastery || {}).some(([key, value]) => {
@@ -92,4 +92,4 @@ export function nextRadioStep(endless) {
   }
 }
 
-export const radioSounds = () => courseStage(COURSE_LEVELS).prosigns;
+export const radioSounds = () => courseStage(400).prosigns;

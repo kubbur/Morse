@@ -1,4 +1,4 @@
-Morse for Mac 1.1.6
+Morse for Mac 1.1.7
 
 Requires macOS 13 or later. Use the arm64 ZIP for Apple Silicon or the x64 ZIP
 for Intel. Unzip the download and move Morse.app (Stable) or Morse Dev.app
@@ -6,10 +6,9 @@ for Intel. Unzip the download and move Morse.app (Stable) or Morse Dev.app
 named Morse.app, install Morse Dev.app from its ZIP once. It opens your
 existing Dev profile. Each app installs updates for its own channel.
 
-When upgrading, export a copy of your progress from the previous version and
-quit Morse and Morse Paddle. The release opens the existing Morse profile on
-this Mac. Development builds used a separate profile. To bring across a
-development save, export it there and preview the import under Saved progress.
+Before upgrading, check Saved progress and let any pending sync finish.
+Quit Morse and Morse Paddle. The update opens your existing Stable profile.
+Dev and Stable have separate saves. File import and export are retired.
 
 Open Settings → Input and choose the adapter you plugged in.
 
@@ -28,13 +27,13 @@ Settings → Input controls when the next sending signal plays. Set the pause
 from your last mark or choose to press E after grading. Under Key input →
 Paddles · keyboard, set the dot and dash keys and show or hide the screen buttons.
 
-Progress is saved on this Mac. Open Saved progress to export a copy or enable
-private sync. Generate a recovery code and keep the downloaded text file in a
-private place. Green means your changes reached the website. Red means some
-changes are waiting. Stable and Dev each have their own profiles and online service.
+Morse saves progress on this Mac. Open Saved progress to check sync or sign
+in with Google or a passkey when enabled on the website. Keep a recovery
+method available before switching devices. Your leaderboard preference follows
+your account. You can still practise offline.
 
-The Shack opens at 5,000 lifetime XP. Buy and equip a radio, antenna and key
-to get on air. Each unique QSL card adds 100 XP.
+The Shack opens at 5,000 lifetime coins. Buy and equip a radio, antenna and
+key to get on air. Each unique QSL card adds 100 coins.
 
 Settings → Updates shows release notes. On 1.1.1 or later, choose Check for
 updates, then Install update.

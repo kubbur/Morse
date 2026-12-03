@@ -6,7 +6,7 @@ import { COURSE_LETTERS, COURSE_GROUP_LENGTH, COURSE_LEVELS, EAR_COURSE_START, E
 export { COURSE_LETTERS, COURSE_GROUP_LENGTH, COURSE_LEVELS, EAR_COURSE_START, EAR_COURSE_END, legacyCourseLevel, expandedCourseLevel, earCourseLevelFor, courseStage, courseLevelFor, transmissionText, isEndless };
 
 export const LESSONS = [
-  { id: 'starter', name: 'Course', detail: '400 levels. Learn letters, digits and radio symbols, then rebuild them by ear from E and T before longer radio messages.' },
+  { id: 'starter', name: 'Course', detail: `${COURSE_LEVELS} levels of letters, digits, radio messages and Icelandic CW.` },
   { id: 'koch', name: 'Koch lessons', detail: 'Add characters one at a time, starting with K and M.' },
   { id: 'letters', name: 'Letters', detail: 'Letters A–Z.', characters: LETTERS },
   { id: 'numbers', name: 'Numbers', detail: 'Digits 0–9.', characters: DIGITS },
@@ -32,7 +32,7 @@ const CALLSIGNS = ['K1ABC', 'W2XYZ', 'N0TEST', 'M0CW', 'G4ABC', 'TF3CW', 'VE3ABC
 export const CONTENT = { groups: 'Random groups', words: 'English words', callsigns: 'Callsigns', phrases: 'Short phrases' };
 
 export function alphabetFor(settings) {
-  if (isEndless(settings)) return courseAlphabet(courseStage(COURSE_LEVELS));
+  if (isEndless(settings)) return courseAlphabet(courseStage(400));
   if (settings.lesson === 'starter') return isGrowingCourse(settings) ? courseAlphabet({ ...courseStage(settings.courseLevel), ...(settings.courseLevel <= 93 ? { letterCount: Math.round(clamp(settings.courseCount, 4, 26, 4)) } : {}) }) : COURSE_LETTERS.slice(0, clamp(settings.courseCount, 4, COURSE_LETTERS.length, 4));
   if (settings.lesson === 'koch') return KOCH.slice(0, clamp(settings.kochCount, 2, KOCH.length, 2));
   if (settings.lesson === 'custom') return supportedCharacters(settings.custom);

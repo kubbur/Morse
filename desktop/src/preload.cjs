@@ -20,6 +20,7 @@ if (process.isMainFrame) {
     loadSave: legacy => ipcRenderer.sendSync('learner-load', legacy),
     save: (raw, revision) => ipcRenderer.sendSync('learner-save', raw, revision),
     eraseLearner: (id, raw, revision) => ipcRenderer.sendSync('learner-erase', id, raw, revision),
+    openAccount: id => ipcRenderer.invoke('open-account',id),
     exchange: (action, body) => ipcRenderer.invoke('learner-exchange', action, body),
   });
 }

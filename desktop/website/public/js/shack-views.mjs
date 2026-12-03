@@ -1,13 +1,14 @@
-import { slots, tiers, items, equipment, assembled, receiving, stationTier, balances, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { slots, tiers, items, equipment, assembled, receiving, stationTier, highestPrice, wallet, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { hissControls } from './shack-radio.mjs';
 import { operatorBadges, validAchievements } from './operator-achievements.mjs';
 import { COURSE_LEVELS } from './lessons.mjs';
 import { SENDING_LEVELS } from './sending-course.mjs';
 export const esc = v => String(v).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => n.toLocaleString();
 export const button = (label, action, attrs='', type='quiet') => `<button type="button" class="${type}" data-act="${action}" ${attrs}>${esc(label)}</button>`;
-export const paddleControls = `<div class="shack-paddles" role="group" aria-label="On-screen paddles" hidden>
-  <button type="button" class="quiet" data-shack-paddle="dit">Dot</button>
-  <button type="button" class="quiet" data-shack-paddle="dah">Dash</button></div>`;
+export const paddleControls = `<div class="shack-paddles paddle-pair" role="group" aria-label="On-screen paddles" hidden>
+  <button type="button" data-shack-paddle="dit">Dot</button>
+  <button type="button" data-shack-paddle="dah">Dash</button></div>`;
 const portrait = item => `<canvas width="144" height="72" data-portrait="${item.id}" aria-hidden="true"></canvas>`;
 export const tabs = new Map([['air','On air'],['bench','Workbench'],['shop','Shop'],['log','Logbook']]);
 const tabIcons = {
@@ -35,6 +36,16 @@ function activity(ui) {
     <span class="count" aria-label="${ui.band.state==='live' ? (ui.band.activity[f] || 0)+' operators' : 'Occupancy unavailable'}">${ui.band.state==='live' ? (ui.band.activity[f] || 0) : '—'}</span></button>`).join('');
 }
 export { activity };
+function hissDialog(ui) {
+  return `<dialog id="hiss-dialog" aria-labelledby="hiss-title">
+    <div class="head"><h2 id="hiss-title">Radio hiss</h2>${button('Done','hiss-done','','quiet')}</div>
+    ${hissControls.map(({key,label,unit,min,max,step,initial})=>{
+      const value=ui.hissOptions?.[key] ?? initial;
+      return `<div class="hiss-setting"><div><label for="hiss-${key}">${label}</label><output for="hiss-${key}">${value} ${unit}</output></div>
+        <input id="hiss-${key}" data-hiss="${key}" data-unit="${unit}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></div>`;
+    }).join('')}
+  </dialog>`;
+}
 function radioConsole(ui) {
   const rig=equipment(ui.s.equipped[1]?.id);
   if (!rig) {
@@ -46,16 +57,20 @@ function radioConsole(ui) {
     <div class="facehead"><span class="label">∿ &nbsp; ${rig.name}</span><span class="tiny">1 kHz / step</span></div>
     <div class="face"><div class="lcd"><div class="lcd-top"><span class="lcd-state" data-face="mode">RX</span><span data-face="pace"></span></div>
     <div class="freqline"><strong class="frequency" data-face="frequency"></strong><span class="mhz">MHz</span></div>
-    <div class="lcd-foot"><span data-face="room"></span><span class="relay-delay" title="Round-trip time to the live CW relay"><span data-face="delay"></span><span class="meter" aria-hidden="true">${'<i></i>'.repeat(11)}</span></span></div></div>
+    <output class="lcd-decoded" aria-label="Your transmitted Morse"><span data-face="decoded"></span></output><div class="lcd-foot"><span data-face="room"></span><span class="relay-delay" title="Round-trip time to the live CW relay"><span data-face="delay"></span><span class="meter" aria-hidden="true">${'<i></i>'.repeat(11)}</span></span></div></div>
     <div class="knobgroup"><div class="knob" role="slider" tabindex="0" aria-label="Tuning knob in kilohertz" aria-valuemin="7020" aria-valuemax="7050"></div>
     <div class="tuneops">${button('−','step','data-step="-1" aria-label="Tune down 1 kHz"','mini')}${button('+','step','data-step="1" aria-label="Tune up 1 kHz"','mini')}</div></div></div>
     <div class="scale"><input type="range" data-dial aria-label="Tune frequency in kilohertz" min="7020" max="7050" step="1" value="${ui.f}">
     <div class="scale-labels">${[7020,7025,7030,7035,7040,7045,7050].map(f=>`<span>${frequency(f)}</span>`).join('')}</div></div>
-    <div class="pitch-control"><div><span class="label">CW pitch</span><output data-face="pitch"></output></div>
+    <div class="radio-dials"><div class="pitch-control"><div><span class="label">CW pitch</span><output data-face="pitch"></output></div>
     <div class="knob pitch-knob" role="slider" tabindex="0" aria-label="Receive and send tone" aria-valuemin="200" aria-valuemax="2000"></div>
     <div class="tuneops">${button('−','pitch-step','data-step="-50" aria-label="Lower CW pitch by 50 Hz"','mini')}${button('+','pitch-step','data-step="50" aria-label="Raise CW pitch by 50 Hz"','mini')}</div></div>
-    <div class="transmit">${receiving(ui.s)?'':button(Object.keys(ui.s.orders).length?'Equip your station':'Get starter equipment','tab',`data-id="${Object.keys(ui.s.orders).length?'bench':'shop'}"`,'btn')}${button('Input settings','settings','aria-haspopup="dialog"','textbtn')}${button('Radio hiss','hiss',`aria-pressed="${ui.hiss === true}"`,'hiss-toggle')}</div>
-    <p class="radio-note" data-face="note" role="status"></p></section>${paddleControls}</div>`;
+    <div class="pitch-control"><div><label class="label" for="air-speed">Key speed</label><output id="air-speed-output" for="air-speed"></output></div>
+    <input type="range" data-rotary id="air-speed" min="5" max="80" step="1" aria-label="On air sending speed"></div></div>
+    <div class="transmit">${receiving(ui.s)?'':button(Object.keys(ui.s.orders).length?'Equip your station':'Get starter equipment','tab',`data-id="${Object.keys(ui.s.orders).length?'bench':'shop'}"`,'btn')}${button('Input settings','settings','aria-haspopup="dialog"','textbtn')}${button('Radio hiss','hiss',`aria-pressed="${ui.hiss === true}"`,'hiss-toggle')}<button type="button" class="hiss-adjust" data-act="hiss-settings" aria-label="Adjust radio hiss" title="Adjust radio hiss" aria-haspopup="dialog" aria-controls="hiss-dialog"><svg class="svg" aria-hidden="true"><use href="#i-sliders"></use></svg></button></div>
+    ${hissDialog(ui)}
+    </section>${paddleControls}<p class="radio-note" data-face="note" role="status"></p>
+    <div class="air-gear">${[0,2].map(slot=>{const item=equipment(ui.s.equipped[slot]?.id); return item ? `<button class="gear-details" data-act="details" data-id="${item.id}">${portrait(item)}<span>${esc(item.name)}</span></button>` : '';}).join('')}</div></div>`;
 }
 export function air(ui) {
   return `<div class="radio-layout">${radioConsole(ui)}
@@ -66,51 +81,60 @@ export function air(ui) {
     <p class="panel-copy">${Object.keys(ui.s.cards).length?'Replay a signature as it was keyed.':'Key CQ on a frequency and listen for a reply.'}</p>
     ${button('Open logbook','tab','data-id="log"','textbtn')}</div><div class="ticket ticket-small" aria-hidden="true"><span>QSL / CW</span><b>73</b></div></section></div>`;
 }
-function gearItem(item, mounted) {
+function gearItem(item, mounted, shack) {
   return `<article class="kit" draggable="true" data-gear="${item.id}">
     <div class="portrait">${portrait(item)}</div><span class="label">${item.tier}</span><strong>${esc(item.name)}</strong>
-    ${button(mounted?'Unequip':'Equip',mounted?'unequip':'equip',`data-id="${item.id}" aria-label="${mounted?'Unequip':'Equip'} ${esc(item.name)}"`,'textbtn')}</article>`;
+    ${button(mounted?'Unequip':'Equip',mounted?'unequip':'equip',`data-id="${item.id}" aria-label="${mounted?'Unequip':'Equip'} ${esc(item.name)}"`,'textbtn')}${button('Sell · '+resalePrice(shack,item.id)+' coins','sell-gear',`data-id="${item.id}"`,'textbtn')}</article>`;
 }
 export function bench(ui) {
   const s=ui.s, unmounted=items.filter(i=>s.orders[i.id] && s.equipped[i.slot]?.id!==i.id);
   return `<div class="bench-windows"><section class="card"><div class="head"><h2>Equipped</h2><span class="tiny">${s.equipped.filter(x=>x?.id).length} / 3 slots</span></div>
     <div class="mounts">${slots.map((name,i)=>{const item=equipment(s.equipped[i]?.id);
-      return `<div class="mount" data-slot="${i}"><h3>${name}</h3>${item ? gearItem(item,true) : '<div class="empty-slot">Empty slot</div>'}</div>`;}).join('')}</div></section>
+      return `<div class="mount" data-slot="${i}"><h3>${name}</h3>${item ? gearItem(item,true,s) : '<div class="empty-slot">Empty slot</div>'}</div>`;}).join('')}</div></section>
     <section class="card inventory" data-inventory><div class="head"><h2>Inventory</h2><span class="tiny">${unmounted.length} available</span></div>
-    ${unmounted.length ? `<div class="inventory-grid">${unmounted.map(i=>gearItem(i,false)).join('')}</div>` :
+    ${unmounted.length ? `<div class="inventory-grid">${unmounted.map(i=>gearItem(i,false,s)).join('')}</div>` :
       `<p class="empty-note">${Object.keys(s.orders).length?'Every owned item is equipped. Drop an item here to store it.':'Equipment you buy in the Shop appears here.'}</p>`}
     </section></div><p class="tiny bench-help">Drag an item to its slot, or use Equip. Drop equipped gear in Inventory to put it away.</p>`;
 }
 export function shop(ui) {
-  const s=ui.s, {xp,credits}=balances(s,ui.xp(ui.p)), money=xp+credits;
-  const payment = price => {
-    const used=Math.min(price,credits), due=price-used;
-    return [used && fmt(used)+' cr',due && fmt(due)+' XP'].filter(Boolean).join(' + ') || '0 XP';
-  };
-  const owned=items.filter(i=>i.slot===ui.slot && s.orders[i.id]);
-  const shelf=items.filter(i=>i.slot===ui.slot).map(item=>{
-    const bought=owned.includes(item), price=cost(s,item);
-    return `<article class="kit shelf"><div class="portrait">${portrait(item)}</div><span class="label">${item.tier}</span><strong>${item.name}</strong>
-      ${bought ? '<span class="tiny">Owned</span>' : button(price ? `Buy · ${payment(price)}` : 'Claim · 0 XP','buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</article>`;
+  const s=ui.s, money=wallet(s,ui.xp(ui.p));
+  const payment = price => fmt(price)+' coins';
+  const shelf=items.filter(item=>item.slot===ui.slot).map(item=>{
+    const owned=!!s.orders[item.id], equipped=s.equipped[item.slot]?.id===item.id;
+    const price=cost(s,item);
+    return `<article class="kit shelf${owned?' owned':''}">
+      <button type="button" class="gear-details" data-act="details" data-id="${item.id}" aria-haspopup="dialog">
+        <span class="portrait">${portrait(item)}</span><span class="label">${esc(item.tier)}</span><strong>${esc(item.name)}</strong>
+        <span class="inspect">View capabilities <span aria-hidden="true">↗</span></span></button>
+      <div class="shelf-checkout">${owned ? `<span class="ownership">${equipped?'Equipped':'Owned'}</span>` :
+        button(`Buy · ${payment(price)}`,'buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</div></article>`;
   }).join('');
-  const t=tiers.findIndex((_,level)=>items.some(i=>i.level===level && i.price>Math.max(0,...items.filter(j=>j.slot===i.slot && s.orders[j.id]).map(j=>j.price))));
-  const bundle=t<0?[]:items.filter(i=>i.level===t && !s.orders[i.id] && cost(s,i)>0);
+  const t=tiers.findIndex((_,level)=>items.some(i=>i.level===level && i.price>highestPrice(s,i.slot)));
+  const bundle=t<0?[]:items.filter(i=>!i.spec && i.level===t && !s.orders[i.id] && i.price>highestPrice(s,i.slot));
   const price=bundle.reduce((sum,i)=>sum+cost(s,i),0);
   const badges=ui.badges(ui.p);
-  return `<div class="wallet"><section class="card"><span class="label">Current XP</span><strong>${fmt(xp)} XP</strong><small class="tiny">Your leaderboard score</small></section>
-    <section class="card"><span class="label">Badge credits</span><strong>${fmt(credits)} cr</strong><small class="tiny">Applied first at checkout</small></section></div>
-    ${bundle.length?`<section class="card bundle"><div><h2>${tiers[t][0]} station</h2><p class="tiny">${bundle.map(i=>i.name).join(' · ')}</p></div>
-      ${button(`Buy set · ${payment(price)}`,'bundle',`data-tier="${t}" ${price>money?'disabled':''}`,'quiet')}</section>`:''}
-    <section class="card"><div class="head"><h2>Equipment shop</h2><span class="tiny">Upgrades cost the difference</span></div>
-    <nav class="tabs" aria-label="Shop categories">${slots.map((s,i)=>button(s,'category',`data-slot="${i}" ${ui.slot===i?'aria-current="page"':''}`,'')).join('')}</nav>
-    <div class="inventory-grid">${shelf}</div></section>
-    <section class="card badge-counter"><h2>Badge counter</h2><p class="panel-copy">Sell each badge once. Your achievement stays in Progress.</p>
-    ${badges.map(b=>`<div class="sale"><strong>${esc(b.title)}</strong>${s.sold.includes(b.id)?'<span class="tiny">Sold</span>':button(`Sell · ${badgePrice(b.id)} cr`,'sell',`data-id="${esc(b.id)}"`,'mini')}</div>`).join('') || '<p class="tiny">Earn badges in Listen and Send.</p>'}</section>`;
+  const pitch=[
+    'Try the Vibroplex bug. Hold for a run of dots, then give each dash your own swing.',
+    'Taking your station out for a walk? That little KH1 fits in one hand.',
+    'Got room for a wire? Pair a dipole with your radio and listen in.',
+  ][ui.slot];
+  return `<div class="storefront"><header class="store-header"><div class="shopkeeper"><img src="/shopkeeper.png" alt="The Shack shopkeeper at his counter" width="96" height="96"><div><h2>Equipment shop</h2><p>“${pitch}”</p></div></div>
+    <div class="wallet"><div><span class="label">Available coins</span><strong>${payment(money)}</strong></div></div></header>
+    ${bundle.length?`<section class="card bundle"><div class="bundle-art" aria-hidden="true">${bundle.map(portrait).join('')}</div>
+      <div class="bundle-info"><span class="label">Equipment set</span><h3>${esc(tiers[t][0])} station</h3><p class="tiny">${bundle.map(i=>esc(i.name)).join(' · ')}</p>
+      ${button(`Buy set · ${payment(price)}`,'bundle',`data-tier="${t}" ${price>money?'disabled':''}`,'quiet')}</div></section>`:''}
+    <section class="catalog" aria-label="Equipment catalog">
+    <nav class="tabs" aria-label="Shop categories">${slots.map((name,i)=>button(name,'category',`data-slot="${i}" ${ui.slot===i?'aria-current="page"':''}`,'')).join('')}</nav>
+    <p class="tiny">For an upgrade, pay the difference from your most expensive item in that slot. Other purchases cost the full price.</p><div class="inventory-grid">${shelf}</div></section>
+    <section class="card badge-counter"><h2>Badge counter</h2><p class="panel-copy">Sell each badge once for coins. Your achievement stays in Progress.</p>
+    ${badges.map(b=>`<div class="sale"><strong>${esc(b.title)}</strong>${s.sold.includes(b.id)?'<span class="tiny">Sold</span>':button(`Sell · ${badgePrice(b.id)} coins`,'sell',`data-id="${esc(b.id)}"`,'mini')}</div>`).join('') || '<p class="tiny">Earn badges in RX and TX.</p>'}</section></div>`;
 }
 export function logbook(ui) {
   const cards=Object.entries(ui.s.cards).sort((a,b)=>b[1].at-a[1].at);
   const count=qslCount(ui.s);
-  return `<div class="head"><h2>Contact log &amp; QSL wall</h2><span class="tiny">${fmt(count)} collected · ${count ? fmt(count*QSL_XP)+' XP earned' : QSL_XP+' XP per card'}</span></div>
+  return `<div class="head"><h2>Contact log &amp; QSL wall</h2><span class="tiny">${fmt(count)} collected · ${count ? fmt(count*QSL_XP)+' coins earned' : QSL_XP+' coins per card'}</span></div>
+    <section class="card contact-guide"><h3>Make a two-way contact</h3><p>Tune both stations to the same frequency. One operator sends. The other replies within 90 seconds of hearing them. <strong>Even one dit counts.</strong> No callsign or specific message is required. Stay on that frequency until the reply goes through. Both operators automatically get a QSL card worth ${QSL_XP} coins in their logbooks.</p>
+    <details class="log-help"><summary>How contacts count</summary><p>For example, TF3KBR sends CQ on 7.026 MHz. EA5ABC hears it and keys a reply 20 seconds later. The reply goes to the last station heard. Further replies between the same two live sessions use the same card.</p><p>Signing a card is optional. Send your own callsign correctly to add a recording.</p><p>Copy the Reykjavík beacon code for one additional QSL per UTC day. The latest 80 recordings appear here. Earlier cards still count toward your total.</p></details></section>
     ${cards.length ? `<div class="record-grid">${cards.map(([id,c])=>{
       const stamp=new Date(c.at).toISOString();
       return `<article class="card"><div class="ticket ticket-full ${c.beacon?'':'remote'}"><span class="ticket-header">${c.beacon?'BEACON QSL':'TWO-WAY CW'}</span><b>${esc(c.from)}</b><span class="ticket-foot">${frequency(c.f)} MHz · ${c.beacon?'Reykjavík':'To '+esc(ui.call)}</span></div>
@@ -121,12 +145,12 @@ export function logbook(ui) {
 export function operatorProfile({callsign,xp,lifetimeXP,equipped,achievements}) {
   const trophies = validAchievements(achievements);
   return `<p class="operator-call">${esc(callsign)}</p>
-    <div class="operator-xp"><div><span>Current XP</span><strong>${fmt(xp)}</strong></div>
-    <div><span>All-time earned XP</span><strong>${fmt(lifetimeXP)}</strong></div></div>
+    <div class="operator-xp"><div><span>Available coins</span><strong>${fmt(xp)}</strong></div>
+    <div><span>Lifetime coins earned</span><strong>${fmt(lifetimeXP)}</strong></div></div>
     ${trophies ? `<dl class="operator-milestones">
       <div><dt>Listen levels cleared</dt><dd>${achievements.listen}<small> / ${COURSE_LEVELS}</small></dd></div>
       <div><dt>Send levels cleared</dt><dd>${achievements.send}<small> / ${SENDING_LEVELS}</small></dd></div>
-      <div><dt>QSL cards</dt><dd>${fmt(achievements.qsls)}<small> · ${fmt(achievements.qsls*QSL_XP)} XP</small></dd></div></dl>` : ''}
+      <div><dt>QSL cards</dt><dd>${fmt(achievements.qsls)}<small> · ${fmt(achievements.qsls*QSL_XP)} coins</small></dd></div></dl>` : ''}
     <h3>Equipped station</h3><div class="operator-gear">${slots.map((slot,index)=>{
       const item=equipment(equipped?.[index]);
       return `<div><span>${slot}</span>${item ? portrait(item) : ''}<strong>${item ? esc(item.name) : 'Empty slot'}</strong></div>`;

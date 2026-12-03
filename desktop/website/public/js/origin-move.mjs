@@ -28,7 +28,7 @@ export async function fingerprint(raw) {
 }
 export function summary(state) {
   const p = state.profiles.find(p => p.id === state.activeId);
-  return `Listening level ${p.settings.courseLevel} · Sending level ${p.sending.level} · ${p.stats.xp.toLocaleString()} XP`;
+  return `Listening level ${p.settings.courseLevel} · Sending level ${p.sending.level} · ${p.stats.xp.toLocaleString()} coins`;
 }
 export function applyShared(state, shared) {
   const current = state.profiles.find(p => p.id === state.activeId);
@@ -80,8 +80,7 @@ export function commitMove(storage, { raw, digest, expectedRaw, currentRaw = exp
     // A new-origin HttpOnly cookie belongs to its own sync journal. Never copy
     // the old journal or reuse credentials from another origin.
     after[SYNC_KEY] = sync?.connected ? JSON.stringify({ version: 1, epoch: sync.epoch, seq: sync.seq, revision: sync.revision,
-      base: syncProfile(sync.profile), remote: null, force: false, pending: null,
-      ...(aligned ? {} : { replacement: nonce, replacementReason: 'import' }) }) : null;
+      base: syncProfile(sync.profile), remote: null, force: false, pending: null }) : null;
     after[INTRO_KEY] = 'done';
   }
   const receipt = { fingerprint: digest, decision, at: new Date().toISOString() };
