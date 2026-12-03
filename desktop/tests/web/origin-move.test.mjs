@@ -42,7 +42,7 @@ test('paired destination receives its own sequence and import epoch journal, nev
   const sync = { connected: true, epoch: 'current-epoch', revision: 12, seq: 8, profile: syncProfile(JSON.parse(state(10)).profiles[0]) };
   commitMove(store, { raw, digest: await fingerprint(raw), expectedRaw: store.getItem(STORAGE_KEY), sync, nonce });
   const meta = JSON.parse(store.getItem(SYNC_KEY));
-  assert.equal(meta.epoch, sync.epoch);assert.equal(meta.seq, 8);assert.equal(meta.replacement, nonce);assert.equal(meta.force, false);
+  assert.equal(meta.epoch, sync.epoch);assert.equal(meta.seq, 8);assert.equal(meta.replacement, undefined);assert.equal(meta.force, false);
 });
 test('freshly linked device uses an aligned baseline without re-importing paired scores', async () => {
   const raw = state(99), store = new Storage();

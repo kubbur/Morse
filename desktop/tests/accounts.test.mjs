@@ -19,7 +19,7 @@ test('self-hosted accounts are off by default and need an exact origin and a dec
   assert.throws(()=>accountConfig({...env,BACKUP_RETENTION_DAYS:''},origin));
   assert.equal(accountConfig(env,origin).days,14);
 });
-test('verified Google identity links local progress, restores it on a new device, exports it and is erased with the save',async t=>{
+test('verified Google identity links local progress, restores it on a new device and is erased with the save',async t=>{
   const jose=await import(webRequire.resolve('jose'));
   const {privateKey,publicKey}=await jose.generateKeyPair('RS256');
   const googleKeys=jose.createLocalJWKSet({keys:[{...await jose.exportJWK(publicKey),alg:'RS256',kid:'test'}]});
@@ -37,8 +37,8 @@ test('verified Google identity links local progress, restores it on a new device
   function client(scope) {
     const req={headers:{}},res={setHeader(key,value){if(key==='Set-Cookie')req.headers.cookie=value.split(';')[0];},writeHead(){},end(){}};
     const call=(action,body={},token)=>accounts.request(action,req,res,scope,token,body);
-    async function authorize(){
-      const start=new URL((await call('google')).url);nonce=start.searchParams.get('nonce');challenge=start.searchParams.get('code_challenge');
+    async function authorize(details={}){
+      const start=new URL((await call('google',details)).url);nonce=start.searchParams.get('nonce');challenge=start.searchParams.get('code_challenge');
       assert.equal(start.searchParams.get('scope'),'openid');
       req.url='/api/v2/account/callback?code=testing&state='+start.searchParams.get('state');
       await accounts.callback(req,res);
@@ -46,7 +46,7 @@ test('verified Google identity links local progress, restores it on a new device
     return {call,authorize};
   }
   const p=newProfile(), foundation=syncProfile(p); p.stats.xp=7460; p.callsign='TF3KBR';
-  const a=client('local-one');await a.authorize();
+  const a=client('local-one');await a.authorize({callsign:' tf3kbr ',share:true});
   const result=await a.call('google-finish',{profile:syncProfile(p),foundation});const token=result.setToken;
   assert.ok(token);assert.equal(result.profile.stats.xp,7460);
   await assert.rejects(a.call('google-finish',{profile:p,foundation}),/Start sign-in/);
@@ -54,12 +54,24 @@ test('verified Google identity links local progress, restores it on a new device
   const other=newProfile();const restored=await b.call('google-finish',{profile:syncProfile(other),foundation:syncProfile(other)});
   assert.equal(restored.profile.stats.xp,7460);assert.equal(restored.profile.callsign,'TF3KBR');
   assert.equal(restored.devices.length,2);
-  await assert.rejects(b.call('export'),/Link this device/);
-  const exported=await b.call('export',{},restored.setToken);
-  assert.deepEqual(exported.google.map(row=>row.subject),['provider-123']);assert.equal(exported.progress.stats.xp,7460);
+  await assert.rejects(b.call('export'),/Unknown account operation/);
+  assert.equal(accounts.info(token).callsign,'TF3KBR');
+  assert.equal(result.share,true);
+  const mac=client('mac-learner'), handoff=await mac.call('desktop-start',{method:'google'});
+  const browser=client('mac-'+handoff.id);
+  const {code}=await browser.call('desktop-options',{id:handoff.id});assert.equal(code,handoff.code);
+  await browser.authorize({desktop:handoff.id});
+  assert.deepEqual(await browser.call('google-finish'),{authorized:true});
+  const auth={id:handoff.id,secret:handoff.secret};
+  assert.equal((await mac.call('desktop-poll',auth)).ready,true);
+  const linked=await mac.call('desktop-finish',{...auth,profile:syncProfile(other),foundation:syncProfile(other)});
+  assert.equal(linked.profile.callsign,'TF3KBR');assert.equal(linked.profile.stats.xp,7460);
+  assert.equal(linked.devices.length,3);
+  await assert.rejects(mac.call('desktop-poll',auth),/expired/);
   exchange.private.erase(token,null,{requirePrivate:true});
   assert.equal(exchange.private.get('SELECT count(*) AS n FROM account_google').n,0);
-  await assert.rejects(b.call('export',{},restored.setToken),/Link this device/);
+  assert.equal(accounts.info(restored.setToken).connected,false);
+  assert.equal(exchange.private.get('SELECT count(*) AS n FROM account_callsigns').n,0);
 });
 
 test('a discoverable ES256 passkey registers, verifies a fresh challenge, and restores the same save',async t=>{
@@ -72,7 +84,7 @@ test('a discoverable ES256 passkey registers, verifies a fresh challenge, and re
   const hash=value=>createHash('sha256').update(value).digest();
   const rpHash=hash(new URL(origin).hostname), id=randomBytes(24);
   const req={headers:{}},res={setHeader(_key,value){req.headers.cookie=value.split(';')[0];}};
-  const start=(scope,action)=>accounts.request(action,req,res,scope,null,{});
+  const start=(scope,action)=>accounts.request(action,req,res,scope,null,action==='register'?{callsign:'tf3cw'}:{});
   const {options:enroll}=await start('browser-one','register');
   assert.equal(enroll.authenticatorSelection.residentKey,'required');
   const clientData=(type,challenge)=>Buffer.from(JSON.stringify({type,challenge,origin,crossOrigin:false}));
@@ -92,8 +104,9 @@ test('a discoverable ES256 passkey registers, verifies a fresh challenge, and re
   const recovered=await accounts.request('authenticate-finish',req,res,'browser-two',null,{profile:fresh,foundation:fresh,response:assertion});
   assert.equal(recovered.profile.callsign,'TF3CW');assert.equal(recovered.profile.stats.xp,7250);
   assert.equal(accounts.info(recovered.setToken).passkeyCount,1);
-  const exported=await accounts.request('export',req,res,'browser-two',recovered.setToken,{});
-  assert.equal(exported.passkeys[0].counter,1);
+  assert.equal(exchange.private.get('SELECT counter FROM account_keys').counter,1);
+  await assert.rejects(start('browser-three','register'),/already|registered/);
+  assert.equal(accounts.info(recovered.setToken).callsign,'TF3CW');
   exchange.private.erase(recovered.setToken,null,{requirePrivate:true});
   assert.equal(exchange.private.get('SELECT count(*) AS n FROM account_keys').n,0);
 });

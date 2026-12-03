@@ -42,7 +42,8 @@ export function configuration(source = process.env) {
   const moveFromOrigin = source.MORSE_MOVE_FROM_ORIGIN || (legacyOrigins.length === 1 ? legacyOrigins[0] : '');
   if (moveFromOrigin && (moveFromOrigin === publicOrigin || !legacyOrigins.includes(moveFromOrigin)))
     throw new Error('MORSE_MOVE_FROM_ORIGIN must be a distinct origin in MORSE_LEGACY_ORIGINS.');
-  return { ...(source.ENABLE_ACCOUNT_SIGNIN==="true" ? {accounts:accountConfig(source,publicOrigin)} : {}), mode, publicOrigin, publicHost: url.host, allowedOrigins, trustedProxyIp, edgeIp, moveFromOrigin, syncPath: source.MORSE_SYNC_PATH || ':memory:' };
+  const accounts=accountConfig(source,publicOrigin);
+  return { ...(accounts ? {accounts} : {}), mode, publicOrigin, publicHost: url.host, allowedOrigins, trustedProxyIp, edgeIp, moveFromOrigin, syncPath: source.MORSE_SYNC_PATH || ':memory:' };
 }
 
 export function validateBoundary(request, config) {
@@ -99,12 +100,13 @@ export async function createApp(config = configuration(), { log = console.warn, 
     files.set('/move-progress.html', { type: file.type, content: Buffer.from(html) });
   }
   if (exchange) {
-    exchange.scores.callsignPractice = config.publicOrigin === devOrigin;
+    exchange.scores.requireAccount = !!config.accounts;
+    exchange.scores.callsignPractice = config.publicOrigin === devOrigin && !config.accounts;
     files.set('/practice-worker.mjs',{content:practiceWorker(files),type:MIME['.mjs']});
   }
   const store = syncStore || exchange?.private || new SyncStore(config.syncPath);
   if (config.accounts && exchange) exchange.accounts = new Accounts(store,config.accounts);
-  if (exchange && config.publicOrigin===devOrigin && config.syncPath) {
+  if (exchange && !exchange.accounts && config.publicOrigin===devOrigin && config.syncPath) {
     const migration=await migrateLegacyCallsigns(exchange.private,config.syncPath);
     if (migration) log('Dev historical callsign migration '+JSON.stringify(migration));
   }

@@ -283,12 +283,13 @@
   <dialog id="callsign-intro-dialog" aria-labelledby="callsign-intro-title" aria-describedby="intro-callsign-help">
     <div class="dialog-heading"><div><h2 id="callsign-intro-title">Welcome to Morse</h2></div></div>
     <p>In RX, listen to a signal and type what you hear. In TX, practise sending with your key or paddles. Practice earns XP toward a station in The Shack.</p>
-    <button type="button" class="button secondary" id="skip-briefing">I know what I’m doing, skip the tutorial</button><div id="intro-account"></div>
+    <button type="button" class="button secondary" id="skip-briefing">I know what I’m doing, skip the tutorial</button>
     <form id="callsign-intro-form" novalidate>
       <label for="intro-callsign">Your callsign</label>
       <input id="intro-callsign" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" autocorrect="off" enterkeyhint="go" spellcheck="false" placeholder="TF3ABC" aria-describedby="intro-callsign-help intro-callsign-message">
       <p id="intro-callsign-help" class="muted small-copy">A callsign is optional. Private progress sync can be linked separately.</p><label class="callsign-listing"><input type="checkbox" id="intro-share" checked>Share my callsign profile on the Morse leaderboard</label><p class="muted small-copy">Share my callsign, current XP, all-time earned XP and equipped station.</p>
       <p id="intro-callsign-message" class="dialog-note" role="status"></p>
+      <div id="intro-account" hidden></div>
       <button type="submit" class="button primary" id="join-leaderboard">Save callsign <svg class="icon"><use href="#i-arrow"/></svg></button>
       <button type="button" class="text-button" id="skip-callsign" data-close="callsign-intro-dialog">Skip for now</button>
     </form>
@@ -321,9 +322,6 @@
     </section>
     <section id="previous-results" hidden><h3>Unsent scores from your previous Mac version</h3><p id="previous-results-summary"></p><button type="button" id="share-previous-results">Share these results</button><button type="button" id="keep-previous-results">Keep these results private</button></section>
     <section id="legacy-scores" hidden><h3>Previous offline scores</h3><p id="legacy-score-summary"></p><button type="button" id="preview-history">Preview historical submission</button><button type="button" id="publish-history" hidden>Confirm historical submission</button><button type="button" id="keep-history">Keep historical scores private</button></section>
-    <details id="earlier-saves" hidden><summary>Export earlier saved learners</summary><div id="earlier-exports"></div></details>
-    <div class="progress-tools"><button type="button" class="button secondary" id="export-progress"><svg class="icon small"><use href="#i-download"/></svg>Export progress</button><button type="button" class="button secondary" id="import-progress"><svg class="icon small"><use href="#i-upload"/></svg>Import progress</button><input id="import-file" type="file" accept=".json,application/json" hidden></div>
-    <div id="import-confirmation" class="help-panel" hidden><label id="import-selection" hidden>Save to restore <select id="import-learner"></select></label><strong id="import-summary"></strong><p>Your current progress will be backed up before replacing it.</p><button type="button" class="button secondary" id="confirm-import">Restore progress</button><button type="button" class="text-button" id="cancel-import">Cancel</button></div>
     <button type="button" class="text-button danger-text reset-progress-button" id="reset-send-progress">Reset sending levels</button>
     <div id="reset-send-confirmation" class="help-panel" hidden><strong>Clear all sending levels?</strong><p>Returns Send to level 1 and clears its completed levels on this device and paired devices. Your XP, listening progress, sending history and settings stay saved.</p><div class="reset-progress-actions"><button type="button" class="button danger-button" id="confirm-reset-send">Reset sending levels</button><button type="button" class="button secondary" id="cancel-reset-send">Keep sending levels</button></div></div>
     <button type="button" class="text-button danger-text reset-progress-button" id="reset-progress">Reset listening levels</button>

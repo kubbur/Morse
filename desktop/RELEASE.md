@@ -20,6 +20,6 @@ Both downloads use ad hoc signing. If macOS asks for approval on first launch, f
 
 ## Progress and rollback
 
-Export a copy from **Saved progress** before upgrading. To return to 1.1.4, export your latest progress, turn off automatic updates, quit Morse and reinstall the previous build. [Morse 1.1.4 downloads](https://github.com/kubbur/Morse/releases/tag/morse-v1.1.4)
+Before upgrading, check **Saved progress** for the correct callsign and confirm that sync has completed. Keep the channel, application data directory and Keychain intact. Save a recovery code before changing devices.
 
 The website ZIP contains the browser trainer, server and Docker build files for a separate deployment. Back up the live database before deploying it. If rolling the server back, keep public rankings disabled until hidden callsigns are filtered and any newer visibility choices have been reconciled. [Website update ZIP](https://github.com/kubbur/Morse/releases/download/morse-v1.1.5/Morse-1.1.5-web.zip)

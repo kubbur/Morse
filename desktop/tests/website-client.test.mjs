@@ -53,7 +53,7 @@ test('Stable and Dev isolate the same callsign, private credentials and CW frequ
   const cipher = {isAsyncEncryptionAvailable:async () => true, encryptStringAsync:async value => Buffer.from(value),
     decryptStringAsync:async bytes => ({result:bytes.toString()})};
   async function deployment(channel, origin, otherOrigin) {
-    const settings = configuration({MORSE_PUBLIC_ORIGIN:origin, MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,
+    const settings = configuration({ENABLE_ACCOUNT_SIGNIN:'false',MORSE_PUBLIC_ORIGIN:origin, MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,
       MORSE_EDGE_IP:config.edgeIp, MORSE_SYNC_PATH:join(dir, channel + '.sqlite')});
     const exchange = new Exchange(settings.syncPath);
     const server = await createApp(settings, {exchange});
@@ -251,7 +251,7 @@ test('an upgraded website keeps the original browser as callsign owner when it j
   const legacy=old.request('identity',null,{profile:browserProfile,callsign:'TEST1',listed:true});
   const originalDevice=legacy.devices[0].id;
   old.close();
-  const settings=configuration({MORSE_PUBLIC_ORIGIN:devOrigin,MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,MORSE_EDGE_IP:config.edgeIp});
+  const settings=configuration({ENABLE_ACCOUNT_SIGNIN:'false',MORSE_PUBLIC_ORIGIN:devOrigin,MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,MORSE_EDGE_IP:config.edgeIp});
   const exchange=new Exchange(path), server=await createApp(settings,{exchange});
   t.after(()=>{server.close();exchange.close();});
   const serve=handler(server,[devOrigin]);
@@ -337,4 +337,61 @@ test('first website-capable Mac launch retains its original and requires a choic
     assert.equal(storage.row().scores.length,2);
     storage.consent(p,p.callsign,false);assert.equal(storage.row().scores.length,0);
   } finally {db.close();}
+});
+
+test('account upgrade renews a browser login and reopens the same encrypted Mac credential and server save',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'morse-account-upgrade-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const path=join(dir,'sync.sqlite'),local=join(dir,'morse-learners-v2.sqlite');
+  const cipher={isAsyncEncryptionAvailable:async()=>true,
+    encryptStringAsync:async value=>Buffer.from('test-only:'+value),
+    decryptStringAsync:async raw=>({result:raw.toString().slice(10)})};
+  const state=newState(),profile=state.profiles[0];profile.callsign='TEST9';profile.stats.xp=780;
+  let exchange,server,db,mac,serve;
+  const stop=()=>{server.close();exchange.close();db.close();};
+  const launch=async enabled=>{
+    const settings=configuration({MORSE_PUBLIC_ORIGIN:devOrigin,MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,
+      MORSE_EDGE_IP:config.edgeIp,MORSE_SYNC_PATH:path,...(enabled?{}:{ENABLE_ACCOUNT_SIGNIN:'false'})});
+    exchange=new Exchange(path);
+    server=await createApp(settings,{exchange,log:()=>{}});
+    serve=handler(server,[devOrigin]);db=new LearnerDB(local);
+    mac=websiteClient(db.db,cipher,'website',serve,'dev');
+  };
+  const call=(action,body={})=>mac(action,{scope:'operator',body});
+  await launch(false);
+  db.save(JSON.stringify(state),0);
+  const prior=await call('private/start',{profile,label:'Mac',profileVersion:2});
+  assert.equal(prior.connected,true);
+  const device=prior.devices[0].id;
+  stop();
+  await launch(true);
+  assert.equal((await call('capabilities')).accounts,true);
+  assert.equal((await call('account/options')).connected,true);
+  assert.equal((await call('private/status',{profileVersion:2})).devices[0].id,device);
+  const account=exchange.accounts;
+  const macToken=(await cipher.decryptStringAsync(Buffer.from(db.db.prepare('SELECT encrypted FROM credentials WHERE id=?').get('dev-website:'+cookieNames('operator').private).encrypted))).result;
+  // Provider verification is exercised separately in accounts.test.mjs.
+  account.finish(macToken,{profile,foundation:profile},{subject:'synthetic-identity'},{callsign:'TEST9'});
+  const blank=newState().profiles[0];
+  const second=account.finish(null,{profile:blank,foundation:blank},{subject:'synthetic-identity'},{});
+  const cookie=cookieNames('operator').private+'='+second.setToken;
+  stop();
+  await launch(true);t.after(stop);
+  const renewed=await postExchange(serve,devOrigin,'account/options',{},cookie);
+  assert.equal(renewed.headers.get('set-cookie').split(';')[0],cookie);
+  assert.match(renewed.headers.get('set-cookie'),/HttpOnly; SameSite=Strict; Max-Age=31536000; Secure/);
+  const browser=await renewed.json();
+  assert.equal(browser.callsign,'TEST9');assert.equal(browser.linkedGoogle,true);
+  assert.equal(browser.setToken,undefined);
+  assert.equal((await call('account/options')).callsign,'TEST9');
+  assert.equal(JSON.parse(db.load(null).raw).activeId,state.activeId);
+  const latest=await call('private/status',{profileVersion:2});
+  assert.equal(latest.devices.length,2);assert.equal(latest.devices.find(d=>d.current).id,device);
+  assert.equal(latest.profile.stats.xp,780);assert.equal(latest.epoch,prior.epoch);
+  const changed=structuredClone(latest.profile);changed.stats.xp+=20;
+  const sync=await call('private/push',{epoch:latest.epoch,seq:latest.seq+1,profileVersion:2,base:latest.profile,profile:changed});
+  assert.equal(sync.profile.stats.xp,800);
+  const read=await postExchange(serve,devOrigin,'private/status',{profileVersion:2},cookie);
+  assert.equal((await read.json()).profile.stats.xp,800);
+  assert.equal(exchange.private.get('SELECT count(*) n FROM saves').n,1);
 });

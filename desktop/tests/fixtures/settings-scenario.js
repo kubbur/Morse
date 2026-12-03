@@ -110,31 +110,8 @@
   expect(!get('journey-recovery'),'Duplicate progress dialog button');
   get('open-progress').click();
   expect(!get('station-empty') && !get('saved-learner'),'Multiple learner controls');
-  expect(!get('earlier-saves').hidden && get('earlier-exports').children.length===1,'Old learner export');
-  let download;
-  const createURL=URL.createObjectURL, clickLink=HTMLAnchorElement.prototype.click;
-  try {
-    URL.createObjectURL=blob=>{download=blob;return createURL.call(URL,blob);};
-    HTMLAnchorElement.prototype.click=()=>{};
-    get('earlier-saves').open=true;
-    get('earlier-exports').firstElementChild.click();
-  } finally { URL.createObjectURL=createURL; HTMLAnchorElement.prototype.click=clickLink; }
-  const legacyExport=JSON.parse(await download.text());
-  expect(legacyExport.profiles.length===1 && legacyExport.profiles[0].id===fixture.state.profiles[1].id && legacyExport.activeId===legacyExport.profiles[0].id,'Export included another learner');
-  expect(!legacyExport.delivery,'Export included private delivery data');
-  const selectFile=()=>{
-    const selected=new DataTransfer();
-    selected.items.add(new File([JSON.stringify(fixture.state)],'old.json',{type:'application/json'}));
-    get('import-file').files=selected.files;
-    get('import-file').dispatchEvent(new Event('change',{bubbles:true}));
-  };
-  selectFile();
-  await wait(()=>!get('import-confirmation').hidden,'Missing import preview');
-  expect(!get('import-selection').hidden,'Old file did not offer a learner choice');
-  change('import-learner',legacyExport.activeId);
-  expect(get('import-summary').textContent.includes('11 XP'),'Preview used the wrong earlier learner');
-  get('cancel-import').click();
-  expect(current().stats.xp===70 && testState().profiles.length===2,'Cancelled import altered saved learners');
+  expect(!get('export-progress') && !get('import-file') && !get('earlier-saves'),'Progress file transfer still available');
+  expect(current().stats.xp===70 && testState().profiles.length===2,'Earlier learners were lost');
   expect(get('storage-note').textContent.includes(mac?'this Mac':'this browser'),'Wrong storage description');
   expect(get('station-recovery').disabled,'Recovery enabled while unlinked');
   expect(!get('open-progress').dataset.sync && !get('delete-all-data').hidden,'Unlinked save controls');
@@ -168,6 +145,7 @@
     get('station-recovery').click();
     await wait(()=>!get('recovery-issued').hidden && get('recovery-output').textContent.length===32,'Missing code');
     expect(testRequests.includes('private/recovery-code'),'Wrong recovery path');
+    const createURL=URL.createObjectURL, clickLink=HTMLAnchorElement.prototype.click;
     let codeName, codeFile;
     try {
       URL.createObjectURL=blob=>{codeFile=blob;return createURL.call(URL,blob);};
@@ -190,20 +168,6 @@
     get('cancel-delete-data').click();
     get('progress-dialog').querySelector('[data-close]').click(); await tick();
     expect(get('recovery-issued').hidden && !get('recovery-output').textContent,'Code retained after close');
-  }
-  if(fixture.mode==='mac-local') {
-    const active=current().id;
-    for(let attempt=0;attempt<2;attempt++) {
-      if(!get('progress-dialog').open) get('open-progress').click();
-      selectFile();
-      await wait(()=>!get('import-confirmation').hidden,'Repeat import preview '+attempt);
-      change('import-learner',legacyExport.activeId);
-      get('confirm-import').click();
-      await wait(()=>get('import-confirmation').hidden && current().stats.xp===11,'Selected save was not restored');
-      const state=testState();
-      expect(state.activeId===active && state.profiles.length===2 && state.profiles[1].id===legacyExport.activeId,'Import created or removed a learner');
-      expect(!state.delivery.learners[active].scores.length,'Import queued a public score');
-    }
   }
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   // An offscreen WebView is hidden to WebKit. Exercise foreground Send with

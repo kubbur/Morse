@@ -48,6 +48,11 @@ export function recordAchievements(s,call,achievements,receipts) {
   return {achievements,qslCards:cards,...(receipts.length ? {qslReceipts:receipts} : {})};
 }
 export class ScoreStore {
+  checkRegistration(call,owner) {
+    const claim=this.store.get('SELECT save_id FROM account_callsigns WHERE call=?',call);
+    if (this.requireAccount && !claim) fail(403,'Register this callsign with Google or a passkey first.');
+    if (claim && claim.save_id!==owner) fail(409,'Sign in to share this callsign.');
+  }
   constructor(privateStore) {
     this.store = privateStore;
     this.callsignPractice = false;
@@ -171,6 +176,7 @@ export class ScoreStore {
       s.run('INSERT INTO visibility_receipts VALUES(?,?,?,0)',key,gen,call);
       return { revision:0, visible:false, xp:0 };
     }
+    if (!station) this.checkRegistration(call,device?.save_id);
     if (!station) s.run('INSERT INTO stations(call,creator,owner) VALUES(?,?,?)', call,key,device?.save_id || null);
     else if (!station.owner && device && station.creator === key) s.run('UPDATE stations SET owner=? WHERE call=?',device.save_id,call);
     if (device) s.run('INSERT OR REPLACE INTO publisher_devices VALUES(?,?)',key,device.id);
@@ -283,6 +289,7 @@ export class ScoreStore {
           const listing = s.get('SELECT visible,revision FROM score_listings WHERE call=?',call);
           if (listing?.visible && (!publisher || gen > publisher.gen))
             s.run('INSERT OR REPLACE INTO legacy_score_grants VALUES(?,?,?)',key,call,listing.revision);
+          if (!station) this.checkRegistration(call,owner);
           if (!station) s.run('INSERT INTO stations(call,creator,owner,historical) VALUES(?,?,?,?)', call,key,owner,legacy?.xp || 0);
           else if (owner && station.creator === key && !station.owner) s.run('UPDATE stations SET owner=? WHERE call=?', owner,call);
         }

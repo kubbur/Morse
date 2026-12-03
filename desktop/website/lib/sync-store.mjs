@@ -2,7 +2,7 @@ import { localLifetimeXP } from "../public/js/shack-model.mjs";
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { syncProfile, mergeProgress } from '../public/js/sync-data.mjs';
-import { sanitizeCallsign, dayStreak, resetListeningProgress, resetSendingProgress } from '../public/js/progress.mjs';
+import { sanitizeCallsign, dayStreak, resetLearnerProgress, resetListeningProgress, resetSendingProgress } from '../public/js/progress.mjs';
 
 export class SyncError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -235,12 +235,13 @@ export class SyncStore {
       if (body.seq !== device.seq + 1) fail(409, 'Sync sequence changed. Reopen this page.');
       const current = syncProfile(body.profile);
       const reason = body.replace && body.reason;
+      if (body.replace && !['reset','reset-listen','reset-send'].includes(reason)) fail(400,'Unknown replacement operation.');
       const merged = () => mergeProgress(body.base, current, JSON.parse(save.profile));
       const updated = reason === 'reset-send' ? resetSendingProgress(merged()) :
-        reason === 'reset-listen' ? resetListeningProgress(merged()) : body.replace === true ? current : merged();
+        reason === 'reset-listen' ? resetListeningProgress(merged()) : reason === 'reset' ? resetLearnerProgress(merged()) : merged();
       this.listing(save.id, updated);
       const epoch = body.replace === true ? randomUUID() : save.epoch;
-      if (body.replace === true) this.run('INSERT INTO epochs VALUES (?, ?, ?, ?)', save.id, save.epoch, epoch, ['reset', 'reset-listen', 'reset-send'].includes(reason) ? reason : 'import');
+      if (body.replace === true) this.run('INSERT INTO epochs VALUES (?, ?, ?, ?)', save.id, save.epoch, epoch, reason);
       this.run('UPDATE saves SET profile = ?, epoch = ?, revision = revision + 1, updated = ? WHERE id = ?', JSON.stringify(updated), epoch, this.now(), save.id);
       this.run('UPDATE devices SET seq = ?, updated = ? WHERE id = ?', body.seq, this.now(), device.id);
       device = this.device(token);

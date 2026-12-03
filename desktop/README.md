@@ -31,7 +31,7 @@ npm run source
 npm run verify:release
 ```
 
-Mac packaging builds both architectures under `dist/`. The smoke test launches the packaged app with a disposable profile, completes lessons, imports and exports progress, and reopens the app. The native suite exercises the keyer and simulated adapter and audio input. Physical paddle response, Bluetooth latency and permission prompts require testing on a Mac with the relevant devices.
+Mac packaging builds both architectures under `dist/`. The smoke test launches the packaged app with a disposable profile, completes a lesson, checks that file transfer controls are absent and reopens the same saved learner. The native suite exercises the keyer and simulated adapter and audio input. Physical paddle response, Bluetooth latency and permission prompts require testing on a Mac with the relevant devices.
 
 The app keeps its packaged trainer at the existing local origin, `http://127.0.0.1:37473`, in the `persist:morse` partition. Electron serves the bundled files directly. The native helper talks to the app over private pipes. The release uses the existing Morse application data directory. Development builds use a separate Morse Development profile. Automatic updates are an opt-in preference on each Mac.
 
@@ -43,7 +43,7 @@ The default macOS build signs ad hoc. For a Developer ID build, configure a Deve
 
 ## Data and updates
 
-Practice assets and course data are bundled. The renderer uses a sandbox and context isolation. Local progress and pending requests share a SQLite transaction. Progress exports contain learner data and exclude device credentials. Paddle settings and calibration stay on the Mac.
+Practice assets and course data are bundled. The renderer uses a sandbox and context isolation. Local progress and pending requests share a SQLite transaction. Mac account sign-in opens the canonical website in the system browser. The encrypted device login stays in the same channel-specific database across updates. Paddle settings and calibration stay on the Mac.
 
 Morse checks GitHub for the matching product and architecture. The first build that uses Sparkle must be installed manually over 1.1.0. For subsequent updates, Sparkle checks the archive’s Ed25519 signature against the public key embedded in the installed app. An unconfigured development build offers **Download update**. Closing the last window leaves Morse running.
 

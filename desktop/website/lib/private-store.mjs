@@ -14,12 +14,16 @@ export class PrivateStore extends SyncStore {
       CREATE TABLE IF NOT EXISTS foundations(save_id TEXT PRIMARY KEY, raw TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS recovery_codes(hash TEXT PRIMARY KEY, save_id TEXT UNIQUE REFERENCES saves(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS paired_recovery_codes(hash TEXT PRIMARY KEY, save_id TEXT NOT NULL REFERENCES saves(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS account_callsigns(call TEXT PRIMARY KEY, save_id TEXT UNIQUE NOT NULL REFERENCES saves(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS callsign_confirmations(save_id TEXT PRIMARY KEY REFERENCES saves(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, save_id TEXT NOT NULL, created INTEGER NOT NULL, reason TEXT NOT NULL, raw TEXT NOT NULL);
       CREATE TRIGGER IF NOT EXISTS save_revision BEFORE UPDATE OF profile ON saves WHEN OLD.profile!=NEW.profile
         BEGIN INSERT INTO revisions(save_id, created, reason, raw) VALUES(OLD.id, unixepoch(), 'update', OLD.profile); END;
       CREATE TRIGGER IF NOT EXISTS keep_removed_save BEFORE DELETE ON saves
         BEGIN INSERT INTO revisions(save_id, created, reason, raw) VALUES(OLD.id, unixepoch(), 'removed', OLD.profile); END;`);
+  }
+  accountCall(id) {
+    return id && this.get('SELECT call FROM account_callsigns WHERE save_id=?',id)?.call;
   }
   retainedAccount(id) {
     return !!this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_keys'") &&
@@ -32,6 +36,9 @@ export class PrivateStore extends SyncStore {
     return result;
   }
   pairedProfile(left,right) {
+    const a=this.accountCall(left.id), b=this.accountCall(right.id);
+    if (a && b) throw new SyncError(409,'These saves belong to different registered accounts.');
+    if (b) this.run('UPDATE account_callsigns SET save_id=? WHERE save_id=?',left.id,right.id);
     this.run('INSERT OR IGNORE INTO callsign_confirmations SELECT ? FROM callsign_confirmations WHERE save_id=?',left.id,right.id);
     if (this.get("SELECT 1 FROM sqlite_schema WHERE name='legacy_callsign_groups' AND type='table'"))
       this.run(`INSERT INTO legacy_callsign_groups SELECT ?,call,prepaid_xp FROM legacy_callsign_groups WHERE save_id=?
@@ -51,6 +58,7 @@ export class PrivateStore extends SyncStore {
     this.run('INSERT OR REPLACE INTO foundations VALUES(?,?)',left.id,JSON.stringify(merged.foundation));
     this.run('DELETE FROM foundations WHERE save_id=?',right.id);
     this.run('UPDATE stations SET owner=? WHERE owner=?',left.id,right.id);
+    if (a || b) merged.profile.callsign=a || b;
     return merged.profile;
   }
   adopt(token, legacyToken) {
@@ -85,15 +93,14 @@ export class PrivateStore extends SyncStore {
         }
       }
       if (body.replace) {
-        // Preserve work that reached the server after this device's baseline.
-        if (body.reason==='import') next=mergeProgress(base,remote,local);
-        else if (body.reason==='reset-send') next=resetSendingProgress(next);
+        if (body.reason==='reset-send') next=resetSendingProgress(next);
         else if (body.reason==='reset-listen') next=resetListeningProgress(next);
         else if (body.reason==='reset') next=resetLearnerProgress(next);
         else throw new SyncError(400,'Unknown replacement operation.');
         epoch=randomUUID();
         this.run('INSERT INTO epochs VALUES(?,?,?,?)',save.id,save.epoch,epoch,body.reason);
       }
+      next.callsign=this.accountCall(save.id) || next.callsign;
       this.run('UPDATE saves SET profile=?,epoch=?,revision=revision+1,updated=? WHERE id=?',JSON.stringify(next),epoch,this.now(),save.id);
       this.run('UPDATE devices SET seq=?,updated=? WHERE id=?',body.seq,this.now(),device.id);
       return {...this.snapshot(this.device(token)),rebased:true};

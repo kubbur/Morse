@@ -14,7 +14,6 @@ import { mirrorSendingSpeed, STORAGE_KEY, DEFAULT_SETTINGS, COURSE_FOCUS_COPIES,
 import { MorseAudio } from './audio.mjs';
 import { createCopySession, recordCopyInput, headCopyResponse, copyResponses, copyFeedback, measuredResponse, responseGoal, sanitizePacing } from './recognition.mjs';
 import { chooseSalute, saluteForId } from './celebrations.mjs';
-import { readProgressFile } from './import-file.mjs';
 import { lessonGuidance, guidanceKey, acknowledgeGuidance, rememberGuidanceSound, guidanceListenCount, GUIDANCE_LISTENS, beginRecovery, recoveryCharacter, rememberRecoverySound } from './guidance.mjs';
 import { confusionPairs, practiceNeeds, visualHelpPhase } from './review.mjs';
 import { radioMission, nextRadioStep, rankGoal } from './endless.mjs';
@@ -39,7 +38,7 @@ let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); }, setItem() { throw new Error(); } }; }
 const CALLSIGN_INTRO_KEY = 'morse.callsign-intro.v1';
 const linkWebsite = !window.morseMac && location.origin===devOrigin;
-let linkReady = !linkWebsite, linkChecked = false, linkIntro = false, linkProcessing = false, callsignLink;
+let linkReady = !linkWebsite && window.morseMac?.syncMode!=='website', linkChecked = false, linkIntro = false, linkProcessing = false, callsignLink;
 let linkMessage = '', linkError = '', comparisonCode = '';
 let callsignIntroPending = true;
 let callsignIntroBusy = false;
@@ -66,7 +65,7 @@ try {
   document.body.append(notice); throw new Error('Learner storage unavailable.');
 }
 const hadSavedLearner=!!storage.getItem(STORAGE_KEY);
-const loaded = loadState(storage, document.cookie, {rememberDevice:linkWebsite});
+const loaded = loadState(storage, document.cookie, {rememberDevice:!window.morseMac});
 storage.owner=loaded.state.activeId;
 const returningLearner=loaded.state.profiles.find(p=>p.id===loaded.state.activeId);
 if (storage.row().foundation || storage.row().choiceSet) $('intro-share').checked=returningLearner.leaderboard;
@@ -79,11 +78,8 @@ let playing = false;
 let playingKind = '';
 let playbackId = 0;
 let toastTimer;
-let pendingImport = null;
 let pendingResetId = null;
 let pendingResetScope = null;
-let importController = null;
-let importGeneration = 0;
 let auditionCharacter = '';
 let continuous = false;
 let nextSignalTimer = null;
@@ -114,7 +110,8 @@ let pairingDevicesKey = '';
 let recoveryBusy = false, recoveryGeneration = 0;
 let recoveryPrompt = false, issuedRecovery = null;
 let leavingErasedLearner = false;
-let identityDirty = false;
+let identityDirty = false, registeredCall = '';
+const accountMarker=()=> 'morse.registration.v1.'+profile().id;
 let leaderboardLoading = false;
 let leaderboardRefreshDue = false;
 let leaderboardUpdated = 0;
@@ -122,7 +119,7 @@ const mac = window.morseMac;
 const websiteOrigin = mac ? serviceOrigin(mac.syncMode, mac.buildChannel) : location.origin;
 let service = {privateSync: !mac, scores: !mac, leaderboard: !mac, callsignPractice:false};
 async function refreshService() {
-  if (!mac && websiteOrigin!==devOrigin) return;
+  if (!mac && !location.origin) return;
   try {
     let next;
     if (mac) {
@@ -132,17 +129,19 @@ async function refreshService() {
       const response=await fetch('/api/v2/capabilities',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});
       if (!response.ok) return;
       const capabilities=await response.json();
-      next={...service,callsignPractice:capabilities.application==='morse' && capabilities.protocol===2 && capabilities.callsignPractice===true,
+      next={...service,accounts:capabilities.application==='morse' && capabilities.protocol===2 && capabilities.accounts===true,
+        callsignPractice:capabilities.application==='morse' && capabilities.protocol===2 && capabilities.callsignPractice===true,
         callsignLink:capabilities.application==='morse' && capabilities.protocol===2 && capabilities.callsignLink===true};
     }
     const newlyAvailable = !service.scores && next.scores || !service.callsignPractice && next.callsignPractice;
     service = next;
-    if (callsignLink && service.callsignLink) await checkCallsignLink();
+    if (service.accounts) await accounts.refresh();
+    else if (callsignLink && service.callsignLink) await checkCallsignLink();
     if (deviceSync) renderDeviceSync(deviceSync.status);
     if (newlyAvailable) resumeStations();
   } catch { /* Practice and saving continue offline. */ }
   finally {
-    if (linkWebsite && !linkReady && !service.callsignLink) {
+    if (!linkReady && !(linkWebsite && service.callsignLink)) {
       linkReady=true;
       if (!showCallsignIntro()) showLessonGuidance();
     }
@@ -353,6 +352,10 @@ function closeNativeDialog(dialog) {
 function finishDialog(dialog, { returnToPractice = true } = {}) {
   if (dialog.id === 'callsign-intro-dialog') {
     if (callsignIntroBusy) return;
+    if (service.accounts) {
+      accounts.cancel();
+      try { storage.setItem(accountMarker(),registeredCall?'linked':'guest'); } catch {}
+    }
     if (linkIntro && !callsignLink.local.done) {
       void callsignLink.skip().catch(()=>{});
     }
@@ -365,7 +368,7 @@ function finishDialog(dialog, { returnToPractice = true } = {}) {
     else finishLessonGuidance();
     return;
   }
-  if (dialog.id === 'progress-dialog') { cancelImport(); cancelProgressReset(); }
+  if (dialog.id === 'progress-dialog') { accounts.cancel(); cancelProgressReset(); }
   stopPlayback();
   closeNativeDialog(dialog);
   if (callsignLink) renderCallsignNotice();
@@ -454,8 +457,8 @@ function persist() {
   const success = saveState(storage, state, cookie => { document.cookie = cookie; }, location.protocol === 'https:');
   updateShackTab();
   if (!success) {
-    $('saved-status').textContent = 'Not saved — export to keep your progress';
-    $('storage-warning').textContent = 'Local storage is unavailable or full. Export your progress from Saved progress before leaving.';
+    $('saved-status').textContent = 'Progress could not be saved';
+    $('storage-warning').textContent = 'Local storage is unavailable or full. Keep this window open and free up space before leaving.';
     $('storage-warning').hidden = false;
     if (deviceSync) renderSyncIndicator(deviceSync.status);
   }
@@ -1339,15 +1342,8 @@ function renderSavedProgress() {
   const p = profile();
   $('progress-summary').textContent = `Listening: Level ${levelNumber(p.settings)} · Sending: Level ${p.sending.level}/${SENDING_LEVELS} · ${governingXP(p).toLocaleString()} XP`;
   if (deviceSync) renderDeviceSync(deviceSync.status);
-  const older = state.profiles.filter(saved => saved.id !== p.id);
-  $('earlier-saves').hidden = !older.length;
-  $('earlier-exports').replaceChildren(...older.map(saved => {
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'text-button';
-    button.textContent = `Export ${saved.callsign || saved.name} · ${localLifetimeXP(saved).toLocaleString()} XP`;
-    button.onclick = () => exportLearner(saved); return button;
-  }));
-  $('storage-note').textContent = window.morseMac ? 'Your progress is saved on this Mac. Export a copy to keep it elsewhere.' :
-    'Your progress is saved in this browser. Export a copy before clearing site data.';
+  $('storage-note').textContent = window.morseMac ? 'Your progress is saved on this Mac. Sign in to sync it across devices.' :
+    'Your progress is saved in this browser. Sign in before clearing site data.';
   const row = storage.row(p.id);
   const practice = row.practice?.call===p.callsign;
   const legacy = !!(p.callsign && p.leaderboard && !row.listings && !practice);
@@ -1362,7 +1358,7 @@ function renderSavedProgress() {
   $('previous-results').hidden = !held.length;
   if (held.length) {
     const xp = held.reduce((sum,r)=>sum+r.xp,0);
-    $('previous-results-summary').textContent = held.length+' previously unsent results · '+xp.toLocaleString()+' XP for '+p.callsign+'. Public scores from earlier manual imports may overlap.';
+    $('previous-results-summary').textContent = held.length+' previously unsent results · '+xp.toLocaleString()+' XP for '+p.callsign+'.';
     $('share-previous-results').disabled = !p.leaderboard || !p.callsign;
   }
   const h=row.history;
@@ -1473,6 +1469,7 @@ function renderDeviceSync(status) {
   const linked = available && status.connected && !status.waiting;
   $('station-recovery').disabled = !linked || recoveryBusy;
   $('pair-entry').hidden = !available;
+  $('pair-devices').hidden = !!service.accounts && !linked;
   $('pair-devices').textContent = linked ? 'Pair another device' : 'Enable private sync';
   const prompt = linked && recoveryPrompt;
   $('recovery-settings').classList.toggle('is-prompt',prompt);
@@ -1545,7 +1542,7 @@ function showPairQr(link) {
 }
 
 function localProfileWithSync(current, shared, replace) {
-  const next = { ...shared, ...(current.previousTiming ? { previousTiming: current.previousTiming } : {}), leaderboard: current.leaderboard, callsign: current.callsign || shared.callsign, sending: { ...shared.sending, settings:{...shared.sending.settings,reverse:current.sending.settings.reverse} }, id: current.id, name: current.name, settings: { ...shared.settings, volume: current.settings.volume }, pacing: current.pacing, headPacing: current.headPacing,
+  const next = { ...shared, ...(current.previousTiming ? { previousTiming: current.previousTiming } : {}), leaderboard: current.leaderboard, callsign: (current.id===state.activeId && registeredCall) || current.callsign || shared.callsign, sending: { ...shared.sending, settings:{...shared.sending.settings,reverse:current.sending.settings.reverse} }, id: current.id, name: current.name, settings: { ...shared.settings, volume: current.settings.volume }, pacing: current.pacing, headPacing: current.headPacing,
     sessionId: replace ? '' : current.sessionId,
     listening: { ...shared.listening, active: !replace && practiceKey(shared.settings) === practiceKey(current.settings) ? current.listening.active : null, cooldown: replace ? 0 : current.listening.cooldown },
     focus: !replace && practiceKey(shared.settings) === practiceKey(current.settings) ? current.focus : sanitizeFocus(null, shared.settings) };
@@ -1568,7 +1565,7 @@ function acceptSyncedProfile(shared, { replace = false } = {}) {
   const next = localProfileWithSync(current,shared,replace);
   stopPlayback({ save: false });
   state.profiles = state.profiles.map(p => p.id === current.id ? next : p);
-  cancelImport(); cancelProgressReset();
+  cancelProgressReset();
   persist(); render();
   if (!$$('dialog').some(d => d.open) && view === 'practice' && !showLessonGuidance()) focusAnswer({ select: next.round?.completed, fromDialog: intro });
 }
@@ -1774,24 +1771,15 @@ function openDialog(name) {
   dialogOpeners.set($(name), document.activeElement);
   stopPlayback();
   if (name === 'progress-dialog') {
-    cancelImport();
     renderSavedProgress();
+    if (service.accounts) void accounts.refresh(true)?.catch(()=>{});
     cancelProgressReset();
-    $('import-confirmation').hidden = true;
     $('progress-message').textContent = '';
     deviceSync?.schedule(0);
     void deviceSync?.observeListing().then(() => { if ($(name).open) renderSavedProgress(); }).catch(() => {});
   }
   $(name).showModal();
   if (callsignLink) renderCallsignNotice();
-}
-
-function cancelImport() {
-  importGeneration++;
-  importController?.abort();
-  importController = null;
-  pendingImport = null;
-  $('import-confirmation').hidden = true;
 }
 
 function cancelProgressReset() {
@@ -2219,7 +2207,7 @@ $('practice-weak').addEventListener('click', () => {
 });
 
 $('reset-progress').addEventListener('click', () => {
-  cancelImport(); cancelProgressReset();
+  cancelProgressReset();
   $('progress-message').textContent = '';
   pendingResetId = profile().id;
   pendingResetScope = 'listen';
@@ -2234,7 +2222,7 @@ $('confirm-reset-progress').addEventListener('click', () => {
   applyProgressReset('listen');
 });
 $('reset-send-progress').addEventListener('click', () => {
-  cancelImport(); cancelProgressReset();
+  cancelProgressReset();
   $('progress-message').textContent = '';
   pendingResetId = profile().id; pendingResetScope = 'send';
   $('reset-send-confirmation').hidden = false;
@@ -2260,13 +2248,6 @@ function applyProgressReset(scope) {
   finishDialog($('progress-dialog'), { returnToPractice: false });
   changeView(scope === 'send' ? 'send' : 'practice');
 }
-$('export-progress').addEventListener('click', () => exportLearner(profile()));
-function exportLearner(learner) {
-  persist();
-  const blob = new Blob([JSON.stringify({ ...state, activeId: learner.id, profiles: [learner], exportedAt: new Date().toISOString() }, null, 2)], { type: 'application/json' });
-  downloadBlob(blob, `morse-progress-${localDay()}.json`);
-  $('progress-message').textContent = 'Progress exported. Keep the file to restore or move your progress.';
-}
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -2277,7 +2258,6 @@ function downloadBlob(blob, filename) {
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-$('import-progress').addEventListener('click', () => $('import-file').click());
 $('guidance-continue').addEventListener('click', continueLessonGuidance);
 $('guidance-close').addEventListener('click', () => finishDialog($('guidance-dialog')));
 $('guidance-skip').addEventListener('click', () => finishLessonGuidance({ play: true }));
@@ -2303,62 +2283,6 @@ $('guidance-answer').addEventListener('compositionend', event => {
   if (lessonCompositionAccepted) $('guidance-answer').value = '';
   else typeLessonLetter(event);
 });
-function previewImportedLearner() {
-  if (!pendingImport) return;
-  const incoming = pendingImport.profiles.find(p => p.id === $('import-learner').value);
-  if (!incoming) return;
-  pendingImport.activeId = incoming.id;
-  $('import-summary').textContent = `Listening level ${levelNumber(incoming.settings)} · Sending level ${incoming.sending.level} · ${localLifetimeXP(incoming).toLocaleString()} XP`;
-}
-$('import-learner').addEventListener('change', previewImportedLearner);
-$('import-file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
-  cancelProgressReset();
-  cancelImport();
-  const generation = importGeneration;
-  const controller = new AbortController();
-  importController = controller;
-  $('progress-message').textContent = '';
-  try {
-    const imported = await readProgressFile(file, { signal: controller.signal });
-    if (generation !== importGeneration || controller.signal.aborted || !$('progress-dialog').open) return;
-    pendingImport = imported;
-    $('import-selection').hidden = imported.profiles.length < 2;
-    $('import-learner').replaceChildren(...imported.profiles.map(p => new Option(`${p.callsign || p.name} · ${localLifetimeXP(p)} XP`, p.id)));
-    $('import-learner').value = imported.activeId;
-    previewImportedLearner();
-    $('import-confirmation').hidden = false;
-    $('progress-message').textContent = '';
-  } catch (error) {
-    if (generation === importGeneration && error.name !== 'AbortError' && $('progress-dialog').open) $('progress-message').textContent = error.message;
-  } finally { if (importController === controller) importController = null; }
-});
-$('cancel-import').addEventListener('click', cancelImport);
-$('confirm-import').addEventListener('click', () => {
-  if (!pendingImport) return;
-  const incoming = pendingImport.profiles.find(p => p.id === pendingImport.activeId);
-  const restored = { ...incoming, id: profile().id, leaderboard: profile().leaderboard === true && incoming.callsign === profile().callsign };
-  ensureRound('', restored);
-  // Older saves may contain extra profiles. Keep those records untouched; only
-  // the progress selected in the file replaces this browser's current progress.
-  const imported = { ...state, theme: pendingImport.theme, profiles: state.profiles.map(p => p.id === restored.id ? restored : p) };
-  try { storage.setItem(`${STORAGE_KEY}.backup`, JSON.stringify(state)); }
-  catch { $('progress-message').textContent = 'Could not back up the current save. Export it before importing.'; return; }
-  try { storage.atomic(()=>{ if (restored.callsign!==profile().callsign) storage.chooseListing({ ...profile() },restored.callsign,false); storage.setItem(STORAGE_KEY, JSON.stringify(imported)); storage.row().stream=crypto.randomUUID(); storage.row().foundation=syncProfile(restored); deviceSync?.replace('import'); }); }
-  catch { $('progress-message').textContent = 'Could not save the imported progress. Your current progress was kept.'; return; }
-  if (shack?.active) shack.leave();
-  stopPlayback({ save: false });
-  state = imported;
-  cancelImport();
-  persist();
-  render();
-  $('import-confirmation').hidden = true;
-  finishDialog($('progress-dialog'));
-  announce('Progress restored.');
-});
-
 document.addEventListener('keydown', event => {
   if (event.key === 'Tab') cancelAnswerFocus();
   const inDialog = blockingPracticeDialog();
@@ -2448,7 +2372,6 @@ window.addEventListener('storage', event => {
     const current = profile(), incoming = updated.profiles.find(p => p.id === updated.activeId);
     if (updated.activeId !== current.id) { leavingErasedLearner = true; location.reload(); return; }
     if (incoming?.id === current.id) incoming.sessionId = incoming.stats.sessions.some(row => row.id === current.sessionId) ? current.sessionId : '';
-    cancelImport();
     cancelProgressReset();
     stopPlayback({ save: false });
     guidanceContext = null;
@@ -2637,6 +2560,10 @@ setInterval(()=>{
 $('callsign-intro-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (callsignIntroBusy) return;
+  if (service.accounts) {
+    $('intro-callsign-message').textContent='Choose a sign-in method below.';
+    return;
+  }
   const input = $('intro-callsign'), callsign = sanitizeCallsign(input.value);
   const message = $('intro-callsign-message');
   if (!callsign) {
@@ -2680,6 +2607,11 @@ $('use-total-xp').addEventListener('click', () => {
 $('learner-callsign').addEventListener('input', () => { identityDirty = true; });
 $('list-on-leaderboard').addEventListener('change', () => {
   const p = profile(), enabled = $('list-on-leaderboard').checked;
+  if (service.accounts && !registeredCall) {
+    identityDirty=true;
+    $('callsign-message').textContent='Sign in below to share your callsign.';
+    return;
+  }
   const sameCallsign = !!p.callsign && sanitizeCallsign($('learner-callsign').value) === p.callsign;
   identityDirty = !sameCallsign;
   if (enabled && !sameCallsign) {
@@ -2695,6 +2627,7 @@ $('list-on-leaderboard').addEventListener('change', () => {
   }
 });
 $('save-callsign').addEventListener('click', event => pairingAction(event.currentTarget, async () => {
+  if (service.accounts) return;
   const p = profile(), raw = $('learner-callsign').value.trim(), callsign = sanitizeCallsign(raw), listed = $('list-on-leaderboard').checked;
   $('callsign-message').textContent = '';
   if (raw && !callsign) { $('callsign-message').textContent = 'Use 2–16 letters, numbers or / for your callsign.'; return; }
@@ -2708,7 +2641,7 @@ $('save-callsign').addEventListener('click', event => pairingAction(event.curren
 }));
 $('refresh-leaderboard').addEventListener('click', () => refreshLeaderboard(true));
 $('delete-all-data').addEventListener('click', () => {
-  cancelImport(); cancelProgressReset();
+  cancelProgressReset();
   $('delete-data-message').textContent = '';
   $('delete-data-confirmation').hidden = false;
   $('cancel-delete-data').focus({ preventScroll: true });
@@ -2844,7 +2777,7 @@ $('preview-history').onclick=e=>pairingAction(e.currentTarget,async()=>{
   await deviceSync.flushScores();
   const info=await deviceSync.exchange('scores/history-preview',{generation:row.generation});
   if (info.imported) throw new Error('Historical scores have already been imported for this station.');
-  $('legacy-score-summary').textContent=`Publish up to ${Math.max(0,row.history.xp-info.previous)} historical XP for ${p.callsign}. Existing historical balance: ${info.previous} XP. Old exports may overlap. This import can be used once.`;
+  $('legacy-score-summary').textContent=`Publish up to ${Math.max(0,row.history.xp-info.previous)} historical XP for ${p.callsign}. Existing historical balance: ${info.previous} XP. This can be done once.`;
   $('publish-history').dataset.consent=String(row.generation); $('publish-history').hidden=false;
 });
 $('publish-history').onclick=()=>{
@@ -2857,6 +2790,43 @@ $('keep-history').onclick=()=>{storage.atomic(()=>{storage.row().history.decisio
 window.addEventListener('offline', () => {
   if (deviceSync?.status.connected) deviceSync.report({message:'Waiting for connection',error:true});
   else if (deviceSync) renderSyncIndicator(deviceSync.status);
+});
+const accounts=mountAccounts({
+  station:()=>stationFor(profile().id), profile:()=>syncProfile(profile()),
+  foundation:()=>storage.row().foundation || syncProfile(newState().profiles[0]),
+  ready(info,first,callback) {
+    registeredCall=info.callsign; linkReady=true; linkIntro=false;
+    if (!first && !callback) return;
+    let marker;
+    try { marker=storage.getItem(accountMarker()); } catch {}
+    if (registeredCall) {
+      try { storage.setItem(accountMarker(),'linked'); } catch {}
+      if (profile().callsign!==registeredCall) { profile().callsign=registeredCall;persist(); }
+      if ($('callsign-intro-dialog').open) finishDialog($('callsign-intro-dialog'),{returnToPractice:false});
+    } else {
+      $('intro-callsign').value=profile().callsign || '';
+      if (hadSavedLearner) $('intro-share').checked=profile().leaderboard;
+    }
+    callsignIntroPending=!registeredCall && !pairingInvitation && !callback && marker!=='guest';
+    rememberCallsignIntro();
+    if (!callback && !showCallsignIntro()) showLessonGuidance();
+  },
+  async accept(device,result) {
+    device.backup();
+    registeredCall=result.accountCall;
+    identityDirty=false;
+    storage.atomic(()=>{
+      profile().callsign=registeredCall;
+      // The verified sign-in already incorporated this device's progress.
+      // Discard a stale delivery journal only after the server acknowledges it.
+      device.apply(device.receive(result,null));
+    });
+    if (result.share!=null) saveSharing(registeredCall,result.share);
+    try { storage.setItem(accountMarker(),'linked'); } catch {}
+    callsignIntroPending=false; rememberCallsignIntro();
+    if ($('callsign-intro-dialog').open) finishDialog($('callsign-intro-dialog'));
+    device.schedule(0); renderDeviceSync(device.status); renderSavedProgress();
+  }
 });
 window.addEventListener('online', () => { void refreshService(); resumeStations(); });
 window.addEventListener('focus', refreshService);
@@ -2872,15 +2842,3 @@ if (!window.morseMac && navigator.serviceWorker && ['/', '/index.html'].includes
 }
 if (view === 'journey') refreshLeaderboard();
 if (loaded.warning) { $('storage-warning').textContent = loaded.warning; $('storage-warning').hidden = false; }
-
-void mountAccounts({
-  station:()=>stationFor(profile().id), profile:()=>syncProfile(profile()),
-  foundation:()=>storage.row().foundation || syncProfile(newState().profiles[0]),
-  skip:()=>$('skip-callsign').click(),
-  accept:async (device,result)=>{
-    if ($('callsign-intro-dialog').open) $('skip-callsign').click();
-    device.backup();
-    storage.atomic(()=>device.apply(device.receive(result,device.meta())));
-    device.schedule(0); renderDeviceSync(device.status);
-  },
-});

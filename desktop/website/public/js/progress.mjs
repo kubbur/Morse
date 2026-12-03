@@ -317,7 +317,7 @@ export function loadState(storage, cookie = '', { rememberDevice = false } = {})
         warning = 'We could not read your last save. A recovery copy was kept on this device.';
       }
     }
-  } catch { warning = 'Local storage is unavailable. Export your progress before leaving to keep it.'; }
+  } catch { warning = 'Local storage is unavailable. Keep this window open and check your browser storage settings.'; }
   const selected = cookie.split(';').map(c => c.trim()).find(c => c.startsWith('morse_learner='))?.slice(14);
   if (!state) {
     state = newState();

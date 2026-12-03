@@ -405,12 +405,14 @@ test('offline practice after a pairing request is preserved even if approval cha
   assert.equal(a.p.stats.xp,60);assert.equal(b.p.stats.xp,60);
  }finally{e.close();}
 });
-test('repeated absolute import never becomes score XP and public historical import is one-time',async()=>{
+test('absolute file replacement is rejected and public historical import is one-time',async()=>{
  const e=new Exchange(':memory:');try{
   const f=fixture(e);f.share(true);await f.station.start('Mac');await f.station.flushScores();
   f.earn();await f.station.flush();await f.station.flushScores();
-  for(let i=0;i<2;i++){f.p.stats.xp=700;f.storage.setItem(STORAGE_KEY,JSON.stringify(f.state));f.station.replace('import');await f.station.flush();}
-  assert.equal((await f.station.request('status')).profile.stats.xp,700);
+  assert.throws(()=>f.station.replace('import'),/Unknown replacement/);
+  const before=await f.station.request('status');
+  await assert.rejects(f.station.request('push',{seq:before.seq+1,epoch:before.epoch,base:before.profile,profile:before.profile,replace:true,reason:'import'}),/Unknown replacement/);
+  assert.equal((await f.station.request('status')).profile.stats.xp,before.profile.stats.xp);
   assert.equal(e.scores.request('leaderboard',null,null,{}).entries[0].xp,20);
   const req={id:randomUUID(),xp:80,generation:f.storage.row().generation};
   const submit=body=>e.scores.request('history',f.cookies.scores,f.cookies.private,body);

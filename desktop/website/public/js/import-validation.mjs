@@ -2,11 +2,11 @@ export const MAX_IMPORT_BYTES = 2_000_000;
 const MAX_DEPTH = 24;
 const MAX_NODES = 500_000;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-const unsupported = () => new Error('That progress file contains unsupported or excessively complex data.');
+const unsupported = () => new Error('Saved progress contains unsupported or excessively complex data.');
 
 export function parseProgressJson(raw, { maxBytes = MAX_IMPORT_BYTES, maxNodes = MAX_NODES } = {}) {
   if (typeof raw !== 'string' || raw.length > maxBytes || new TextEncoder().encode(raw).byteLength > maxBytes) {
-    throw new Error('Choose a Morse progress file smaller than 2 MB.');
+    throw new Error('Saved progress must be smaller than the storage limit.');
   }
   // Check nesting before native parsing. Brackets inside quoted JSON strings
   // are data, including escaped quotes and backslashes.
@@ -42,10 +42,4 @@ export function parseProgressJson(raw, { maxBytes = MAX_IMPORT_BYTES, maxNodes =
     }
   }
   return root;
-}
-
-export function decodeProgressFile(buffer) {
-  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength > MAX_IMPORT_BYTES) throw new Error('Choose a Morse progress file smaller than 2 MB.');
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
-  catch { throw new Error('That file is not valid UTF-8 JSON.'); }
 }

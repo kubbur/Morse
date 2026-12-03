@@ -34,7 +34,7 @@ async function fixture(t) {
     async boot(origin=devOrigin){
       exchange.close();exchange=open();
       const messages=[];
-      await createApp(configuration({MORSE_PUBLIC_ORIGIN:origin,MORSE_SYNC_PATH:path}),{exchange,log:m=>messages.push(m)});
+      await createApp(configuration({ENABLE_ACCOUNT_SIGNIN:'false',MORSE_PUBLIC_ORIGIN:origin,MORSE_SYNC_PATH:path}),{exchange,log:m=>messages.push(m)});
       return messages;
     }};
 }

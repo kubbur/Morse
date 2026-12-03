@@ -8,7 +8,7 @@ import { ShackBand } from './shack-band.mjs';
 import { CallsignLinks } from './callsign-link.mjs';
 
 export const actions = new Set([
-  ...['options','export','google','google-finish','register','register-finish','authenticate','authenticate-finish'].map(a=>'account/'+a),
+  ...['options','desktop-start','desktop-options','desktop-poll','desktop-finish','google','google-finish','register','register-finish','authenticate','authenticate-finish'].map(a=>'account/'+a),
   ...['presence','open','poll','feed','probe','edges','send','sign','signatures','leave'].map(a=>'shack/'+a),
   ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','adopt','erase','callsign-link'].map(a=>'private/'+a),
   ...['session','listing','visibility','total','practice','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
@@ -72,12 +72,17 @@ export class Exchange {
       const count=(this.counts.get(budget)||0)+1;
       this.counts.set(budget,count);
       if (count>(budget==='pairing'?180:2400)) throw new SyncError(429,'Please retry in a minute.');
+      if (this.accounts && route==='private/start' && !this.private.device(owner))
+        throw new SyncError(403,'Sign in before pairing another device.');
       if (kind==='account') {
         if (!this.accounts) throw new SyncError(404,'Accounts are disabled here.');
         const result=await this.accounts.request(action,req,res,scope,owner,body);
+        // Active browsers keep the same opaque credential across releases.
+        // Refresh only on startup, never on failed or disconnected requests.
+        if (action==='options' && result.connected) result.setToken=owner;
         if (result.setToken) {
           const t=result.setToken;
-          this.private.associatePublisher(t,cookie(names.scores));
+          if (action!=='options') this.private.associatePublisher(t,cookie(names.scores));
           res.setHeader('Set-Cookie',names.private+'='+t+'; Path=/api/v2/; HttpOnly; SameSite=Strict; Max-Age=31536000'+(req.headers['x-forwarded-proto']==='https'?'; Secure':''));
           delete result.setToken;
         }

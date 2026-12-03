@@ -35,14 +35,15 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
       const response = await fetcher(origin+'/api/v2/capabilities', {
         redirect:'error', credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(5000)
       });
-      let v2 = false, callsignPractice = false, callsignLink = false;
+      let v2 = false, accounts = false, callsignPractice = false, callsignLink = false;
       if (response.ok) {
         const info = await response.json();
         v2 = info.application === 'morse' && info.protocol === 2 && info.privateSync === true && info.scores === true;
+        accounts = v2 && info.accounts===true;
         callsignPractice = v2 && origin === devOrigin && info.callsignPractice === true;
         callsignLink = callsignPractice && info.callsignLink === true;
       } else if (response.status !== 404) throw Error('The website could not be reached.');
-      const value = {privateSync:v2, scores:v2, leaderboard:true, ...(callsignPractice ? {callsignPractice:true} : {}), ...(callsignLink ? {callsignLink:true} : {})};
+      const value = {privateSync:v2, scores:v2, leaderboard:true, ...(accounts ? {accounts:true} : {}), ...(callsignPractice ? {callsignPractice:true} : {}), ...(callsignLink ? {callsignLink:true} : {})};
       cached = { value, until:Date.now()+60000 };
       return value;
     })();
@@ -84,11 +85,14 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
       if (!response.ok) return {status:response.status,error:'The website leaderboard is unavailable.'};
       return publicRankings(await response.json());
     }
-    const names=cookieNames(scope), kind=action.split('/')[0];
+    const account=action.startsWith('account/');
+    if (account && (!capabilitiesNow.accounts || !['account/options','account/desktop-start','account/desktop-poll','account/desktop-finish'].includes(action)))
+      return {status:404,error:'Open sign-in from the Morse app.'};
+    const names=cookieNames(scope), kind=account ? 'private' : action.split('/')[0];
     const keyFor = name => credentialPrefix + name;
     if (!await safeStorage.isAsyncEncryptionAvailable()) return { status:503,error:'Private credential storage is unavailable.' };
     const cookies=[];
-    const needsBoth = ['scores/consent','scores/listing','scores/visibility','scores/total','scores/station','scores/achievements',
+    const needsBoth = action==='account/desktop-finish' || ['scores/consent','scores/listing','scores/visibility','scores/total','scores/station','scores/achievements',
       'private/erase','private/start','private/approve','private/recover','private/status','private/callsign-link'].includes(action);
     const required = needsBoth ? [names.scores,names.private] : [names[kind]];
     for (const name of required) {
