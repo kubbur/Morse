@@ -11,7 +11,7 @@ export const actions = new Set([
   ...['options','desktop-start','desktop-options','desktop-poll','desktop-finish','google','google-finish','register','register-finish','authenticate','authenticate-finish'].map(a=>'account/'+a),
   ...['presence','open','poll','feed','probe','edges','send','sign','signatures','leave'].map(a=>'shack/'+a),
   ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','adopt','erase','callsign-link'].map(a=>'private/'+a),
-  ...['session','listing','visibility','total','practice','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
+  ...['session','resume','listing','visibility','total','practice','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
 ]);
 export function cookieNames(scope) {
   if (typeof scope !== 'string' || !/^[\w-]{1,80}$/.test(scope)) throw new SyncError(400,'Invalid learner.');
@@ -88,13 +88,26 @@ export class Exchange {
         }
         return send(200,result);
       }
-      const result=route==='scores/session' ? { ready:true,...(!token ? {setToken:randomBytes(32).toString('base64url')} : {}) }
+      const resume=route==='scores/resume';
+      if (resume && !this.accounts) throw new SyncError(404,'Accounts are disabled here.');
+      const publisher=resume && !token ? randomBytes(32).toString('base64url') : token;
+      const result=resume ? this.scores.request('resume',publisher,owner,body)
+        : route==='scores/session' ? { ready:true,...(!token ? {setToken:randomBytes(32).toString('base64url')} : {}) }
         : route==='private/callsign-link' ? (this.callsignLinks ??= new CallsignLinks(this.private)).dispatch(token,cookie(names.scores),legacy,body)
         : route==='private/adopt' ? this.private.adopt(token,legacy)
         : route==='private/erase' ? this.private.erase(token,cookie(names.scores),body,legacy)
         : kind==='scores' ? this.scores.request(action,token,owner || legacy,body) : this.private.request(action,token,body);
+      if (resume && !token && result.visible) result.setToken=publisher;
       if (kind==='private' && result.connected && !result.waiting && ['start','adopt','recover','approve','status'].includes(action))
         this.private.associatePublisher(result.setToken || token,cookie(names.scores));
+      if (this.accounts && route==='private/status' && result.connected && !result.waiting) {
+        // An idle signed-in browser can notice a change on another device
+        // through its existing sync poll, without polling the public board.
+        const device=this.private.device(token);
+        if (device) result.accountListing=this.private.get(
+          'SELECT a.call, l.revision FROM account_callsigns a JOIN stations s ON s.owner=a.save_id AND s.call=a.call JOIN score_listings l ON l.call=s.call WHERE a.save_id=?',
+          device.save_id);
+      }
       // Stable compares its entire saved profile with this acknowledgement.
       // Return the fields it understands while keeping the full save in the database.
       if (kind === 'private' && result.profile && body.profileVersion !== 2) {

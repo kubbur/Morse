@@ -1776,7 +1776,7 @@ function openDialog(name) {
     cancelProgressReset();
     $('progress-message').textContent = '';
     deviceSync?.schedule(0);
-    void deviceSync?.observeListing().then(() => { if ($(name).open) renderSavedProgress(); }).catch(() => {});
+    if (!service.accounts) void deviceSync?.observeListing().then(() => { if ($(name).open) renderSavedProgress(); }).catch(() => {});
   }
   $(name).showModal();
   if (callsignLink) renderCallsignNotice();
@@ -2791,17 +2791,24 @@ window.addEventListener('offline', () => {
   if (deviceSync?.status.connected) deviceSync.report({message:'Waiting for connection',error:true});
   else if (deviceSync) renderSyncIndicator(deviceSync.status);
 });
+async function restoreAccountSharing(device,call) {
+  await device.resumeSharing(call);
+  if (device===deviceSync && $('progress-dialog').open) renderSavedProgress();
+}
 const accounts=mountAccounts({
   station:()=>stationFor(profile().id), profile:()=>syncProfile(profile()),
   foundation:()=>storage.row().foundation || syncProfile(newState().profiles[0]),
   ready(info,first,callback) {
     registeredCall=info.callsign; linkReady=true; linkIntro=false;
+    if (registeredCall && !callback) {
+      if (profile().callsign!==registeredCall) { profile().callsign=registeredCall;persist(); }
+      void restoreAccountSharing(deviceSync,registeredCall);
+    }
     if (!first && !callback) return;
     let marker;
     try { marker=storage.getItem(accountMarker()); } catch {}
     if (registeredCall) {
       try { storage.setItem(accountMarker(),'linked'); } catch {}
-      if (profile().callsign!==registeredCall) { profile().callsign=registeredCall;persist(); }
       if ($('callsign-intro-dialog').open) finishDialog($('callsign-intro-dialog'),{returnToPractice:false});
     } else {
       $('intro-callsign').value=profile().callsign || '';
@@ -2822,6 +2829,7 @@ const accounts=mountAccounts({
       device.apply(device.receive(result,null));
     });
     if (result.share!=null) saveSharing(registeredCall,result.share);
+    else await restoreAccountSharing(device,registeredCall);
     try { storage.setItem(accountMarker(),'linked'); } catch {}
     callsignIntroPending=false; rememberCallsignIntro();
     if ($('callsign-intro-dialog').open) finishDialog($('callsign-intro-dialog'));

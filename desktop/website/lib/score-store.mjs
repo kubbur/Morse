@@ -248,6 +248,25 @@ export class ScoreStore {
       }
       if (!key) fail(401, 'Publisher credential required.');
       if (s.get('SELECT key FROM revoked_publishers WHERE key=?',key)) fail(403,'This device was revoked.');
+      if (action==='resume') {
+        // A verified device can follow an existing choice. This operation
+        // never creates a station, changes its visibility or submits a score.
+        const device=s.device(privateToken), {callsign,generation}=body;
+        if (!device || !callsign || s.accountCall(device.save_id)!==callsign)
+          fail(403,'Sign in to this callsign first.');
+        if (!exact(body,['callsign','generation']) || !Number.isSafeInteger(generation) || generation<0)
+          fail(400,'Invalid sharing generation.');
+        const station=s.get('SELECT owner FROM stations WHERE call=?',callsign);
+        if (station && station.owner!==device.save_id) fail(403,'This station belongs to a different save.');
+        const listing=this.listing('listing',key,privateToken,{callsign},publisher);
+        const gen=Math.max(generation,publisher?.gen || 0);
+        if (listing.visible) {
+          if (!publisher?.enabled || publisher.call!==callsign || publisher.gen!==gen)
+            s.run('INSERT OR REPLACE INTO publishers VALUES(?,?,1,?)',key,gen,callsign);
+          s.run('INSERT OR REPLACE INTO publisher_devices VALUES(?,?)',key,device.id);
+        }
+        return {...listing,visible:listing.visible===true,generation:gen};
+      }
       if (action==='practice') return this.contribute(key,body);
       if (action === 'station' || action === 'achievements') {
         const {callsign,generation,revision,station,achievements}=body;

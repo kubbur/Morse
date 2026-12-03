@@ -66,7 +66,7 @@ export function mountAccounts({station,profile,foundation,accept,ready}) {
       const status=field('p',message);status.setAttribute('role','status');status.className='account-status';box.append(status);
       const privacy=field('details','');
       privacy.append(field('summary','How sign-in works'));
-      privacy.append(field('p','Morse stores your callsign and progress with your Google account ID or your passkey’s public details. Leaderboard sharing is separate. Delete all data removes the online save and its sign-in methods.'));
+      privacy.append(field('p','Morse stores your callsign and progress with your Google account ID or your passkey’s public details. Your leaderboard choice applies across signed-in devices. Delete all data removes the online save and its sign-in methods.'));
       if (options.contact) {
         privacy.append(field('p','Privacy contact: '+options.contact+' · Backup retention: '+options.backupDays+' days.'));
         const link=field('a','Privacy notice'); link.href=options.notice;link.target='_blank';link.rel='noopener noreferrer';privacy.append(link);

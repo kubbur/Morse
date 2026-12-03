@@ -28,7 +28,8 @@ function fixture(exchange, injected) {
   const cookies={};
   const transport=async(action,{body})=>{
     const [kind,op]=action.split('/');
-    if(action==='scores/session') {cookies.scores ||= randomBytes(32).toString('base64url'); return {ready:true};}
+    if(action==='scores/session' || action==='scores/resume') cookies.scores ||= randomBytes(32).toString('base64url');
+    if(action==='scores/session') return {ready:true};
     const result=kind==='scores' ? exchange.scores.request(op,cookies.scores,cookies.private,body) : exchange.private.request(op,cookies.private,body,cookies.scores);
     if(Object.hasOwn(result,'setToken')) {cookies.private=result.setToken;delete result.setToken;}
     return result;
@@ -590,6 +591,58 @@ function chooseVisibility(f, visible, call = 'TEST1') {
   });
 }
 const ranks = e => e.scores.request('leaderboard',null,null,{}).entries;
+test('verified browsers resume the shared listing, publish later XP once and follow opt-outs',async t=>{
+  const e=new Exchange(':memory:'); t.after(()=>e.close());
+  const a=fixture(e), b=fixture(e);
+  const invitation=await a.station.start('Browser');
+  await b.station.join(invitation.invitation,'Browser');
+  await a.station.approve((await a.station.request('status')).invite.claim);
+  await b.station.flush();
+  const owner=e.private.device(a.cookies.private).save_id;
+  e.private.run('INSERT INTO account_callsigns VALUES(?,?)','TEST1',owner);
+  b.p.callsign='TEST1';
+  await b.station.resumeSharing('TEST1');
+  assert.equal(b.p.leaderboard,false);
+  assert.equal(e.private.get('SELECT count(*) n FROM stations').n,0);
+  chooseVisibility(a,true);await a.station.flushScores();
+  await b.station.resumeSharing('TEST1');
+  assert.equal(b.p.leaderboard,true);
+  assert.equal(JSON.parse(b.storage.getItem(STORAGE_KEY)).profiles[0].leaderboard,true);
+  assert.equal(b.storage.row().listings.TEST1.revision,1);
+  assert.equal(b.storage.row().visibilityQueue?.length || 0,0);
+  assert.equal(e.private.get('SELECT count(*) n FROM visibility_receipts').n,1);
+  assert.equal(ranks(e)[0].xp,0);
+  await b.station.flushScores();b.earn(20);await b.station.flushScores();
+  await b.station.resumeSharing('TEST1');await b.station.flushScores();
+  assert.equal(b.station.scoreError,null);assert.equal(ranks(e)[0].xp,20);
+  chooseVisibility(a,false);await a.station.flushScores();
+  await b.station.resumeSharing('TEST1');
+  assert.equal(b.p.leaderboard,false);assert.deepEqual(ranks(e),[]);
+  b.earn(20);await b.station.flushScores();assert.deepEqual(ranks(e),[]);
+  assert.equal(e.private.get('SELECT count(*) n FROM visibility_receipts').n,2);
+  chooseVisibility(a,true);await a.station.flushScores();
+  await b.station.resumeSharing('TEST1');assert.equal(b.p.leaderboard,true);
+  chooseVisibility(b,false);await b.station.resumeSharing('TEST1');
+  assert.equal(b.p.leaderboard,false);assert.equal(b.storage.row().visibilityQueue[0].visible,false);
+  await b.station.flushScores();assert.deepEqual(ranks(e),[]);
+});
+
+test('a delayed account lookup cannot undo a later local sharing decision',async t=>{
+  const e=new Exchange(':memory:'); t.after(()=>e.close());
+  let release;
+  const a=fixture(e,async(action,payload,next)=>{
+    const response=await next(action,payload);
+    if(action==='scores/resume') await new Promise(resolve=>{release=resolve;});
+    return response;
+  });
+  await a.station.start('Mac',{invite:false});
+  e.private.run('INSERT INTO account_callsigns VALUES(?,?)','TEST1',e.private.device(a.cookies.private).save_id);
+  chooseVisibility(a,true);await a.station.flushScores();
+  const pending=a.station.resumeSharing('TEST1');await new Promise(resolve=>setImmediate(resolve));
+  chooseVisibility(a,false);release();await pending;
+  assert.equal(a.p.leaderboard,false);await a.station.flushScores();assert.deepEqual(ranks(e),[]);
+});
+
 test('returning Dev stations share queued rounds once and keep their own local progress', async t=>{
   const e=new Exchange(':memory:'); t.after(()=>e.close());
   e.scores.callsignPractice=true;

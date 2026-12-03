@@ -85,15 +85,36 @@ try {
   for(let i=0;i<100 && xp()!==localXP;i++) await new Promise(resolve=>setTimeout(resolve,100));
   assert.equal(xp(),localXP,'Practice did not reach the account.');
   const earned=xp();
+  const shared=async visible=>{
+    await page.waitForFunction(({key,visible})=>{
+      const state=JSON.parse(localStorage[key]), row=state.delivery.learners[state.activeId];
+      return row.listings?.TEST9?.visible===visible && state.profiles[0].leaderboard===visible &&
+        !row.visibilityQueue?.length;
+    },{key,visible});
+    assert.equal(exchange.private.get('SELECT visible FROM score_listings WHERE call=?','TEST9').visible,+visible);
+  };
+  await shared(true);
   await boot();await page.reload();await check();assert.equal(owner(),saved);
   assert.equal(exchange.private.get('SELECT count(*) n FROM devices').n,1);
   await page.evaluate(()=>localStorage.clear());await page.reload();await check();
+  await shared(true);
   assert.equal(exchange.private.get('SELECT count(*) n FROM devices').n,1);
   console.log('Reopened the same SQLite file, then recovered the browser journal with the original login.');
-  await context.clearCookies();await page.reload();
+  await context.clearCookies();await page.evaluate(()=>localStorage.clear());await page.reload();
   await page.getByRole('button',{name:'Sign in with a passkey'}).click();await check();
+  await shared(true);
+  assert.equal(await page.locator('#list-on-leaderboard').isChecked(),true);
+  assert.equal(exchange.private.get('SELECT count(*) n FROM visibility_receipts').n,1);
   assert.equal(owner(),saved);assert.equal(xp(),earned,'Re-authentication duplicated XP');
-  console.log('Restored the original save with a passkey after cookie loss. XP stayed at '+earned+'.');
+  console.log('A clean browser recovered the checked sharing box and '+earned+' XP without another visibility change.');
+  if (await page.locator('#guidance-dialog').isVisible()) await page.keyboard.press('Escape');
+  if (!await page.locator('#progress-dialog').isVisible()) await page.locator('#open-progress').click();
+  await page.locator('#list-on-leaderboard').uncheck();await shared(false);
+  await context.clearCookies();await page.evaluate(()=>localStorage.clear());await page.reload();
+  await page.getByRole('button',{name:'Sign in with a passkey'}).click();await check();await shared(false);
+  assert.equal(await page.locator('#list-on-leaderboard').isChecked(),false);
+  assert.equal(exchange.private.get('SELECT count(*) n FROM visibility_receipts').n,2);
+  console.log('An opt-out stayed hidden after signing in again with the welcome default checked.');
   await boot('empty.sqlite');await page.reload();await create.waitFor();
   assert.equal(await page.inputValue('#intro-callsign'),'TEST9');
   await create.click();await check();assert.ok(owner());assert.notEqual(owner(),saved);

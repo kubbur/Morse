@@ -172,7 +172,27 @@ export class Station extends DeviceSync {
     if (!p.leaderboard || !listing?.visible) return false;
     return row.scores.length || JSON.stringify(scoreSnapshot(p,row)) !== JSON.stringify(listing.local) || !!this.achievementChange(row);
   }
-  rememberListing(call, receipt, snapshot, intent, keys = {}, accepted) {
+  async resumeSharing(call) {
+    const row=this.storage.row(), {generation}=row;
+    if (!call || this.disposed || !this.canPublish() || this.storage.failed ||
+        this.getProfile().callsign!==call || row.visibilityQueue?.length) return;
+    const current=()=>!this.disposed && !this.storage.failed && this.storage.row()===row &&
+      row.generation===generation && !row.visibilityQueue?.length && this.getProfile().callsign===call;
+    try {
+      const receipt=await this.exchange('scores/resume',{callsign:call,generation});
+      if (!current() || receipt.revision < (row.listings?.[call]?.revision || 0)) return;
+      if (typeof receipt.visible!=='boolean' || !Number.isSafeInteger(receipt.generation) || receipt.generation<generation)
+        throw Error('Could not confirm account sharing.');
+      // Rebuild a missing local publisher journal without sending a visibility
+      // change. A hidden profile stays hidden even if the welcome box was on.
+      this.rememberListing(call,receipt,{resume:true});
+      this.scoreError=null;
+      this.changedScoresOnReconnect();
+    } catch (error) {
+      if (current()) this.scoreError='Could not check leaderboard sharing. Reopen Saved progress to retry.';
+    }
+  }
+  rememberListing(call, receipt, {snapshot, intent, keys = {}, accepted, resume = false} = {}) {
     const row = this.storage.row(), p = this.getProfile();
     if (!Number.isSafeInteger(receipt.revision) || receipt.revision < 0 || !Number.isSafeInteger(receipt.xp) || receipt.xp < 0 || ![true,false,null].includes(receipt.visible))
       throw Error('The website returned an invalid listing.');
@@ -181,6 +201,15 @@ export class Station extends DeviceSync {
       throw Error('The website returned invalid score counters.');
     let updateChoice = false;
     this.storage.atomic(() => {
+      if (resume) {
+        row.generation=receipt.generation;
+        row.listings ||= {};
+        row.choiceSet=true;
+        row.needsConsent=false;
+        if (receipt.visible) row.stream ||= crypto.randomUUID();
+        if (row.practice?.call===call) delete row.practice;
+        delete row.listingError;
+      }
       const last = row.listings[call] || {};
       if (receipt.revision < (last.revision || 0)) return;
       if (intent?.coveredThrough && snapshot && receipt.visible) {
@@ -227,7 +256,7 @@ export class Station extends DeviceSync {
     if (receipt.revision < last.revision) return;
     if (receipt.visible && p.leaderboard && receipt.station) this.acceptEquipment(receipt.station);
     if (receipt.revision === last.revision && receipt.xp <= last.xp && (receipt.qslCards || 0) <= (last.qslCards || 0)) return;
-    this.rememberListing(call,receipt,null);
+    this.rememberListing(call,receipt);
     this.changedScoresOnReconnect();
     this.onStatus(this.status);
   }
@@ -300,7 +329,7 @@ export class Station extends DeviceSync {
           if (intent.visible && state.visible === false) {
             // An offline device without a previously observed revision cannot
             // tell whether someone hid the callsign after it queued this show.
-            this.rememberListing(callsign,state,null,intent);
+            this.rememberListing(callsign,state,{intent});
             this.storage.atomic(() => { row.listingError = 'This callsign is hidden. Check the box again to show it on the leaderboard.'; });
             this.onScoresPublished?.();
             return;
@@ -324,7 +353,7 @@ export class Station extends DeviceSync {
         if (error.status !== 409 || !current()) throw error;
         receipt = await this.exchange('scores/listing',{callsign});
         if (!current()) return;
-        this.rememberListing(callsign,receipt,null,intent);
+        this.rememberListing(callsign,receipt,{intent});
         this.storage.atomic(() => { this.storage.row().listingError = 'Visibility changed on another device. Its choice is shown here.'; });
         this.onScoresPublished?.();
         return;
@@ -332,7 +361,7 @@ export class Station extends DeviceSync {
       if (!current()) return;
       // The snapshot on a hide stays on this installation. It anchors XP
       // earned privately if the owner later chooses to show the total again.
-      this.rememberListing(callsign,receipt,intent.visible === receipt.visible ? intent.snapshot : null,intent,keys);
+      this.rememberListing(callsign,receipt,{snapshot:intent.visible === receipt.visible ? intent.snapshot : null,intent,keys});
       this.onScoresPublished?.();
       return;
     }
@@ -350,7 +379,7 @@ export class Station extends DeviceSync {
       const actual = await this.exchange('scores/listing',{callsign});
       if (!current()) return;
       if (actual.revision === listing.revision) throw error;
-      this.rememberListing(callsign,actual,null);
+      this.rememberListing(callsign,actual);
       if (actual.visible) {
         // A hide and re-show on another device fences older score batches. Its
         // new public baseline already includes the lifetime total.
@@ -362,7 +391,7 @@ export class Station extends DeviceSync {
     if (!current()) return;
     const accepted = new Set(Array.isArray(receipt.acknowledged) ? receipt.acknowledged : []);
     if (!Array.isArray(receipt.acknowledged) || accepted.size !== results.length || results.some(r=>!accepted.has(r.id))) throw Error('The website did not acknowledge this score batch.');
-    this.rememberListing(callsign,receipt,snapshot,null,keys,accepted);
+    this.rememberListing(callsign,receipt,{snapshot,keys,accepted});
     this.onScoresPublished?.();
   }
   queueScores(delay=200) {
@@ -495,6 +524,10 @@ export class Station extends DeviceSync {
   }
   receive(result,meta) {
     const row=this.storage.row();
+    const listing=result.accountListing;
+    if (meta && result.connected && listing && listing.call===this.getProfile().callsign &&
+        !row.visibilityQueue?.length && listing.revision>(row.listings?.[listing.call]?.revision || 0))
+      void this.resumeSharing(listing.call).then(()=>this.onScoresPublished?.());
     if (result.connected && this.getProfile().leaderboard && ((!this.status.connected && !row.listings) ||
         (row.practice && (!this.status.connected || meta && meta.epoch!==result.epoch)))) {
       this.storage.atomic(() => { this.storage.row().needsConsent = true; });

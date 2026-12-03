@@ -1,6 +1,6 @@
 # Morse accounts
 
-At first use, enter a callsign and create a passkey or continue with Google. A returning learner signs in using an existing method. A callsign identifies the station and does not unlock it. Saved progress lets a linked device add another sign-in method. Local practice remains available while offline. Leaderboard sharing is a separate choice. File import and export are unavailable.
+At first use, enter a callsign and create a passkey or continue with Google. A returning learner signs in using an existing method. A callsign identifies the station and does not unlock it. Saved progress lets a linked device add another sign-in method. Local practice remains available while offline. Leaderboard sharing applies to the account. Returning browsers and Macs follow its last confirmed choice. The welcome checkbox sets the initial preference only when registering. File import and export are unavailable.
 
 On Mac the system browser displays the same number as the app. Continue only when it matches. The browser verifies the provider for that request. Only the initiating app can finish sign-in with its separate one-time secret. Requests expire after five minutes. The app stores its device credential using the operating system’s encrypted storage.
 

@@ -92,7 +92,7 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
     const keyFor = name => credentialPrefix + name;
     if (!await safeStorage.isAsyncEncryptionAvailable()) return { status:503,error:'Private credential storage is unavailable.' };
     const cookies=[];
-    const needsBoth = action==='account/desktop-finish' || ['scores/consent','scores/listing','scores/visibility','scores/total','scores/station','scores/achievements',
+    const needsBoth = action==='account/desktop-finish' || ['scores/resume','scores/consent','scores/listing','scores/visibility','scores/total','scores/station','scores/achievements',
       'private/erase','private/start','private/approve','private/recover','private/status','private/callsign-link'].includes(action);
     const required = needsBoth ? [names.scores,names.private] : [names[kind]];
     for (const name of required) {
