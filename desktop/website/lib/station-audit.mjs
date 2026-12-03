@@ -30,9 +30,15 @@ export function stationTargets(db, call, saveId = null) {
     reference:fingerprint(JSON.stringify(['morse-station-recovery-v1',row.call,row.owner,row.creator,row.revision,row.destination,row.members])).slice(0,24)}));
 }
 
-export function assessStations(db) {
+export function assessStations(db,requestedCall) {
+  const tables=new Set(db.prepare("SELECT name FROM sqlite_schema WHERE name IN ('account_keys','account_google')").all().map(row=>row.name));
+  const accountEvidence=[...tables].map(table=>'EXISTS(SELECT 1 FROM '+table+' WHERE save_id=s.owner)');
   const stations=db.prepare(`SELECT s.call,s.owner,s.creator,
-    EXISTS(SELECT 1 FROM devices WHERE save_id=s.owner) AS ownerHasDevice,
+    (SELECT count(*) FROM devices WHERE save_id=s.owner) AS ownerHasDevice,
+    EXISTS(SELECT 1 FROM saves WHERE id=s.owner) AS ownerExists,
+    (EXISTS(SELECT 1 FROM recovery_codes WHERE save_id=s.owner)${accountEvidence.map(test=>' OR '+test).join('')}) AS ownerHasRecovery,
+    EXISTS(SELECT 1 FROM revoked_publishers WHERE key=s.creator) AS originalPublisherRevoked,
+    coalesce((SELECT visible FROM score_listings WHERE call=s.call),1) AS visible,
     d.save_id AS publishingSave FROM stations s
     LEFT JOIN publisher_devices p ON p.key=s.creator
     LEFT JOIN devices d ON d.id=p.device AND NOT EXISTS(SELECT 1 FROM revoked_publishers WHERE key=p.key)
@@ -42,7 +48,11 @@ export function assessStations(db) {
     if (!byCall.has(t.call)) byCall.set(t.call,[]);
     byCall.get(t.call).push(t);
   }
-  const report={checked:stations.length,connected:0,withoutCandidate:0,proven:[],needsReview:[]};
+  const noNamedGroup={publisherCredentialOnly:0,ownerHasRegisteredDevices:0,ownerHasRecoveryMethod:0,
+    ownerHasNoRegisteredDeviceOrRecovery:0,ownerSaveMissing:0,noRecordedController:0};
+  const report={checked:stations.length,visibleEntries:stations.filter(s=>s.visible).length,connected:0,
+    withoutCandidate:0,noNamedGroup,proven:[],needsReview:[]};
+  if (requestedCall) report.requestedEntry=null;
   const parents=db.prepare(`WITH RECURSIVE family(id) AS (
     SELECT ? UNION SELECT edge.parent FROM family JOIN (${approvedPairLinks}) edge ON edge.child=family.id
   ) SELECT id FROM family WHERE EXISTS(SELECT 1 FROM devices WHERE save_id=family.id)`);
@@ -50,8 +60,15 @@ export function assessStations(db) {
     const candidates=byCall.get(station.call) || [];
     const current=candidates.some(t=>t.destination===station.owner);
     const others=candidates.filter(t=>t.destination!==station.owner);
+    const hasPublisher=/^[a-f0-9]{64}$/.test(station.creator) && !station.originalPublisherRevoked;
+    const ownerState=!station.owner ? (hasPublisher ? 'publisherCredentialOnly' : 'noRecordedController') :
+      !station.ownerExists ? 'ownerSaveMissing' : station.ownerHasDevice ? 'ownerHasRegisteredDevices' :
+      station.ownerHasRecovery ? 'ownerHasRecoveryMethod' : 'ownerHasNoRegisteredDeviceOrRecovery';
+    if (station.call===requestedCall) report.requestedEntry={callsign:station.call,visible:!!station.visible,ownerState,
+      originalPublisherEligible:hasPublisher,registeredOwnerDevices:station.ownerHasDevice,
+      matchingPrivateGroups:candidates.length,ownerGroupHasThisCallsign:current};
     if (current && (!others.length || station.creator.startsWith('recovered:'))) { report.connected++; continue; }
-    if (!others.length) { report.withoutCandidate++; continue; }
+    if (!others.length) { report.withoutCandidate++; noNamedGroup[ownerState]++; continue; }
     // A surviving owner's login continues to control its station. An open investigation
     // can use both credentials or an operator decision. Imports and callsign text are never proof.
     if (!station.ownerHasDevice) {
@@ -70,6 +87,9 @@ export function assessStations(db) {
 
 function preflight() {
   const channel=process.argv[2] || 'stable';
+  const callsign=process.argv[3];
+  if (process.argv.length>4 || callsign!==undefined && !/^[A-Z0-9][A-Z0-9/]{1,15}$/.test(callsign))
+    throw Error('Usage: station-audit.mjs stable|dev [CALLSIGN]');
   const origins={stable:'https://morse.kubbur.digital',dev:'https://morse-dev.kubbur.digital'};
   const origin=process.env.MORSE_PUBLIC_ORIGIN;
   if (!Object.hasOwn(origins,channel) || origin!==origins[channel]) throw Error('Select the running container for the requested Morse hostname.');
@@ -79,11 +99,12 @@ function preflight() {
   try {
     db.exec('PRAGMA query_only=ON');
     db.exec('BEGIN');
-    const report=assessStations(db);
+    const report=assessStations(db,callsign);
     const devices=db.prepare('SELECT count(*) AS n FROM devices').get().n;
     return {checkedAt:new Date().toISOString(),origin,registeredDevices:devices,leaderboardEntries:report.checked,
       connected:report.connected,withRecordedLink:report.proven.length,needsReview:report.needsReview.length,
-      withoutMatchingDeviceGroup:report.withoutCandidate};
+      withoutMatchingDeviceGroup:report.withoutCandidate,withoutNamedGroupByOwner:report.noNamedGroup,
+      visibleEntries:report.visibleEntries,...(callsign ? {requestedEntry:report.requestedEntry} : {})};
   } finally { db.close(); }
 }
 if (process.argv[1]==='-' && import.meta.url.endsWith('/[eval1]') ||

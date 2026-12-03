@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { newProfile } from '../website/public/js/progress.mjs';
-import { devOrigin, stableOrigin } from '../website/public/js/service-origin.mjs';
+import { stableOrigin } from '../website/public/js/service-origin.mjs';
 import { createApp, configuration } from '../website/server.mjs';
 import { Exchange } from '../website/lib/exchange.mjs';
 import { SyncStore } from '../website/lib/sync-store.mjs';
 import { checkAllStations, recoverStation } from '../website/lib/station-recovery.mjs';
+import { assessStations } from '../website/lib/station-audit.mjs';
 
 const cli=fileURLToPath(new URL('../website/lib/reconnect-station-cli.mjs',import.meta.url));
 function profile(call,xp) {
@@ -19,6 +20,30 @@ function profile(call,xp) {
   p.stats.xp=xp;
   return p;
 }
+
+test('the read-only audit distinguishes a public-only station from a renamed, recoverable or missing private owner',t=>{
+  const e=new Exchange(':memory:'); t.after(()=>e.close());
+  const s=e.private;
+  function list(callsign,publisher,token) {
+    e.scores.request('visibility',publisher.repeat(43),token,{callsign,generation:1,revision:0,visible:true,xp:90,marks:{}});
+  }
+  list('OLD1','a',null);
+  const active=s.request('start',null,{profile:profile('NEW2',90),invite:false}).setToken;
+  list('OLD2','b',active);
+  const absent=s.request('start',null,{profile:profile('NEW3',90),invite:false}).setToken;
+  list('OLD3','c',absent);
+  s.request('recovery-code',absent,{});
+  s.request('disconnect',absent,{});
+  list('OLD4','d',null);
+  s.run("UPDATE stations SET owner='missing' WHERE call='OLD4'");
+  const report=assessStations(s.db,'OLD2');
+  assert.equal(report.withoutCandidate,4);
+  assert.deepEqual(report.noNamedGroup,{publisherCredentialOnly:1,ownerHasRegisteredDevices:1,ownerHasRecoveryMethod:1,
+    ownerHasNoRegisteredDeviceOrRecovery:0,ownerSaveMissing:1,noRecordedController:0});
+  assert.deepEqual(report.requestedEntry,{callsign:'OLD2',visible:true,ownerState:'ownerHasRegisteredDevices',
+    originalPublisherEligible:true,registeredOwnerDevices:1,matchingPrivateGroups:0,ownerGroupHasThisCallsign:false});
+  assert.equal(assessStations(s.db,'OTHER').requestedEntry,null);
+});
 
 test('Stable scans every existing station at startup and the operator can reconcile an unresolved group without old credentials',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'morse-all-stations-'));
