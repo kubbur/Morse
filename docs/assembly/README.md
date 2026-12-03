@@ -11,6 +11,8 @@ Build the two-lever, 3D-printed paddle featured in The Shack. The assembly manua
 - [Illustrated assembly manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf)
 <!-- paddle-kit:end -->
 
+[View the paddle and Mac audio converter on Printables](https://www.printables.com/model/1940160-morse-paddle-v11-dual-lever-cw-key)
+
 ## V1.1 build notes
 
 [V1.1 print plate (OBJ)](morsefull-v1.1.obj) · [V1.1 illustrated manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf)

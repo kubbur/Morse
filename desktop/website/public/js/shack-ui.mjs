@@ -395,7 +395,16 @@ export class ShackUI {
       const handling=item.id==='vibroplex-original' ? ' On air, touch or keyboard paddles repeat dots and let you time each dash.' : '';
       dialog.querySelector('[data-game]').textContent=capabilities[item.slot]+handling+' Station value '+stationValue(id).toLocaleString()+' coins.';
       const ref=dialog.querySelector('[data-reference]'); ref.hidden=!item.spec;
-      if (item.spec) {ref.querySelector('p').textContent=item.spec;ref.querySelector('a').href=item.url;}
+      if (item.spec) {
+        ref.querySelector('p').textContent=item.spec;
+        const reference=ref.querySelector('a');
+        reference.href=item.url;
+        reference.textContent=item.printablesUrl ? 'Latest guide and print files ↗' : 'View equipment reference ↗';
+      }
+      const printables=ref.querySelector('[data-printables]');
+      printables.hidden=!item.printablesUrl;
+      if (item.printablesUrl) printables.href=item.printablesUrl;
+      else printables.removeAttribute('href');
       const sell=dialog.querySelector('[data-sell]'); sell.hidden=act!=='sell-gear';
       if (!sell.hidden) {
         sell.textContent='Sell for '+resalePrice(this.s,id)+' coins';

@@ -25,17 +25,17 @@ export const maxStationPrice = stationPrices.at(-1);
 export const items = tiers.flatMap(([tier, prices, names], level) =>
   names.map((name, slot) => ({ id: `${slot}-${level}`, slot, level, tier, price: prices[slot], originalPrice: originalTiers[level][1][slot], name })));
 const models = [
-  ['kubbur-paddle',0,0,'kubbur.digital 3D-printed paddle','Two printed levers operate tactile switches and a 3.5 mm jack.','https://github.com/kubbur/Morse/tree/main/docs/assembly'],
+  ['kubbur-paddle',0,0,'kubbur.digital 3D-printed paddle','Two printed levers operate tactile switches and a 3.5 mm jack.','https://github.com/kubbur/Morse/tree/main/docs/assembly#latest-paddle-kit','https://www.printables.com/model/1940160-morse-paddle-v11-dual-lever-cw-key'],
   ['bencher-by1',0,2,'Bencher BY-1','Twin-lever iambic paddle with a black base.','https://vibroplex.com/contents/en-us/p199.html'],
   ['vibroplex-original',0,3,'Vibroplex Original bug','Semi-automatic mechanical key. The weighted pendulum repeats dots. The operator times each dash by hand.','https://www.vibroplex.com/contents/en-us/p36_Original_Standard.html'],
   ['qrplabs-qmx',1,2,'QRP Labs QMX','Five-band QRP transceiver kit with keyed CW. Band coverage depends on the kit version.','https://qrp-labs.com/qmx'],
   ['elecraft-kh1',1,3,'Elecraft KH1','Handheld CW transceiver for 40, 30, 20, 17 and 15 metres.','https://elecraft.com/products/kh1-transceiver'],
   ['band-hopper-iv',2,1,'SOTABEAMS Band Hopper IV','Portable linked dipole for 80, 40, 30 and 20 metres.','https://www.sotabeams.co.uk/band-hopper-iv-four-band-20m-30m-40m-80m-portable-dipole-antenna-system/'],
 ];
-for (const [id,slot,level,name,spec,url] of models) {
+for (const [id,slot,level,name,spec,url,printablesUrl] of models) {
   const [tier,prices] = tiers[level];
   const printed = id==='kubbur-paddle';
-  const item={id,slot,level,tier,name,price:printed ? 500 : prices[slot],originalPrice:printed ? tiers[1][1][0] : prices[slot],spec,url};
+  const item={id,slot,level,tier,name,price:printed ? 500 : prices[slot],originalPrice:printed ? tiers[1][1][0] : prices[slot],spec,url,printablesUrl};
   if (printed) items.unshift(item);
   else items.push(item);
 }
