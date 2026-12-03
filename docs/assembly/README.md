@@ -4,16 +4,22 @@ Build the two-lever, 3D-printed paddle featured in The Shack. The assembly manua
 
 ## Latest paddle kit
 
+<!-- paddle-kit:begin -->
 **Hardware v1.1**
 
 - [Printable kit (OBJ)](morsefull-v1.1.obj) — import the plate as supplied. The parts are already oriented for printing.
 - [Illustrated assembly manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf) — includes the parts list, labeled print plate, assembled view, pivot fit, switch orientation, wiring diagrams and tests.
+<!-- paddle-kit:end -->
 
-The plate includes seven core pieces and three optional, recommended additions: the top piece, bottom piece and handle.
+## V1.1 build notes
+
+[V1.1 print plate (OBJ)](morsefull-v1.1.obj) · [V1.1 illustrated manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf)
+
+The supplied v1.1 plate is already oriented for printing. The plate includes seven core pieces and three optional, recommended additions: the top piece, bottom piece and handle.
 
 PETG is recommended. PLA should also work. Print each piece with 4–6 walls (perimeters) for a solid feel. Example slicer settings are 0.20 mm layer and first-layer height, 6 perimeters, 6 top solid layers and 8 bottom solid layers.
 
-## Assemble and test
+### Assemble and test v1.1
 
 1. Check the hardware list on sheet 1 and identify the printed pieces on sheet 2.
 2. Use sheets 3–5 for the assembled view, fit checks, switch placement and paddle wiring. The screws should grip the body snugly and pass freely through the arm holes. Each arm-to-paddle joint should fit snugly. Glue is optional and recommended at that joint.
@@ -29,3 +35,10 @@ PETG is recommended. PLA should also work. Print each piece with 4–6 walls (pe
 ## Original files
 
 [Original printable kit (OBJ)](../../morsefull.obj) · [Original assembly manual (PDF)](DIY-Morse-Paddle-and-Mac-Converter-Guide.pdf)
+
+## Publish a new paddle kit
+
+1. [Create a draft release](https://github.com/kubbur/Morse/releases/new) from `main` with a hardware tag such as `paddle-v1.2`. Attach one OBJ and one PDF to the draft.
+2. Open [Update latest paddle kit](https://github.com/kubbur/Morse/actions/workflows/paddle-kit.yml), choose **Run workflow**, and enter the draft tag. This publishes the hardware draft with GitHub's Latest setting off for that release, then updates both links above.
+
+A hardware release published directly also refreshes the guide. With GitHub CLI, use `gh release create` with `--latest=false`. The guide selects the highest published hardware version with both files. To refresh the links from existing releases, run the workflow with the draft tag blank.

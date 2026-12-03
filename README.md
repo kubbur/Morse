@@ -9,7 +9,7 @@ Morse code listening and sending practice for Mac and the web.
 | File | Download |
 | --- | --- |
 | **Morse for Mac 1.1.8** | [Apple Silicon](https://github.com/kubbur/Morse/releases/download/morse-v1.1.8/Morse-1.1.8-mac-arm64.zip) · [Intel](https://github.com/kubbur/Morse/releases/download/morse-v1.1.8/Morse-1.1.8-mac-x64.zip) |
-| **Paddle and converter assembly guide** | [V1.1 illustrated manual (PDF)](docs/assembly/Morse-Paddle-v1.1-Assembly-Manual.pdf) |
+| **Paddle and converter assembly guide** | [Latest printable kit and illustrated manual](docs/assembly/#latest-paddle-kit) |
 
 Requires macOS 13 or later. Unzip the download and move **Morse.app** to **Applications**. These builds are signed ad hoc. If macOS asks for approval, follow [Apple’s instructions](https://support.apple.com/en-us/102445).
 
