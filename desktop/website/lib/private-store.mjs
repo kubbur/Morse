@@ -13,6 +13,8 @@ export class PrivateStore extends SyncStore {
       CREATE TABLE IF NOT EXISTS revoked_publishers(key TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS foundations(save_id TEXT PRIMARY KEY, raw TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS recovery_codes(hash TEXT PRIMARY KEY, save_id TEXT UNIQUE REFERENCES saves(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS paired_recovery_codes(hash TEXT PRIMARY KEY, save_id TEXT NOT NULL REFERENCES saves(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS callsign_confirmations(save_id TEXT PRIMARY KEY REFERENCES saves(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY, save_id TEXT NOT NULL, created INTEGER NOT NULL, reason TEXT NOT NULL, raw TEXT NOT NULL);
       CREATE TRIGGER IF NOT EXISTS save_revision BEFORE UPDATE OF profile ON saves WHEN OLD.profile!=NEW.profile
         BEGIN INSERT INTO revisions(save_id, created, reason, raw) VALUES(OLD.id, unixepoch(), 'update', OLD.profile); END;
@@ -30,6 +32,10 @@ export class PrivateStore extends SyncStore {
     return result;
   }
   pairedProfile(left,right) {
+    this.run('INSERT OR IGNORE INTO callsign_confirmations SELECT ? FROM callsign_confirmations WHERE save_id=?',left.id,right.id);
+    // Both previous recovery codes keep working until the owner rotates the code.
+    this.run('INSERT OR IGNORE INTO paired_recovery_codes SELECT hash,? FROM recovery_codes WHERE save_id=?',left.id,right.id);
+    this.run('UPDATE paired_recovery_codes SET save_id=? WHERE save_id=?',left.id,right.id);
     if (this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_keys'")) {
       this.run('UPDATE account_keys SET save_id=? WHERE save_id=?',left.id,right.id);
       this.run('UPDATE account_google SET save_id=? WHERE save_id=?',left.id,right.id);
@@ -66,10 +72,13 @@ export class PrivateStore extends SyncStore {
       if (body.epoch!==save.epoch) {
         // Old progress is a baseline only. Carry forward newly earned counts.
         // Preserve the reset course cursor and avoid reintroducing old marks.
-        const reset=this.courseResetScope(save.id,body.epoch,save.epoch);
-        if (reset) {
-          if (reset!=='send') next={...remote,credits:next.credits,stats:{...next.stats,mastery:remote.stats.mastery},review:next.review,sending:next.sending};
-          if (reset!=='listen') next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel,records:remote.sending.records,settings:remote.sending.settings};
+        const changes=this.courseEpochChanges(save.id,body.epoch,save.epoch);
+        if (changes?.listen) next={...remote,credits:next.credits,stats:{...next.stats,mastery:remote.stats.mastery},review:next.review,sending:next.sending};
+        if (changes?.send) next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel,records:remote.sending.records,settings:remote.sending.settings};
+        if (!body.replace && changes?.paired) {
+          if (!changes.listen) next.settings.courseLevel=Math.max(remote.settings.courseLevel,next.settings.courseLevel);
+          if (!changes.send && remote.sending.level>next.sending.level)
+            next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel};
         }
       }
       if (body.replace) {
@@ -194,10 +203,12 @@ export class PrivateStore extends SyncStore {
       if (action === 'recovery-code') {
         if (!device) throw new SyncError(401,'Link this device first.');
         const code = randomBytes(24).toString('base64url');
+        this.run('DELETE FROM paired_recovery_codes WHERE save_id=?',device.save_id);
         this.run('INSERT OR REPLACE INTO recovery_codes VALUES(?,?)',digest(code),device.save_id);
         return { code };
       }
-      const record = typeof body.code === 'string' && body.code.length === 32 && this.get('SELECT save_id FROM recovery_codes WHERE hash=?',digest(body.code));
+      const record = typeof body.code === 'string' && body.code.length === 32 &&
+        this.get('SELECT save_id FROM recovery_codes WHERE hash=? UNION ALL SELECT save_id FROM paired_recovery_codes WHERE hash=?',digest(body.code),digest(body.code));
       if (!record) throw new SyncError(403,'Recovery code not accepted.');
       if (device) {
         if (device.save_id===record.save_id) return this.snapshot(device);

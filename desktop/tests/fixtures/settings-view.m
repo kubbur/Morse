@@ -34,6 +34,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     NSString *bootstrap=[NSString stringWithContentsOfFile:@(argv[2]) encoding:NSUTF8StringEncoding error:nil];
     NSString *scenario=[NSString stringWithContentsOfFile:@(argv[3]) encoding:NSUTF8StringEncoding error:nil];
     if (!html || !bootstrap || !scenario) return 2;
+    if ([[@(argv[3]) lastPathComponent] isEqual:@"callsign-welcome-scenario.js"]) origin=@"morse-dev.kubbur.digital";
     html=[html stringByReplacingOccurrencesOfString:@"<head>" withString:
         [NSString stringWithFormat:@"<head><script>%@</script>",bootstrap]];
     CGFloat width=argc>=5 ? [@(argv[4]) doubleValue] : [bootstrap containsString:@"\"mode\":\"mac-website\""] ? 440 : 1080;

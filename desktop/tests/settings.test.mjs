@@ -89,6 +89,8 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       ['mac-website', 'sending-resume-scenario.js'],
       ['browser','sending-feedback-scenario.js'],
       ['browser','leaderboard-visibility-scenario.js'],
+      ['browser','callsign-welcome-scenario.js',390,844],
+      ['browser','callsign-welcome-scenario.js',1080,820],
       ['browser','shack-scenario.js'],
       ['browser','practice-update-scenario.js',1080,820],
       ['browser','practice-update-scenario.js',390,844],
@@ -101,6 +103,8 @@ test('Mac and browser settings, course reset and recovery controls in an offline
     for(const [mode, scenario, width, height] of cases) await t.test([mode,scenario,width].filter(Boolean).join(' '),async()=>{
       const bootstrap=join(dir,mode+'.js');
       const state=oldSave(), listing=scenario==='leaderboard-visibility-scenario.js';
+      const callsignWelcome=scenario==='callsign-welcome-scenario.js' && (width===390 ? 'returning' : 'confirmed');
+      if (callsignWelcome) Object.assign(state.profiles[0],{callsign:'TEST1',leaderboard:false});
       if (scenario==='shack-scenario.js') {state.profiles[0].stats.xp=13333;state.profiles[0].callsign='TF3KBR';state.profiles[0].shack=sanitizeShack({copied:alphabet,sent:alphabet.replace('E','')});}
       if (scenario==='sending-controls-scenario.js') state.profiles[0].stats.xp=4990;
       if (['practice-update-scenario.js','practice-controls-scenario.js'].includes(scenario)) {
@@ -111,7 +115,7 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       if (listing) Object.assign(state.profiles[0],{callsign:'TEST1',leaderboard:true});
       const savedInput=mode==='browser' && scenario==='shack-scenario.js'
         ? "localStorage.setItem('morse.send-input.v1','keyboard');localStorage.setItem('morse.keyboard-paddles.v1',JSON.stringify({dit:'z',dah:'x',showButtons:true}));\n" : '';
-      await writeFile(bootstrap,'window.fixture='+JSON.stringify({mode,state,listing,midi:scenario==='practice-update-scenario.js'})+';\n'+savedInput+setup);
+      await writeFile(bootstrap,'window.fixture='+JSON.stringify({mode,state,listing,callsignWelcome,midi:scenario==='practice-update-scenario.js'})+';\n'+savedInput+setup);
       const base=mode==='browser' ? root : staged;
       const viewport=width ? [String(width),String(height)] : mode==='browser' && scenario==='shack-scenario.js' ? ['390'] : [];
       execFileSync(binary,[join(base,'website/public'),bootstrap,join(fixtures,scenario),...viewport],{timeout:60000,stdio:'pipe'});

@@ -35,13 +35,14 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
       const response = await fetcher(origin+'/api/v2/capabilities', {
         redirect:'error', credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(5000)
       });
-      let v2 = false, callsignPractice = false;
+      let v2 = false, callsignPractice = false, callsignLink = false;
       if (response.ok) {
         const info = await response.json();
         v2 = info.application === 'morse' && info.protocol === 2 && info.privateSync === true && info.scores === true;
         callsignPractice = v2 && origin === devOrigin && info.callsignPractice === true;
+        callsignLink = callsignPractice && info.callsignLink === true;
       } else if (response.status !== 404) throw Error('The website could not be reached.');
-      const value = {privateSync:v2, scores:v2, leaderboard:true, ...(callsignPractice ? {callsignPractice:true} : {})};
+      const value = {privateSync:v2, scores:v2, leaderboard:true, ...(callsignPractice ? {callsignPractice:true} : {}), ...(callsignLink ? {callsignLink:true} : {})};
       cached = { value, until:Date.now()+60000 };
       return value;
     })();
@@ -64,6 +65,8 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
     try { capabilitiesNow = await capabilities(); }
     catch { return {status:503,error:'Could not reach the Morse website. Progress is saved on this Mac.'}; }
     if (action === 'capabilities') return {status:200,...capabilitiesNow};
+    if (action==='private/callsign-link' && !capabilitiesNow.callsignLink)
+      return {status:404,error:'Callsign linking is unavailable on this website.'};
     if (!capabilitiesNow.scores) {
       if (action !== 'scores/leaderboard' || !capabilitiesNow.leaderboard)
         return {status:503,error:'Saved on this Mac.',localOnly:true};
@@ -86,7 +89,7 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
     if (!await safeStorage.isAsyncEncryptionAvailable()) return { status:503,error:'Private credential storage is unavailable.' };
     const cookies=[];
     const needsBoth = ['scores/consent','scores/listing','scores/visibility','scores/total','scores/station','scores/achievements',
-      'private/erase','private/start','private/approve','private/recover','private/status'].includes(action);
+      'private/erase','private/start','private/approve','private/recover','private/status','private/callsign-link'].includes(action);
     const required = needsBoth ? [names.scores,names.private] : [names[kind]];
     for (const name of required) {
       const row=db.prepare('SELECT encrypted FROM credentials WHERE id=?').get(keyFor(name));

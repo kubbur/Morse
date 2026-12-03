@@ -152,7 +152,7 @@ export async function createApp(config = configuration(), { log = console.warn, 
         if (req.method !== 'GET') return reject(405, 'Use GET');
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true,
-          ...(exchange.scores.callsignPractice ? {callsignPractice:true} : {}),...(exchange.accounts ? {accounts:true} : {})}));
+          ...(exchange.scores.callsignPractice ? {callsignPractice:true,callsignLink:true} : {}),...(exchange.accounts ? {accounts:true} : {})}));
       }
       void exchange.handle(req,res); return;
     }

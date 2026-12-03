@@ -28,6 +28,7 @@ import { practiceSessions, sessionDuration, recordSessionAnswer } from './sessio
 import { SEND_BADGES, earnedSendBadges } from './sending.mjs';
 import { RewardEffects } from './rewards.mjs';
 import { SendingUI } from './send-ui.mjs';
+import { CallsignLink } from './callsign-link.mjs';
 import { SENDING_LEVELS } from './sending-course.mjs';
 
 const $ = id => document.getElementById(id);
@@ -37,6 +38,9 @@ const icon = (name, small = false) => `<svg class="icon${small ? ' small' : ''}"
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); }, setItem() { throw new Error(); } }; }
 const CALLSIGN_INTRO_KEY = 'morse.callsign-intro.v1';
+const linkWebsite = !window.morseMac && location.origin===devOrigin;
+let linkReady = !linkWebsite, linkChecked = false, linkIntro = false, linkProcessing = false, callsignLink;
+let linkMessage = '', linkError = '', comparisonCode = '';
 let callsignIntroPending = true;
 let callsignIntroBusy = false;
 try {
@@ -61,7 +65,8 @@ try {
   notice.textContent='Morse could not open the learner save. The previous data was retained. Reopen Morse after checking available storage.';
   document.body.append(notice); throw new Error('Learner storage unavailable.');
 }
-const loaded = loadState(storage, document.cookie);
+const hadSavedLearner=!!storage.getItem(STORAGE_KEY);
+const loaded = loadState(storage, document.cookie, {rememberDevice:linkWebsite});
 storage.owner=loaded.state.activeId;
 const returningLearner=loaded.state.profiles.find(p=>p.id===loaded.state.activeId);
 if (storage.row().foundation || storage.row().choiceSet) $('intro-share').checked=returningLearner.leaderboard;
@@ -127,13 +132,21 @@ async function refreshService() {
       const response=await fetch('/api/v2/capabilities',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});
       if (!response.ok) return;
       const capabilities=await response.json();
-      next={...service,callsignPractice:capabilities.application==='morse' && capabilities.protocol===2 && capabilities.callsignPractice===true};
+      next={...service,callsignPractice:capabilities.application==='morse' && capabilities.protocol===2 && capabilities.callsignPractice===true,
+        callsignLink:capabilities.application==='morse' && capabilities.protocol===2 && capabilities.callsignLink===true};
     }
     const newlyAvailable = !service.scores && next.scores || !service.callsignPractice && next.callsignPractice;
     service = next;
+    if (callsignLink && service.callsignLink) await checkCallsignLink();
     if (deviceSync) renderDeviceSync(deviceSync.status);
     if (newlyAvailable) resumeStations();
   } catch { /* Practice and saving continue offline. */ }
+  finally {
+    if (linkWebsite && !linkReady && !service.callsignLink) {
+      linkReady=true;
+      if (!showCallsignIntro()) showLessonGuidance();
+    }
+  }
 }
 if (pairingInvitation) { history.replaceState(null, '', '#practice'); callsignIntroPending = false; }
 rememberCallsignIntro();
@@ -340,7 +353,11 @@ function closeNativeDialog(dialog) {
 function finishDialog(dialog, { returnToPractice = true } = {}) {
   if (dialog.id === 'callsign-intro-dialog') {
     if (callsignIntroBusy) return;
+    if (linkIntro && !callsignLink.local.done) {
+      void callsignLink.skip().catch(()=>{});
+    }
     callsignIntroPending = false;
+    linkIntro = false;
     rememberCallsignIntro();
   }
   if (dialog.id === 'guidance-dialog') {
@@ -351,6 +368,7 @@ function finishDialog(dialog, { returnToPractice = true } = {}) {
   if (dialog.id === 'progress-dialog') { cancelImport(); cancelProgressReset(); }
   stopPlayback();
   closeNativeDialog(dialog);
+  if (callsignLink) renderCallsignNotice();
   if (returnToPractice && view === 'send') sender?.focusKey();
   if (returnToPractice && !showLessonGuidance()) focusAnswer({ select: profile().round?.completed, fromDialog: dialog });
 }
@@ -489,13 +507,14 @@ function rememberCallsignIntro() {
 }
 
 function showCallsignIntro() {
-  if (!callsignIntroPending || document.hidden || $$('dialog').some(dialog => dialog.open)) return false;
+  if (!linkReady || !callsignIntroPending || document.hidden || $$('dialog').some(dialog => dialog.open)) return false;
   openDialog('callsign-intro-dialog');
   $('intro-callsign').focus({ preventScroll: true });
   return true;
 }
 
 function showLessonGuidance({ reference = false } = {}) {
+  if (!linkReady && !reference) return true;
   if (view !== 'practice' || document.hidden || $$('dialog').some(dialog => dialog.open)) return false;
   if (!reference && showCallsignIntro()) return true;
   const learner = profile();
@@ -1502,12 +1521,12 @@ function deviceLabel() {
   return /iPhone/i.test(navigator.userAgent) ? 'iPhone' : /iPad/i.test(navigator.userAgent) || /Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : /Android/i.test(navigator.userAgent) ? 'Android' : /Macintosh/i.test(navigator.userAgent) ? 'Mac' : /Windows/i.test(navigator.userAgent) ? 'Computer' : 'Browser';
 }
 
-async function pairingAction(button, action) {
+async function pairingAction(button, action, onError = message => { $('pair-message').textContent=message; }) {
   if (button.disabled) return;
   button.disabled = true;
   $('pair-message').textContent = '';
   try { await action(); }
-  catch (error) { $('pair-message').textContent = error.message || 'Could not connect. Local progress is saved. Try again.'; }
+  catch (error) { onError(error.message || 'Could not connect. Local progress is saved. Try again.'); }
   finally { button.disabled = false; }
 }
 
@@ -1536,7 +1555,7 @@ function localProfileWithSync(current, shared, replace) {
 }
 
 function acceptSyncedProfile(shared, { replace = false } = {}) {
-  const returning = callsignIntroPending && !callsignIntroBusy && (shared.callsign || shared.stats.total || shared.stats.xp || shared.guidance.welcomed);
+  const returning = !linkWebsite && callsignIntroPending && !callsignIntroBusy && (shared.callsign || shared.stats.total || shared.stats.xp || shared.guidance.welcomed);
   const intro = returning ? $('callsign-intro-dialog') : null;
   // A remembered device cookie may restore a returning learner even when the
   // browser's local save was removed. Keep that station's existing choice.
@@ -1764,6 +1783,7 @@ function openDialog(name) {
     void deviceSync?.observeListing().then(() => { if ($(name).open) renderSavedProgress(); }).catch(() => {});
   }
   $(name).showModal();
+  if (callsignLink) renderCallsignNotice();
 }
 
 function cancelImport() {
@@ -2534,6 +2554,86 @@ function resumeStations() {
   }
 }
 deviceSync = stationFor(state.activeId);
+callsignLink = new CallsignLink(deviceSync,deviceLabel(),(callsign,share)=>saveSharing(callsign,share,false));
+function renderCallsignNotice() {
+  if (!service.callsignLink) return;
+  const notice=$('callsign-link-notice'), incoming=callsignLink.status.incoming, pending=callsignLink.local.pending;
+  const parent=$('progress-dialog').open ? $('private-sync') : $('callsign-intro-dialog').open ? $('callsign-intro-dialog') : $('callsign-notices');
+  if (notice.parentElement!==parent) parent.append(notice);
+  notice.hidden=!(incoming || pending && (!pending.quiet || $('progress-dialog').open) || linkMessage || linkError);
+  $('callsign-approve').hidden=$('callsign-decline').hidden=!incoming;
+  $('callsign-cancel').hidden=!pending || !!incoming;
+  let title='',copy='';
+  if (incoming) {
+    title='Link '+incoming.label+' to '+incoming.call+'?';
+    copy='Compare '+incoming.code+' with the code on the requesting device. Approving gives it access to your private save and combines your RX and TX levels.';
+    if (incoming.sourceDevices>1) copy+=' All '+incoming.sourceDevices+' devices on the other save will share the combined progress.';
+  } else if (pending) {
+    title=pending.quiet ? 'Progress saved on this device' : 'Waiting for your linked device';
+    copy=pending.quiet ? 'If you have a private save for '+pending.callsign+', open Saved progress on a linked device to approve the request.' : 'Open Saved progress on a linked device and approve the request for '+pending.callsign+'. You can keep practising here.';
+    if (comparisonCode) copy+=' Code '+comparisonCode+'.';
+  } else title=linkMessage;
+  if (linkError) copy+=(copy ? ' ' : '')+linkError;
+  if ($('callsign-notice-title').textContent!==title) $('callsign-notice-title').textContent=title;
+  if ($('callsign-notice-copy').textContent!==copy) $('callsign-notice-copy').textContent=copy;
+}
+async function checkCallsignLink() {
+  if (!service.callsignLink || linkProcessing || callsignIntroBusy || document.hidden) return;
+  linkProcessing=true;
+  try {
+    const status=await callsignLink.check();
+    if (linkWebsite && !linkChecked) {
+      linkReady=true; linkChecked=true;
+      linkIntro=!callsignLink.local.done && !pairingInvitation;
+      callsignIntroPending=linkIntro;
+      if (linkIntro) {
+        $('intro-callsign').value=profile().callsign || status.callsign || '';
+        if (hadSavedLearner) $('intro-share').checked=profile().leaderboard;
+        $('intro-callsign-help').textContent='Confirm your callsign to reconnect your existing station. A linked device can approve combining your RX and TX progress.';
+        if (hadSavedLearner || status.recognized) {
+          $('callsign-intro-title').textContent='Confirm your callsign';
+          $('callsign-intro-dialog').querySelector(':scope > p').hidden=true;
+          $('skip-briefing').hidden=true;
+        }
+      }
+      if (!showCallsignIntro()) showLessonGuidance();
+    } else if (linkIntro && status.done && !callsignLink.local.pending) {
+      linkIntro=false; callsignIntroPending=false;
+      if ($('callsign-intro-dialog').open) finishDialog($('callsign-intro-dialog'));
+    }
+    const pending=callsignLink.local.pending;
+    if (pending) {
+      const result=await callsignLink.poll();
+      linkMessage=''; linkError='';
+      comparisonCode=result.code || '';
+      if (result.state==='linked') linkMessage='Private progress linked. Your RX and TX levels are ready.';
+      if (result.state==='closed' || result.state==='expired') linkMessage='The link request closed. You can pair a device in Saved progress.';
+    }
+  } catch (error) {
+    if (!linkReady && linkWebsite) {
+      linkReady=true; callsignIntroPending=false;
+      showLessonGuidance();
+    }
+    if (callsignLink.local.pending) linkError=error.message;
+  } finally {linkProcessing=false;renderCallsignNotice();}
+}
+function showLinkError(message) { linkError=message; renderCallsignNotice(); }
+for (const [id,approve] of [['callsign-approve',true],['callsign-decline',false]]) {
+  $(id).onclick=()=>pairingAction($(id),async()=>{
+    const incoming=callsignLink.status.incoming;
+    if (!incoming) return;
+    await callsignLink.decide(incoming.id,approve);
+    linkError=''; linkMessage=approve ? 'Link approved. The requesting device will finish syncing.' : 'Link request declined.';
+    renderCallsignNotice();
+  },showLinkError);
+}
+$('callsign-cancel').onclick=()=>pairingAction($('callsign-cancel'),async()=>{
+  await callsignLink.cancel(); comparisonCode=''; linkError=''; linkMessage='Link request cancelled.'; renderCallsignNotice();
+},showLinkError);
+setInterval(()=>{
+  if (service.callsignLink && (linkWebsite && !linkChecked || callsignLink.local.pending || callsignLink.local.skipPending || deviceSync.meta() || callsignLink.status.recognized))
+    void checkCallsignLink();
+},6000);
 $('callsign-intro-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (callsignIntroBusy) return;
@@ -2549,12 +2649,22 @@ $('callsign-intro-form').addEventListener('submit', async event => {
   input.removeAttribute('aria-invalid');
   $('callsign-intro-form').setAttribute('aria-busy', 'true');
   $('join-leaderboard').disabled = true; $('skip-callsign').disabled = true;
-  message.textContent = 'Adding your station…';
+  message.textContent = linkIntro ? 'Checking your callsign…' : 'Adding your station…';
   try {
-    saveSharing(callsign,$('intro-share').checked);
+    if (linkIntro) {
+      const share=$('intro-share').checked;
+      const result=await callsignLink.submit(callsign,share);
+      linkMessage=result.state==='recognized' || result.state==='publisher' ? 'Your existing station is linked.' :
+        result.state==='different' ? 'This device kept its existing private save.' :
+        result.state==='public' ? 'Public station found. Your private progress stays on this device.' : '';
+    } else saveSharing(callsign,$('intro-share').checked);
     identityDirty = false; leaderboardUpdated = 0;
     callsignIntroBusy = false;
     finishDialog($('callsign-intro-dialog'));
+    if (callsignLink.local.pending) {
+      if (callsignLink.local.pending.quiet) announce('No public station matched. Your progress is saved on this device.');
+      void checkCallsignLink();
+    }
   } catch (error) {
     message.textContent = ['TypeError', 'TimeoutError'].includes(error.name) ? 'Could not reach the leaderboard. Try again, or skip for now and learn offline.' : error.message || 'Could not join yet. Try again, or skip for now and learn offline.';
     input.focus({ preventScroll: true });

@@ -63,6 +63,12 @@
       <button class="icon-button progress-menu-button" id="open-progress" type="button" aria-haspopup="dialog" aria-label="Saved progress"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="progress-menu-label">Saved progress</span></button>
     </div>
   </header>
+  <div id="callsign-notices"><section id="callsign-link-notice" class="pair-panel" aria-live="polite" hidden>
+    <strong id="callsign-notice-title"></strong><p id="callsign-notice-copy"></p>
+    <div class="pair-actions"><button type="button" class="button primary" id="callsign-approve" hidden>Approve link</button>
+      <button type="button" class="text-button" id="callsign-decline" hidden>Decline</button>
+      <button type="button" class="text-button" id="callsign-cancel" hidden>Cancel request</button></div>
+  </section></div>
 
   <main id="main-content" tabindex="-1">
     <div id="storage-warning" class="notice warning" role="status" hidden></div>

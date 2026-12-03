@@ -36,10 +36,34 @@ export function initialMerge(a, b) {
   result.endless.rank = Math.max(a.endless.rank,b.endless.rank);
   return syncProfile(result);
 }
+// A reset can remove a lesson from both live saves while older baselines still
+// contain it. Only a currently held record or completion can survive pairing.
+function currentRecords(merged, left, right, completion) {
+  const records={};
+  for (const key of new Set([...Object.keys(left),...Object.keys(right)])) {
+    const a=left[key], b=right[key];
+    records[key]=a && b ? {...merged[key],[completion]:a[completion] || b[completion]} : a || b;
+  }
+  return records;
+}
 export function pairedProgress(left, right, leftFoundation, rightFoundation) {
+  left=syncProfile(left);
+  right=syncProfile(right);
   const empty = syncProfile(newProfile());
   const l = leftFoundation || left, r = rightFoundation || right;
   const foundation = initialMerge(l || empty,r || empty);
   const withLeft = mergeProgress(l,left,foundation);
-  return { foundation, profile: mergeProgress(r,right,withLeft) };
+  const profile = mergeProgress(r,right,withLeft);
+  profile.stats.mastery=currentRecords(profile.stats.mastery,left.stats.mastery,right.stats.mastery,'mastered');
+  profile.listening.records=currentRecords(profile.listening.records,left.listening.records,right.listening.records,'passed');
+  profile.sending.records=currentRecords(profile.sending.records,left.sending.records,right.sending.records,'mastered');
+  // A cursor chosen on the second device must not move an approved group
+  // back below the furthest course level reached on either device.
+  profile.settings.courseLevel = Math.max(left.settings.courseLevel, right.settings.courseLevel);
+  profile.sending.level = Math.max(left.sending.level, right.sending.level);
+  profile.sending.pendingLevel = Math.max(
+    left.sending.level === profile.sending.level ? left.sending.pendingLevel || 0 : 0,
+    right.sending.level === profile.sending.level ? right.sending.pendingLevel || 0 : 0
+  );
+  return { foundation, profile: syncProfile(profile) };
 }

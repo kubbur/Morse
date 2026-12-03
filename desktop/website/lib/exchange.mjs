@@ -5,11 +5,12 @@ import { SyncError, credential } from './sync-store.mjs';
 import { parseProgressJson } from '../public/js/import-validation.mjs';
 
 import { ShackBand } from './shack-band.mjs';
+import { CallsignLinks } from './callsign-link.mjs';
 
 export const actions = new Set([
   ...['options','export','google','google-finish','register','register-finish','authenticate','authenticate-finish'].map(a=>'account/'+a),
   ...['presence','open','poll','feed','probe','edges','send','sign','signatures','leave'].map(a=>'shack/'+a),
-  ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','adopt','erase'].map(a=>'private/'+a),
+  ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','adopt','erase','callsign-link'].map(a=>'private/'+a),
   ...['session','listing','visibility','total','practice','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
 ]);
 export function cookieNames(scope) {
@@ -30,6 +31,7 @@ export class Exchange {
       const route = req.url.slice('/api/v2/'.length);
       const [kind,action] = route.split('/');
       if (!actions.has(route)) throw new SyncError(404,'Unknown operation.');
+      if (action==='callsign-link' && !this.scores.callsignPractice) throw new SyncError(404,'Callsign linking is unavailable here.');
       if (req.method!=='POST' || req.headers['x-morse-sync']!=='2' || req.headers['sec-fetch-site']==='cross-site') throw new SyncError(403,'Forbidden.');
       if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) throw new SyncError(415,'JSON required.');
       const limit=kind==='private' || route==='scores/station' || kind==='account' && action.endsWith('-finish') ? 3100000 : 16000;
@@ -66,7 +68,7 @@ export class Exchange {
       const minute=Math.floor(Date.now()/60000);
       if (minute!==this.minute) { this.minute=minute; this.counts.clear(); }
       // Bound anonymous pairing attempts as well as requests with valid credentials.
-      const budget=['recover','join','start','session','recovery-code'].includes(action) ? 'pairing' : 'all';
+      const budget=['recover','join','start','session','recovery-code'].includes(action) || (action==='callsign-link' && body.op==='begin') ? 'pairing' : 'all';
       const count=(this.counts.get(budget)||0)+1;
       this.counts.set(budget,count);
       if (count>(budget==='pairing'?180:2400)) throw new SyncError(429,'Please retry in a minute.');
@@ -82,6 +84,7 @@ export class Exchange {
         return send(200,result);
       }
       const result=route==='scores/session' ? { ready:true,...(!token ? {setToken:randomBytes(32).toString('base64url')} : {}) }
+        : route==='private/callsign-link' ? (this.callsignLinks ??= new CallsignLinks(this.private)).dispatch(token,cookie(names.scores),legacy,body)
         : route==='private/adopt' ? this.private.adopt(token,legacy)
         : route==='private/erase' ? this.private.erase(token,cookie(names.scores),body,legacy)
         : kind==='scores' ? this.scores.request(action,token,owner || legacy,body) : this.private.request(action,token,body);

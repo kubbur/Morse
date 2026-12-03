@@ -2,6 +2,10 @@ window.addEventListener('error', event => { window.testFailure = event.message |
 window.addEventListener('unhandledrejection', event => { window.testFailure = event.reason?.message || 'Promise rejected'; });
 
 const config = window.fixture;
+if (config.callsignWelcome) {
+  localStorage.setItem('morse.callsign-intro.v1','done');
+  Object.defineProperty(document,'hidden',{configurable:true,value:false});
+}
 if (config.midi) {
   const port={id:'demo',name:'Test MIDI paddle',state:'connected'};
   const access={inputs:new Map([[port.id,port]])};
@@ -27,6 +31,18 @@ function snapshot() { return { connected:true, profile:serverProfile, seq:0, rev
 const listing = { visible:null, revision:0, xp:30 };
 function exchange(action,body) {
   requests.push(action);
+  if (config.callsignWelcome) {
+    if (action==='capabilities') return {application:'morse',protocol:2,privateSync:true,scores:true,callsignPractice:true,callsignLink:true};
+    if (action==='private/callsign-link') {
+      requests.push('link/'+body.op);
+      if (body.op==='resume') { serverProfile=config.state.profiles[0]; return snapshot(); }
+      if (body.op==='begin') return {state:'quiet',listed:false,recognized:true};
+      if (body.op==='poll') return {state:'waiting',code:'839164'};
+      if (body.op==='approve') window.testApproved=body.id;
+      return {done:config.callsignWelcome==='confirmed',callsign:'TEST1',recognized:true,
+        incoming:config.callsignWelcome==='returning' && !window.testApproved ? {id:'fixture-request',call:'TEST1',label:'iPhone',code:'839164',sourceDevices:2} : null};
+    }
+  }
   if (action==='shack/presence') return {online:testBandMembers.size,arrivals:window.testArrivals || 0,instance:'test-relay'};
   if (action==='shack/open' || action==='shack/poll') {
     if (window.testBandOnline===false) return {status:503,error:'Test relay offline'};
@@ -109,7 +125,7 @@ if (config.mode.startsWith('mac')) {
   const localFetch = window.fetch.bind(window);
   window.fetch = (url,opts) => {
     if (typeof url !== 'string' || !url.startsWith('/api/v2/')) return localFetch(url,opts);
-    const response = exchange(url.slice('/api/v2/'.length),JSON.parse(opts.body).body);
+    const response = exchange(url.slice('/api/v2/'.length),opts?.body ? JSON.parse(opts.body).body : {});
     return Promise.resolve(new Response(JSON.stringify(response),{status:response.status || 200}));
   };
 }

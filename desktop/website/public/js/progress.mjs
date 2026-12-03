@@ -289,7 +289,7 @@ export function sanitizeState(input) {
   return { version: 1, profiles, activeId: profiles.some(p => p.id === input.activeId) ? input.activeId : profiles[0].id, theme: input.theme === 'black' ? 'black' : ['light','darker'].includes(input.theme) ? 'darker' : 'dark' };
 }
 
-export function loadState(storage, cookie = '') {
+export function loadState(storage, cookie = '', { rememberDevice = false } = {}) {
   let state;
   let warning = '';
   try {
@@ -318,8 +318,17 @@ export function loadState(storage, cookie = '') {
       }
     }
   } catch { warning = 'Local storage is unavailable. Export your progress before leaving to keep it.'; }
-  state ||= newState();
   const selected = cookie.split(';').map(c => c.trim()).find(c => c.startsWith('morse_learner='))?.slice(14);
+  if (!state) {
+    state = newState();
+    // The selector only locates a learner's HttpOnly device cookie. The server
+    // validates that independent credential before returning any private save.
+    if (rememberDevice && !warning && safeId(selected) &&
+        !['constructor','prototype','__proto__'].includes(selected)) {
+      state.activeId = selected;
+      state.profiles[0].id = selected;
+    }
+  }
   if (selected && state.profiles.some(p => p.id === selected)) state.activeId = selected;
   return { state, warning };
 }

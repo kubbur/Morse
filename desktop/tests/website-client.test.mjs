@@ -72,6 +72,9 @@ test('Stable and Dev isolate the same callsign, private credentials and CW frequ
   const sharedCall = {callsign:'TEST1', generation:1, revision:0, visible:true, marks:{}};
   assert.equal((await stable('capabilities')).callsignPractice,undefined);
   assert.equal((await dev('capabilities')).callsignPractice,true);
+  assert.equal((await stable('private/callsign-link',{op:'status'})).status,404);
+  assert.equal((await dev('capabilities')).callsignLink,true);
+  assert.equal((await dev('private/callsign-link',{op:'status'})).recognized,false);
   for (const [call, xp] of [[stable, 350], [dev, 2700]]) {
     assert.equal((await call('scores/session')).status, 200);
     assert.equal((await call('scores/visibility', {...sharedCall, xp})).status, 200);
