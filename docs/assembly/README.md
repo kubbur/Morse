@@ -2,10 +2,12 @@
 
 Build the two-lever, 3D-printed paddle featured in The Shack. The assembly manual also covers the passive converter for a Mac’s 3.5 mm headset jack.
 
-## Version 1.1
+## Latest paddle kit
 
-- [Printable kit v1.1 (OBJ)](morsefull-v1.1.obj) — import the plate as supplied. The parts are already oriented for printing.
-- [Illustrated v1.1 assembly manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf) — includes the parts list, labeled print plate, assembled view, pivot fit, switch orientation, wiring diagrams and tests.
+**Hardware v1.1**
+
+- [Printable kit (OBJ)](morsefull-v1.1.obj) — import the plate as supplied. The parts are already oriented for printing.
+- [Illustrated assembly manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf) — includes the parts list, labeled print plate, assembled view, pivot fit, switch orientation, wiring diagrams and tests.
 
 The plate includes seven core pieces and three optional, recommended additions: the top piece, bottom piece and handle.
 
