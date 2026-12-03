@@ -9,7 +9,7 @@ Morse code listening and sending practice for Mac and the web.
 | File | Download |
 | --- | --- |
 | **Morse for Mac 1.1.8** | [Apple Silicon](https://github.com/kubbur/Morse/releases/download/morse-v1.1.8/Morse-1.1.8-mac-arm64.zip) · [Intel](https://github.com/kubbur/Morse/releases/download/morse-v1.1.8/Morse-1.1.8-mac-x64.zip) |
-| **Paddle and converter assembly guide** | [PDF with BOM and wiring diagrams](https://github.com/kubbur/Morse/releases/download/morse-v1.0.0/DIY-Morse-Paddle-and-Mac-Converter-Guide.pdf) |
+| **Paddle and converter assembly guide** | [V1.1 illustrated manual (PDF)](docs/assembly/Morse-Paddle-v1.1-Assembly-Manual.pdf) |
 
 Requires macOS 13 or later. Unzip the download and move **Morse.app** to **Applications**. These builds are signed ad hoc. If macOS asks for approval, follow [Apple’s instructions](https://support.apple.com/en-us/102445).
 
@@ -28,7 +28,7 @@ The separate Morse Paddle companion is still available for the browser trainer. 
 
 ## Hardware
 
-[Printed parts (OBJ)](morsefull.obj) are included in this repository. The assembly PDF above covers the paddle, passive converter, wiring and checks. Test the converter before gluing the lid.
+The [v1.1 print files and build guide](docs/assembly/) cover the paddle and passive converter. The illustrated manual shows the supplied print orientation, switch placement, pivot fit, wiring and checks. Test the converter before gluing the lid.
 
 ## Source
 

@@ -2,19 +2,26 @@
 
 Build the two-lever, 3D-printed paddle featured in The Shack. The assembly manual also covers the passive converter for a Mac’s 3.5 mm headset jack.
 
-## Build files
+## Version 1.1
 
-- [Printable parts (OBJ)](../../morsefull.obj) — open this file in your slicer. It contains the paddle body, four arm pieces, the converter housing and its lid.
-- [Illustrated assembly manual (PDF)](DIY-Morse-Paddle-and-Mac-Converter-Guide.pdf) — includes the hardware list, wiring diagrams and checks.
+- [Printable kit v1.1 (OBJ)](morsefull-v1.1.obj) — import the plate as supplied. The parts are already oriented for printing.
+- [Illustrated v1.1 assembly manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf) — includes the parts list, labeled print plate, assembled view, pivot fit, switch orientation, wiring diagrams and tests.
+
+The plate includes seven core pieces and three optional, recommended additions: the top piece, bottom piece and handle.
 
 ## Assemble and test
 
-1. Check the hardware list on sheet 1 of the manual before printing and assembly.
-2. Follow sheets 2–3 to build the paddle and sheets 4–7 to build and test the converter.
-3. Test both paddles before gluing the converter lid.
+1. Check the hardware list on sheet 1 and identify the printed pieces on sheet 2.
+2. Use sheets 3–5 for the assembled view, fit checks, switch placement and paddle wiring. The screws should grip the body snugly and pass freely through the arm holes. Each arm-to-paddle joint should fit snugly. Glue is optional and recommended at that joint.
+3. If using the optional bottom piece and handle, follow sheet 6. Glue the bottom piece to the main body first, then glue the handle to the body. Glue the optional paddle lid only after the continuity and functional tests pass.
+4. Use sheets 7–10 for the converter and its tests. Test both paddles before gluing the converter lid.
 
 ## Use the paddle in Morse
 
 - **Morse for Mac.** In **Settings → Input**, select **Audio converter (3.5 mm)**. Release both paddles during calibration, then open **TX** to test dit and dah.
 - **Morse in a browser.** Run the [Morse Paddle companion](../../Source/Integration.md) on the same Mac. Enter `https://morse.kubbur.digital` in the companion and select **Link**. In the [Morse web trainer](https://morse.kubbur.digital/), choose **Audio converter (3.5 mm)** as the key input, then select **Connect Morse Paddle** in **TX**.
 - **VBand USB.** If you use a VBand USB adapter, select **VBand USB adapter** as the key input.
+
+## Original files
+
+[Original printable kit (OBJ)](../../morsefull.obj) · [Original assembly manual (PDF)](DIY-Morse-Paddle-and-Mac-Converter-Guide.pdf)
