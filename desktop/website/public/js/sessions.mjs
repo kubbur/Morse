@@ -78,7 +78,7 @@ export function practiceSessions(profile) {
   const earlier = new Map();
   for (const row of profile.sending.results) {
     if (!validId(row.id) || !timestamp(row.at) || history?.recorded[row.id]) continue;
-    const clean = Number(row.xp > 0); // Only an unassisted pass earns sending XP.
+    const clean = Number(row.xp > 0); // Only an unassisted pass earns sending coins.
     earlier.set(row.id, { start: row.at, end: row.at, answers: 1, correct: clean, clean, xp: row.xp });
   }
   const combined = groupSessions([...earlier.values(), ...(history?.fragments || [])]).map(s => ({ ...s, activity: 'Send' }));

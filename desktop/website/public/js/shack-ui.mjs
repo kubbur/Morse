@@ -1,5 +1,5 @@
 import { setupRotary, paintRotary } from './rotary.mjs';
-import { sanitizeShack, items, equipment, cost, resalePrice, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validRhythm, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, limitWpm, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { sanitizeShack, items, equipment, stationValue, highestPrice, resalePrice, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validRhythm, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, limitWpm, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
 import { timeline, timing } from './morse.mjs';
 import { decodeSending, sendingGapType } from './sending.mjs';
 import { BandRadio, Receiver, hissSettings } from './shack-radio.mjs';
@@ -209,10 +209,10 @@ export class ShackUI {
     face('room').textContent=group ? group.name+(this.f===group.calling?' calling frequency':' open channel') : beacon?'RVK beacon':'Open frequency';
     const reason=!built ? 'Equip a radio and an antenna in the Workbench to listen.' :
       !this.s.equipped[0]?.id ? 'Receive only · equip a Morse key to send.' :
-      installed(this.s)<minimumStation(this.f) ? 'Receive only · this frequency needs a '+minimumStation(this.f).toLocaleString()+' XP station equipped.' :
+      installed(this.s)<minimumStation(this.f) ? 'Receive only · equip a station worth at least '+minimumStation(this.f).toLocaleString()+' coins to transmit here.' :
       needsConnection ? 'Connect your '+source+' in Input settings.' :
       this.band.state==='offline' ? 'Local sidetone · live rooms offline.' :
-      this.band.state==='connecting' ? 'Connecting to the frequency…' : showPaddles ? 'Use Dot and Dash below, or your '+source+'.' : 'Ready to send with your '+source+'.';
+      this.band.state==='connecting' ? 'Connecting to the frequency…' : showPaddles ? 'Use Dot and Dash or your '+source+'.' : 'Ready to send with your '+source+'.';
     face('note').textContent=reason;
     const dial=q('[data-dial]'), knob=q('.knob'); dial.value=this.f;
     knob.style.setProperty('--rotation',(-135+(this.f-7020)*9)+'deg');
@@ -319,7 +319,7 @@ export class ShackUI {
       const before=qslCount(this.s);
       this.s.cards[event.card]={at:event.at,from:event.call,f:event.f,beacon:false,audio:event.audio};
       this.p.shack=sanitizeShack(this.s);
-      this.message('Contact logged · '+event.call+(qslCount(this.s)>before ? ' · +'+QSL_XP+' XP' : ''));
+      this.message('Contact logged · '+event.call+(qslCount(this.s)>before ? ' · +'+QSL_XP+' coins' : ''));
     } else return;
     this.persist();if (this.tab==='log' && !this.signing) this.render();
   }
@@ -373,7 +373,7 @@ export class ShackUI {
       const before=qslCount(this.s);
       if(!this.s.cards[id]) this.s.cards[id]={beacon:true,at:Date.now(),f:this.f,from:'RVK',audio:rhythm('RVK '+h.pin,{...this.sender.settings,wpm:10,farnsworth:10})};
       this.p.shack=sanitizeShack(this.s);this.persist();this.render();
-      this.message(qslCount(this.s)>before ? 'Reykjavík QSL collected · +'+QSL_XP+' XP' : 'Today’s Reykjavík QSL is already in your logbook.');
+      this.message(qslCount(this.s)>before ? 'Reykjavík QSL collected · +'+QSL_XP+' coins' : 'Today’s Reykjavík QSL is already in your logbook.');
     }
   }
   move(id,slot) {
@@ -393,12 +393,12 @@ export class ShackUI {
         'Tunes 7.020–7.050 MHz. The equipped station value determines transmit access. Includes local TX decoding, key speed and CW pitch.',
         'Enables reception with an equipped radio and contributes to transmit access.'];
       const handling=item.id==='vibroplex-original' ? ' On air, touch or keyboard paddles repeat dots and let you time each dash.' : '';
-      dialog.querySelector('[data-game]').textContent=capabilities[item.slot]+handling+' Station value '+item.price.toLocaleString()+' XP.';
+      dialog.querySelector('[data-game]').textContent=capabilities[item.slot]+handling+' Station value '+stationValue(id).toLocaleString()+' coins.';
       const ref=dialog.querySelector('[data-reference]'); ref.hidden=!item.spec;
       if (item.spec) {ref.querySelector('p').textContent=item.spec;ref.querySelector('a').href=item.url;}
       const sell=dialog.querySelector('[data-sell]'); sell.hidden=act!=='sell-gear';
       if (!sell.hidden) {
-        sell.textContent='Sell for '+resalePrice(this.s,id)+' XP';
+        sell.textContent='Sell for '+resalePrice(this.s,id)+' coins';
         sell.onclick=()=>{
           const next=structuredClone(this.s), previous=this.s;
           if (!sellEquipment(next,id)) return;
@@ -436,7 +436,7 @@ export class ShackUI {
       this.tune(act==='tune'?Number(el.dataset.f):this.f+Number(el.dataset.step));this.focus();return;
     }
     if (act==='buy' || act==='bundle') {
-      const batch=act==='buy'?[id]:items.filter(i=>!i.spec && i.level===Number(el.dataset.tier) && !this.s.orders[i.id] && cost(this.s,i)>0).map(i=>i.id);
+      const batch=act==='buy'?[id]:items.filter(i=>!i.spec && i.level===Number(el.dataset.tier) && !this.s.orders[i.id] && i.price>highestPrice(this.s,i.slot)).map(i=>i.id);
       const next=structuredClone(this.s);
       if (purchase(next,batch,Date.now(),this.xp(this.p))) {
         const previous=this.s; this.p.shack=next;

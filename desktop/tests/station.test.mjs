@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { sanitizeShack, purchase, equip, equipmentSnapshot } from '../website/public/js/shack-model.mjs';
+import { sanitizeShack, purchase, equip, equipmentSnapshot, sellBadge } from '../website/public/js/shack-model.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1094,4 +1094,18 @@ test('checkout lowers the published rank and profiles show only equipped gear ac
   chooseVisibility(f,false);await f.station.flushScores();
   assert.deepEqual(ranks(exchange).map(r=>r.callsign),['TEST2']);
   await assert.rejects(f.station.exchange('scores/station',body),/visibility/);
+});
+
+test('badge coins appear on the leaderboard without gear, then survive checkout and repeated uploads',async t=>{
+  const exchange=new Exchange(':memory:');t.after(()=>exchange.close());
+  const f=fixture(exchange);
+  f.p.stats.xp=5000;f.p.stats.solved=1;
+  chooseVisibility(f,true,'TEST1');await f.station.flushScores();
+  const s=f.p.shack=sanitizeShack();
+  sellBadge(s,'first',1);
+  await f.station.flushScores();await f.station.flushScores();
+  assert.equal(ranks(exchange)[0].xp,5025);
+  assert.ok(purchase(f.p.shack,['0-0','1-0','2-0'],2,5000));
+  await f.station.flushScores();await f.station.flushScores();
+  assert.equal(ranks(exchange)[0].xp,25);
 });

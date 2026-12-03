@@ -21,7 +21,7 @@
   expect(get('view-lab').contains(get('send-source')) && get('view-lab').contains(get('send-keyer')), 'Input settings placement');
   expect(!get('view-lab').contains(get('send-setup')) && !get('view-lab').querySelector('[data-view="practice"]'),'Settings still shows quick controls or forced return');
   expect(get('view-lab').textContent.includes('Listening preferences') && !get('view-lab').contains(get('lab-lesson')),'Listening preferences and activity separation');
-  expect(document.querySelector('label[for=lab-goal]').textContent==='Daily listening goal','Goal scope');
+  expect(document.querySelector('label[for=lab-goal]').textContent==='Daily goal for RX and TX','Goal scope');
   if (fixture.mode === 'browser') {
     const old = current().settings.courseLevel;
     tab('practice');
@@ -263,7 +263,7 @@
     const beforeXP=current().stats.xp;
     sendEE(8000);
     await wait(()=>get('send-hit').dataset.finish==='perfect','Perfect match should appear after last release');
-    expect(heard.length===3 && current().stats.xp===beforeXP,'A live match advanced playback or awarded XP early');
+    expect(heard.length===3 && current().stats.xp===beforeXP,'A live match advanced playback or awarded coins early');
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) expect(get('send-capture').querySelector('.send-fireworks'),'Final release missed the fireworks');
     stable('during the completion fireworks');
     await wait(()=>heard.length===4 && captureCleared(),'Replay recovered and cleared the last answer');
@@ -350,11 +350,11 @@
   await wait(()=>current().callsign==='TEST1' && !current().leaderboard,'Saved callsign');
   const xpBeforeSharing = current().stats.xp;
   sharing.click();
-  expect(current().leaderboard && testState().delivery.learners[current().id].scores.length===0,'Checkbox must enable future results immediately without queuing old XP');
+  expect(current().leaderboard && testState().delivery.learners[current().id].scores.length===0,'Checkbox must enable future results immediately without queuing old coins');
   get('progress-dialog').querySelector('[data-close]').click();
   if (fixture.mode !== 'mac-local') {
     get('refresh-leaderboard').click();
-    await wait(()=>get('leaderboard-me').textContent.includes('30 leaderboard XP') && get('leaderboard-me').textContent.includes(xpBeforeSharing.toLocaleString()+' available XP'),'Could not compare public and total XP');
+    await wait(()=>get('leaderboard-me').textContent.includes('30 leaderboard coins') && get('leaderboard-me').textContent.includes(xpBeforeSharing.toLocaleString()+' available coins'),'Could not compare public and total coins');
   }
   window.testComplete=true;
 })().catch(error=>{window.testFailure=error.message;});

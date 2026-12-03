@@ -56,9 +56,11 @@ export class KeyTone {
     try {
       const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!Context) return;
-      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* Optional API. */ }
-      this.context ||= new Context({ latencyHint: 'interactive' });
-      await this.context.resume();
+      if (!this.context || this.context.state!=='running') {
+        try { if (navigator.audioSession?.type && navigator.audioSession.type!=='playback') navigator.audioSession.type = 'playback'; } catch { /* Optional API. */ }
+        this.context ||= new Context({ latencyHint: 'interactive' });
+        await this.context.resume();
+      }
       if (!this.down || this.note) return;
       const oscillator = this.context.createOscillator(), gain = this.context.createGain(), at = this.context.currentTime;
       oscillator.frequency.value = settings.tone || 600;
@@ -423,7 +425,7 @@ export class SendingUI {
 
   renderJourney() {
     const s = this.getProfile().sending;
-    $('sending-journey-copy').textContent = `${completed(s)}/${SENDING_LEVELS} levels · ${s.clean} clean transmissions · ${s.characters} characters sent · ${s.earned.toLocaleString()} sending XP`;
+    $('sending-journey-copy').textContent = `${completed(s)}/${SENDING_LEVELS} levels · ${s.clean} clean transmissions · ${s.characters} characters sent · ${s.earned.toLocaleString()} sending coins`;
     const earned = sendingBadges(s);
     $('sending-badges').replaceChildren(...SENDING_CHAPTERS.map(c => { const badge = make('span', `sending-badge${earned.includes(c) ? ' earned' : ''}`, `${earned.includes(c) ? '✓ ' : ''}${c.name}`); return badge; }));
   }
@@ -583,8 +585,7 @@ export class SendingUI {
     this.keyTarget?.reset();
     clearTimeout(this.checkTimer); clearTimeout(this.holdTimer);
     this.checkTimer = this.holdTimer = null;
-    cancelAnimationFrame(this.keyerFrame); this.keyerFrame = null;
-    clearTimeout(this.backgroundKeyerTimer); this.backgroundKeyerTimer=null;
+    clearTimeout(this.keyerTimer); this.keyerTimer=null;
     this.audio.stop(); this.playing = false; this.audioFinished = false; this.playGeneration = (this.playGeneration || 0) + 1;
     this.tone.set(false, this.settings);
     this.keyer?.reset(); this.keyer = null;
@@ -868,17 +869,21 @@ export class SendingUI {
   }
 
   scheduleKeyer() {
-    if (this.keyerFrame!=null || this.backgroundKeyerTimer!=null) return;
-    if (this.backgroundInput && this.suspended) this.backgroundKeyerTimer=setTimeout(()=>this.tickKeyer(),8);
-    else this.keyerFrame=requestAnimationFrame(()=>this.tickKeyer());
+    // Keying follows the next Morse transition independently of screen refresh.
+    // A bug's manual dash has no deadline until the finger lifts.
+    clearTimeout(this.keyerTimer);
+    if (!this.keyer) return;
+    if (!this.keyer.busy) { if (!this.keyTarget) this.showReleasedMatch(); return; }
+    if (!Number.isFinite(this.keyer.due)) return;
+    const delay=Math.max(1,Math.ceil(this.keyer.due-performance.now()));
+    this.keyerTimer=setTimeout(()=>this.tickKeyer(),delay);
   }
 
   tickKeyer() {
-    this.keyerFrame=null; this.backgroundKeyerTimer=null;
-    if (!this.usable() || !this.keyer) return;
+    this.keyerTimer=null;
+    if (!this.keyer || !this.usable()) return;
     this.keyer.advance(performance.now());
-    if (this.keyer.busy) this.scheduleKeyer();
-    else if (!this.keyTarget) this.showReleasedMatch();
+    this.scheduleKeyer();
   }
 
   key(event, down) {
@@ -950,7 +955,7 @@ export class SendingUI {
       const { left, right } = grade.missedGap;
       detail.append(tokens.slice(0,left).join(''), make('mark','missed-gap', tokens[left] + ' ↔ ' + tokens[right]), tokens.slice(right+1).join(''), ' · ' + grade.issue);
     }
-    $('send-feedback').textContent = grade.passed ? this.assisted ? 'Correct. Assisted practice; try the next exercise without the pattern.' : `Correct · ${grade.keyerTimed ? grade.assessed.length ? `spacing ${grade.quality}%` : 'keyer timed' : `timing ${grade.quality}%`} · +${award.xp} XP` : grade.issue;
+    $('send-feedback').textContent = grade.passed ? this.assisted ? 'Correct. Assisted practice; try the next exercise without the pattern.' : `Correct · ${grade.keyerTimed ? grade.assessed.length ? `spacing ${grade.quality}%` : 'keyer timed' : `timing ${grade.quality}%`} · +${award.xp} coins` : grade.issue;
     if (award.credit) $('send-feedback').textContent += ' ' + award.credit;
     $('send-metrics').hidden = false;
     const score = type => { const rows = grade.parts?.filter(p => type === 'marks' ? !p.type.includes('gap') : p.type.includes('gap') && (!grade.keyerTimed || p.type !== 'element gap')) || []; return rows.length ? `${Math.round(100 * rows.reduce((sum, p) => sum + p.score, 0) / rows.length)}%` : '—'; };

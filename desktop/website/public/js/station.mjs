@@ -96,7 +96,7 @@ export class Station extends DeviceSync {
     const station=equipmentSnapshot(p.shack);
     if (!station) return null;
     const body={callsign:p.callsign,generation:row.generation,revision:listing?.revision || 0,station};
-    return JSON.stringify(body)===row.postedEquipment ? null : body;
+    return 'coins:'+JSON.stringify(body)===row.postedEquipment ? null : body;
   }
   achievementChange(row) {
     const p = this.getProfile(), listing = row.listings?.[p.callsign];
@@ -158,7 +158,7 @@ export class Station extends DeviceSync {
     if (!receipt.station) throw Error('The website did not acknowledge the station.');
     this.storage.atomic(()=>{
       this.acceptEquipment(receipt.station);
-      row.postedEquipment=JSON.stringify(body);
+      row.postedEquipment='coins:'+JSON.stringify(body);
     });
     this.onScoresPublished?.();
   }

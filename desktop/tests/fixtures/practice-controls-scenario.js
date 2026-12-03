@@ -14,14 +14,24 @@
   Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});
   window.dispatchEvent(new Event('focus'));
   await nav('practice');
+  await nav('journey');
+  check(!by('practice-weak').disabled,'Needs a weak sound for the focus exercise');
+  by('practice-weak').click();await delay(40);
+  check(by('guidance-dialog').open,'Missing focus introduction');
+  by('guidance-continue').click();await delay(40);
+  check(by('focus-practice').contains(by('practice-workspace')),'Missing focus listening field');
+  by('return-course').click();await delay(50);
+  check(by('practice-workspace').nextElementSibling===q('.rx-dials') && rect(q('.rx-dials')).top>=rect(by('practice-workspace')).bottom-1,'RX dials moved above the field on return');
+  if (by('guidance-dialog').open) by('guidance-dialog').close();
+  await delay(40);
   const rxFrame=rect(q('.receiver')), xp=by('practice-xp');
   const rxTitle=by('receiver-heading'), rxSize=getComputedStyle(rxTitle).fontSize, rxInset=rect(rxTitle).left;
   if(innerWidth<=760) {
     document.body.classList.add('practice-keyboard');
-    check(rect(xp).height>0 && Math.abs(rect(q('main')).top-rect(q('.site-header')).bottom)<2,'Keyboard hides XP or covers the practice workspace');
+    check(rect(xp).height>0 && Math.abs(rect(q('main')).top-rect(q('.site-header')).bottom)<2,'Keyboard hides coins or covers the practice workspace');
     document.body.classList.remove('practice-keyboard');
   }
-  check(!xp.hidden && xp.nextElementSibling===by('open-progress'),'RX XP beside Saved progress');
+  check(!xp.hidden && xp.nextElementSibling===by('open-progress'),'RX coins beside Saved progress');
   change(by('rx-level'),'32');
   if(by('guidance-dialog').open)by('guidance-dialog').close();
   check(profile().settings.courseLevel===32 && by('lab-course-level').value==='32','Direct RX level selection');

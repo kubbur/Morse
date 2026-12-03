@@ -103,16 +103,16 @@ test('MIDI learning stays silent and mapping survives remap, context changes and
 test('resale returns half the actual purchase price in XP, including badge payments, exactly once per acquisition',()=>{
   const initial=sanitizeShack({converted:10000});
   sellBadge(initial,'send-first',1);purchase(initial,['0-0'],2);purchase(initial,['kubbur-paddle'],3);equip(initial,'kubbur-paddle',0,4);
-  const discounted=equipment('kubbur-paddle').price-equipment('0-0').price;
-  assert.equal(resalePrice(initial,'kubbur-paddle'),Math.floor(discounted/2));
+  const paid=equipment('kubbur-paddle').price;
+  assert.equal(resalePrice(initial,'kubbur-paddle'),Math.floor(paid/2));
   const left=structuredClone(initial),right=structuredClone(initial),prior=balances(left,10000);
   assert.ok(sellEquipment(left,'kubbur-paddle',5));assert.ok(sellEquipment(right,'kubbur-paddle',6));
   const joined=mergeShack(left,right);
-  assert.equal(balances(joined,10000).xp,prior.xp+Math.floor(discounted/2));assert.equal(joined.equipped[0].id,'');
+  assert.equal(balances(joined,10000).xp,prior.xp+Math.floor(paid/2));assert.equal(joined.equipped[0].id,'');
   assert.equal(sellEquipment(joined,'kubbur-paddle',7),false);assert.deepEqual(mergeShack(joined,initial).orders,joined.orders);
   assert.equal(resalePrice(joined,'0-0'),Math.floor(equipment('0-0').price/2));
   assert.ok(purchase(joined,['kubbur-paddle'],8));assert.ok(purchase(joined,['0-1'],9));
-  assert.equal(resalePrice(joined,'0-1'),0);assert.ok(sellEquipment(joined,'0-1',10));
+  assert.equal(resalePrice(joined,'0-1'),Math.floor((equipment('0-1').price-equipment('0-0').price)/2));assert.ok(sellEquipment(joined,'0-1',10));
   assert.deepEqual(balances(sanitizeShack(joined),10000),balances(joined,10000));
 });
 test('Shack presence counts across frequencies and increments once per empty-to-occupied transition',()=>{

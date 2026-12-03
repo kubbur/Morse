@@ -1,6 +1,6 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { SyncError } from './sync-store.mjs';
-import { validFrequency, canTransmit, validRhythm, equipment, shackUnlocked, SHACK_UNLOCK_XP, maxStationPrice, speedGroup, limitWpm } from '../public/js/shack-model.mjs';
+import { validFrequency, canTransmit, validRhythm, equipment, stationValue, shackUnlocked, SHACK_UNLOCK_XP, maxStationPrice, speedGroup, limitWpm } from '../public/js/shack-model.mjs';
 
 const fail = (code, message) => { throw new SyncError(code,message); };
 const lease = 45000;
@@ -135,14 +135,14 @@ export class ShackBand {
       return {};
     }
     if (action === 'open') {
-      if (!shackUnlocked(body.lifetimeXP)) fail(403,`The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime XP.`);
+      if (!shackUnlocked(body.lifetimeXP)) fail(403,`The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime coins.`);
       let value=body.invested, keyed=true;
       if (body.equipped!==undefined) {
         const gear=body.equipped;
         if (!Array.isArray(gear) || gear.length!==3 || !gear[1] || !gear[2] ||
             gear.some((id,slot)=>!(slot===0 && id===null) && equipment(id)?.slot!==slot))
           fail(400,'Equip a radio and antenna to receive.');
-        value=gear.reduce((sum,id)=>sum+(equipment(id)?.price || 0),0);
+        value=gear.reduce((sum,id)=>sum+stationValue(id),0);
         keyed=!!gear[0];
       }
       const minimum = keyed ? SHACK_UNLOCK_XP : SHACK_UNLOCK_XP - equipment('0-0').price;

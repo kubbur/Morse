@@ -30,10 +30,12 @@ test('browser offline manifest verifies every practice module and bypasses cloud
     },
     match:async url=>assets.get(url),
   };
-  const self={location:{origin},addEventListener:(name,fn)=>handlers.set(name,fn),clients:{claim:async()=>{}}};
+  let activated=false;
+  const self={skipWaiting:async()=>{assert.ok(assets.size);activated=true;},location:{origin},addEventListener:(name,fn)=>handlers.set(name,fn),clients:{claim:async()=>{}}};
   runInNewContext(worker.toString(),{self,caches:{open:async()=>cache,keys:async()=>[]},Request,URL,fetch:()=>{throw Error('offline');}});
   let task;
   handlers.get('install')({waitUntil:p=>{task=p;}});await task;
+  assert.ok(activated);
   handlers.get('activate')({waitUntil:p=>{task=p;}});await task;
   function load(path,method='GET') {
     let result;
@@ -51,4 +53,26 @@ test('browser offline manifest verifies every practice module and bypasses cloud
   for (const path of ['/api/v2/scores/leaderboard','/move-progress','/move-progress.html','/recover-progress','/healthz','/?token=anything'])
     assert.equal(load(path),undefined);
   assert.equal(load('/api/v2/private/push','POST'),undefined);
+});
+
+test('a verified site update waits for idle, does not reload on first install and checks again on resume',async()=>{
+  const {watchPracticeUpdates}=await import('../website/public/js/practice-update.mjs');
+  const worker=new EventTarget(), doc=new EventTarget(), page=new EventTarget();
+  let reloads=0, checks=0, idle=true;
+  worker.register=async(path,options)=>{
+    assert.equal(path,'/practice-worker.mjs');
+    assert.equal(options.updateViaCache,'none');
+    return {update:async()=>{checks++;}};
+  };
+  await watchPracticeUpdates({worker,doc,page,ready:()=>idle,reload:()=>reloads++});
+  worker.controller={};worker.dispatchEvent(new Event('controllerchange'));
+  assert.equal(reloads,0);
+  page.dispatchEvent(new Event('online'));await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(checks,1);
+  idle=false;worker.controller={};worker.dispatchEvent(new Event('controllerchange'));
+  assert.equal(reloads,0);
+  doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));
+  idle=true;doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));
+  page.dispatchEvent(new Event('online'));
+  assert.equal(reloads,1);
 });

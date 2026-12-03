@@ -28,7 +28,7 @@ export async function fingerprint(raw) {
 }
 export function summary(state) {
   const p = state.profiles.find(p => p.id === state.activeId);
-  return `Listening level ${p.settings.courseLevel} · Sending level ${p.sending.level} · ${p.stats.xp.toLocaleString()} XP`;
+  return `Listening level ${p.settings.courseLevel} · Sending level ${p.sending.level} · ${p.stats.xp.toLocaleString()} coins`;
 }
 export function applyShared(state, shared) {
   const current = state.profiles.find(p => p.id === state.activeId);

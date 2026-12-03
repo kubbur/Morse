@@ -15,7 +15,7 @@ export const STORAGE_KEY = 'morse.progress.v1';
 export const DEFAULT_SETTINGS = Object.freeze({
   level: 1, courseVersion: 3, earReturnLevel: 0, lesson: 'starter', content: 'groups', courseLevel: 1, courseCount: 4, kochCount: 2, custom: 'ETAN',
   wpm: 30, farnsworth: 15, tone: 600, volume: 55, rise: 5, fall: 5,
-  curve: 'smooth', adaptive: true, timingMode: 'adaptive', goal: 10, recallSeconds: 1.5, showMorse: true,
+  curve: 'smooth', adaptive: true, timingMode: 'adaptive', goal: 1000, goalVersion: 2, recallSeconds: 1.5, showMorse: true,
   copyMode: 'flexible', visualSupport: 'auto', track: 'course',
 });
 export const QUICK_LETTER_XP = 2;
@@ -55,7 +55,7 @@ export function sanitizeSettings(input = {}) {
   settings.curve = ['linear', 'exponential'].includes(source.curve) ? source.curve : 'smooth';
   settings.adaptive = source.adaptive !== false;
   settings.timingMode = source.timingMode === 'fixed' ? 'fixed' : 'adaptive';
-  settings.goal = integer(source.goal, 5, 50, 10);
+  settings.goal = source.goalVersion !== 2 && source.goal === 10 ? 1000 : integer(source.goal, 5, 1000, 1000);
   settings.recallSeconds = Math.round(clamp(numeric(source.recallSeconds ?? 1.5), 0.5, 4, 1.5) * 10) / 10;
   settings.showMorse = source.showMorse !== false;
   settings.copyMode = source.copyMode === 'head' ? 'head' : 'flexible';
@@ -271,7 +271,8 @@ export function sanitizeState(input) {
     // totals predating this format remain an unattributed legacy balance.
     profile.credits=Object.fromEntries(Object.entries(safeObject(source.credits)).filter(([key,n])=>
       /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key) && Number.isSafeInteger(n) && n>0 && n<=1e9));
-    if (Math.min(1e9,Object.values(profile.credits).reduce((sum,n)=>sum+n,0))>stats.xp) throw new Error('The result credits exceed the saved XP.');
+    if (Math.min(1e9,Object.values(profile.credits).reduce((sum,n)=>sum+n,0))>stats.xp) throw new Error('The result credits exceed the saved coins.');
+    if (source.shackIntroSeen===true) profile.shackIntroSeen=true;
     if (source.shack) profile.shack = sanitizeShack(source.shack);
     profile.sending = sanitizeSending(source.sending);
     profile.soundVersion = 1;

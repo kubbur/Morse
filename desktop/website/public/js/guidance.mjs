@@ -79,8 +79,8 @@ export function lessonGuidance(learner, { reference = false } = {}) {
     instruction: reference ? '' : 'No letters or spaces. Type along or listen first, then type. Copy three different frequencies correctly within your time goal, alongside the letter meter.',
   });
   if (!reference && !first && !added.length && isEndless(settings)) Object.assign(detail, {
-    title: 'Endless radio', copy: 'Course complete. Copy simulated radio contacts to earn Paragon XP.',
-    instruction: 'Copy five messages to finish each simulated contact. Earn XP toward Paragon ranks, with no final rank. Your sound settings and earned course progress stay saved.', examples: [],
+    title: 'Endless radio', copy: 'Course complete. Copy simulated radio contacts to earn Paragon coins.',
+    instruction: 'Copy five messages to finish each simulated contact. Earn coins toward Paragon ranks, with no final rank. Your sound settings and earned course progress stay saved.', examples: [],
   });
   if (stage?.audioCourse) {
     const sounds = reference ? stage.pool ? [] : [...alphabet, ...signals] : stage.reintroduced ? stage.introducedSounds : [];

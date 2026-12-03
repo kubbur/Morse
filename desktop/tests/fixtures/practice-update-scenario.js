@@ -17,7 +17,7 @@
     scrollTo(0,180);await delay(30);
     check(Math.abs(header.getBoundingClientRect().top)<1 && xp.getBoundingClientRect().height>0 &&
       xp.getBoundingClientRect().right<=innerWidth && q('.main-nav').getBoundingClientRect().bottom<=header.getBoundingClientRect().bottom+1,
-      'Navigation or XP left the viewport in '+v+' at scroll position '+scrollY);
+      'Navigation or coins left the viewport in '+v+' at scroll position '+scrollY);
     scrollTo(0,0);
   }
   for (const theme of ['darker','black','dark']) {

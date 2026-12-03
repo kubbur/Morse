@@ -112,6 +112,7 @@ export function sendingSpeedOnDevice(profile, wpm) {
 export function mergeProgress(baseInput, localInput, remoteInput) {
   const base = syncProfile(baseInput), local = syncProfile(localInput), remote = syncProfile(remoteInput);
   const result = clone(remote);
+  if (local.shackIntroSeen || remote.shackIntroSeen) result.shackIntroSeen=true;
   if (local.shack || remote.shack) result.shack = mergeShack(local.shack, remote.shack);
   result.sending = mergeSending(base.sending, local.sending, remote.sending);
   for (const key of ['callsign', 'leaderboard']) if (!same(base[key], local[key])) result[key] = local[key];

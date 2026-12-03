@@ -25,7 +25,7 @@ export const maxStationPrice = stationPrices.at(-1);
 export const items = tiers.flatMap(([tier, prices, names], level) =>
   names.map((name, slot) => ({ id: `${slot}-${level}`, slot, level, tier, price: prices[slot], originalPrice: originalTiers[level][1][slot], name })));
 const models = [
-  ['kubbur-paddle',0,1,'Kristófer’s 3D-printed paddle','Two printed levers operate tactile switches and a 3.5 mm jack.','https://github.com/kubbur/Morse/tree/main/docs/assembly'],
+  ['kubbur-paddle',0,0,'kubbur.digital 3D-printed paddle','Two printed levers operate tactile switches and a 3.5 mm jack.','https://github.com/kubbur/Morse/tree/main/docs/assembly'],
   ['bencher-by1',0,2,'Bencher BY-1','Twin-lever iambic paddle with a black base.','https://vibroplex.com/contents/en-us/p199.html'],
   ['vibroplex-original',0,3,'Vibroplex Original bug','Semi-automatic mechanical key. The weighted pendulum repeats dots. The operator times each dash by hand.','https://www.vibroplex.com/contents/en-us/p36_Original_Standard.html'],
   ['qrplabs-qmx',1,2,'QRP Labs QMX','Five-band QRP transceiver kit with keyed CW. Band coverage depends on the kit version.','https://qrp-labs.com/qmx'],
@@ -34,10 +34,15 @@ const models = [
 ];
 for (const [id,slot,level,name,spec,url] of models) {
   const [tier,prices] = tiers[level];
-  items.push({id,slot,level,tier,name,price:prices[slot],originalPrice:prices[slot],spec,url});
+  const printed = id==='kubbur-paddle';
+  const item={id,slot,level,tier,name,price:printed ? 500 : prices[slot],originalPrice:printed ? tiers[1][1][0] : prices[slot],spec,url};
+  if (printed) items.unshift(item);
+  else items.push(item);
 }
 const catalog = new Map(items.map(item => [item.id, item]));
 export const equipment = id => catalog.get(id);
+// A low-cost key still completes a Starter station on the slow channel.
+export const stationValue = id => id==='kubbur-paddle' ? tiers[0][1][0] : equipment(id)?.price || 0;
 export const SLOW_CW_CALLING_KHZ = 7026;
 export const speedGroups = [
   {name:'Slow CW', calling:SLOW_CW_CALLING_KHZ, min:8, max:12, tier:0, preference:'morse.shack.slowWpm'},
@@ -53,7 +58,7 @@ export const badgePrice = id => id === 'send-first' ? 35 : id === 'send-ten' ? 7
 const symbols = text => [...alphabet].filter(c => typeof text === 'string' && text.includes(c)).join('');
 const time = n => Number.isSafeInteger(n) && n > 0 && n <= 8640000000000000 ? n : 0;
 // The first Dev release stored a timestamp alone. Each new receipt identifies its price list.
-const orderTime = receipt => time(receipt?.version === 2 ? receipt.at : receipt);
+const orderTime = receipt => time([2,3].includes(receipt?.version) ? receipt.at : receipt);
 const entries = value => Object.entries(value && typeof value === 'object' ? value : {});
 const call = value => typeof value === 'string' && /^[A-Z0-9/]{2,16}$/.test(value);
 export const validRhythm = a => Array.isArray(a) && a.length >= 1 && a.length <= 160 && a.every(p =>
@@ -70,9 +75,15 @@ function tradeHistory(raw) {
     const source = row.kind === 'sell' ? time(row.source) : 0;
     if (row.kind === 'sell' && (!source || source >= row.at)) continue;
     if (key !== [row.kind,row.id,row.at,source].join(':')) continue;
-    result[key] = {kind:row.kind,id:row.id,at:row.at,...(source ? {source} : {})};
+    result[key] = {kind:row.kind,id:row.id,at:row.at,...(source ? {source} : row.version===3 ? {version:3} : {})};
   }
   return result;
+}
+// v1 and v2 orders keep their actual prices, including the old free claims.
+function checkoutPrice(item,owned,version) {
+  const price = i => version===1 ? i.originalPrice : version===2 && i.id==='kubbur-paddle' ? tiers[1][1][0] : i.price;
+  const full=price(item), best=Math.max(0,...owned.filter(i=>i.slot===item.slot).map(price));
+  return version===3 && full<=best ? full : Math.max(0,full-best);
 }
 function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades, acceptedTrades) {
   const accepted = {}, originals = {}, paid = {};
@@ -91,13 +102,12 @@ function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades, 
     }
     if (accepted[id]) continue;
     while (nextSale < sales.length && sales[nextSale].at <= at) issued += sales[nextSale++].amount;
-    const list = typeof e.receipt === 'number' ? 'originalPrice' : 'price';
-    const existing = Object.keys(accepted).map(equipment).filter(i=>i.slot===item.slot);
-    const price = Math.max(0,item[list]-Math.max(0,...existing.map(i=>i[list])));
+    const version = typeof e.receipt==='number' ? 1 : e.receipt?.version ?? e.version ?? 2;
+    const price = checkoutPrice(item,Object.keys(accepted).map(equipment),version);
     const credit = Math.min(price,issued-used), xp = price-credit;
     if (spent-refunds+xp > s.converted) continue;
     if (!e.receipt) acceptedTrades?.add(e);
-    accepted[id] = typeof e.receipt === 'number' ? at : {at,version:2};
+    accepted[id] = version===1 ? at : {at,version};
     if (e.receipt) originals[id] = accepted[id];
     paid[id]=price; spent+=xp; used+=credit;
     peakSpent=Math.max(peakSpent,spent-refunds);
@@ -107,7 +117,7 @@ function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades, 
 export const resalePrice = (s,id) => Math.floor((ledger(s).paid[id] || 0)/2);
 function addTrade(s,kind,id,stamp,source=0) {
   const key=[kind,id,stamp,source].join(':');
-  (s.trades ||= {})[key] = {kind,id,at:stamp,...(source ? {source} : {})};
+  (s.trades ||= {})[key] = {kind,id,at:stamp,...(source ? {source} : {version:3})};
 }
 export function sellEquipment(s,id,at=Date.now()) {
   const item=equipment(id), source=orderTime(s.orders[id]);
@@ -121,8 +131,10 @@ export function sellEquipment(s,id,at=Date.now()) {
 }
 export function balances(s, lifetime) {
   const book=ledger(s), credits=book.credits;
-  const spent=Math.max(0,book.spent-(s?.prepaidXP || 0));
-  return {xp:Math.max(0,lifetime-spent), credits, spent};
+  // One net amount feeds both the wallet and the leaderboard. Old unused
+  // badge proceeds count once, even when no equipment has been purchased.
+  const spent=Math.max(0,book.spent-(s?.prepaidXP || 0))-credits;
+  return {xp:Math.max(0,lifetime-spent), spent};
 }
 export function sanitizeShack(raw = {}) {
   const converted = Math.max(0, Math.min(1e9, Math.floor(Number(raw?.converted) || 0)));
@@ -156,7 +168,7 @@ export function mergeShack(a,b,{combineAccounts=false}={}) {
   const orders = {...(left.originalOrders || left.orders)}, cards = {...left.cards};
   for (const [id,receipt] of entries(right.originalOrders || right.orders)) {
     const previous = orderTime(orders[id]), at = orderTime(receipt);
-    if (!previous || at < previous || (at === previous && receipt.version === 2)) orders[id] = receipt;
+    if (!previous || at < previous || (at === previous && (receipt.version || 1) > (orders[id].version || 1))) orders[id] = receipt;
   }
   for (const [id,card] of entries(right.cards)) cards[id] = {...cards[id], ...card};
   const equipped = slots.map((_,i) => [left.equipped[i],right.equipped[i]].filter(Boolean)
@@ -194,19 +206,18 @@ export function highestPrice(s,slot) {
   return Math.max(0,...items.filter(i => i.slot === slot && s.orders[i.id]).map(i => i.price));
 }
 export const invested = s => slots.reduce((n,_,slot) => n + highestPrice(s,slot),0);
-export const installed = s => slots.reduce((n,_,i)=>n+(equipment(s?.equipped?.[i]?.id)?.price || 0),0);
+export const installed = s => slots.reduce((n,_,i)=>n+stationValue(s?.equipped?.[i]?.id),0);
 export const receiving = s => !!(s?.equipped?.[1]?.id && s?.equipped?.[2]?.id);
 export const stationTier = s => tiers.filter(([,prices])=>installed(s)>=prices.reduce((a,b)=>a+b,0)).at(-1)?.[0];
 export function equipmentSnapshot(s) {
-  if (!s || !Object.keys(s.orders).length && !s.trades) return null;
+  if (!s || !Object.keys(s.orders).length && !s.trades && !s.sold?.length) return null;
   const {orders,equipped,sold,soldAt} = s;
-  return {converted:s.trades ? s.converted : Math.min(s.converted,maxStationPrice), orders,equipped,sold,soldAt:soldAt || {}, ...(s.trades ? {originalOrders:s.originalOrders,trades:s.trades} : {})};
+  return {converted:s.converted, orders,equipped,sold,soldAt:soldAt || {}, ...(s.trades ? {originalOrders:s.originalOrders,trades:s.trades} : {})};
 }
 export function wallet(s, lifetime=s.converted) {
-  const {xp,credits} = balances(s,lifetime);
-  return xp+credits;
+  return balances(s,lifetime).xp;
 }
-export const cost = (s,item) => Math.max(0,item.price-highestPrice(s,item.slot));
+export const cost = (s,item) => checkoutPrice(item,Object.keys(s.orders).map(equipment),3);
 function nextReceipt(s,at) {
   return Math.max(at,1+Math.max(0,...Object.values(s.trades || {}).map(r=>r.at),...Object.values(s.orders).map(orderTime),...Object.values(s.soldAt || {})));
 }
@@ -221,13 +232,16 @@ export function purchase(s, ids, at = Date.now(), lifetime=s.converted) {
   if (!Array.isArray(ids) || !ids.length || !time(at) || !shackUnlocked(lifetime)) return false;
   const order = ids.map(equipment);
   if (order.some(i=>!i) || new Set(order.map(i=>i.slot)).size !== order.length) return false;
-  if (order.reduce((n,i)=>n+cost(s,i),0) > wallet(s,lifetime)) return false;
+  const purchases=order.filter(i=>!s.orders[i.id]);
+  if (!purchases.length) return true;
+  const total=purchases.reduce((n,i)=>n+cost(s,i),0);
+  if (total<=0 || total>wallet(s,lifetime)) return false;
   s.converted = Math.max(s.converted,lifetime);
   const stamp=nextReceipt(s,at);
   for (const item of order) {
     if (s.orders[item.id]) continue;
     if (s.trades) addTrade(s,'buy',item.id,stamp);
-    else s.orders[item.id] = {at:stamp, version:2};
+    else s.orders[item.id] = {at:stamp, version:3};
   }
   if (s.trades) s.orders=ledger(s).orders;
   return true;

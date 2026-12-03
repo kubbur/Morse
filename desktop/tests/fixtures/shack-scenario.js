@@ -48,18 +48,18 @@
   choice.dispatchEvent(new Event('change',{bubbles:true}));if(mac)testPaddleReady();
   check(!q('#nav-shack').hidden,'Returning operator has no Shack tab');
   go('shack');check(view('shack') && q('#nav-shack').getAttribute('aria-current')==='page','Top-bar Shack navigation');
-  go('journey');click('.shack-xp');check(view('shack'),'XP did not open the Shack');
+  go('journey');click('.shack-xp');check(view('shack'),'coins did not open the Shack');
   tab('log');check(q('.empty').textContent.includes('first card'),'QSL wall');
   click('[data-act="progress"]');check(view('journey') && q('#progress-return').textContent.includes('The Shack'),'Missing return from Progress');
   click('#progress-return');check(view('shack') && q('.shack-nav [aria-current]').dataset.id==='log','Return lost the logbook');
   tab('shop');click('[data-act="bundle"]');
-  check(q('.wallet strong').textContent===(8333).toLocaleString()+' XP','Checkout did not debit 5,000 XP');
-  click('[data-act="progress"]');check(q('.shack-xp strong').textContent===(8333).toLocaleString()+' XP','Progress balance');
-  click('#my-operator-profile');check(q('#operator-profile-dialog').open && q('.operator-xp').textContent.includes((13333).toLocaleString()),'Lifetime XP on My profile');
+  check(q('.wallet strong').textContent===(8333).toLocaleString()+' coins','Checkout did not debit 5,000 coins');
+  click('[data-act="progress"]');check(q('.shack-xp strong').textContent===(8333).toLocaleString()+' coins','Progress balance');
+  click('#my-operator-profile');check(q('#operator-profile-dialog').open && q('.operator-xp').textContent.includes((13333).toLocaleString()),'Lifetime coins on My profile');
   check(q('.operator-milestones').textContent.includes('QSL cards') && q('.operator-awards h3').textContent.includes('earned'),'Missing operator achievements');
   click('[data-close="operator-profile-dialog"]');click('#progress-return');
   const learner=()=>testState().profiles[0], startCount=learner().sending.attempts;
-  check(learner().stats.xp===13333,'Checkout changed lifetime XP');
+  check(learner().stats.xp===13333,'Checkout changed lifetime coins');
   tab('air');check(q('.radio-empty') && !q('.instrument'),'Buying a radio equipped it automatically');
   click('.radio-empty [data-id="bench"]');check(qa('[data-inventory] [data-gear]').length===3 && !q('[data-act="buy"]'),'Purchased gear did not enter inventory');
   drag('0-0','.mount[data-slot="0"]');drag('1-0','.mount[data-slot="1"]');click('[data-act="equip"][data-id="2-0"]');
@@ -69,6 +69,16 @@
   tab('air');
   check(q('[data-face="mode"]').textContent==='RX' && q('[data-face="note"]').textContent.includes('equip a Morse key'),'Radio and antenna must receive without a key');
   key('keydown','Space',' ');check(q('[data-face="mode"]').textContent==='RX','Unequipped key transmitted');key('keyup','Space',' ');
+  {
+    const strip=q('.lcd-decoded'), text=q('[data-face="decoded"]'), before=strip.getBoundingClientRect();
+    const footer=q('.lcd-foot').getBoundingClientRect().top;
+    text.textContent='CQ CQ CQ DE TF3KBR TF3KBR 599 599 73 K';
+    const range=document.createRange();range.selectNodeContents(text);
+    const line=range.getBoundingClientRect();
+    check(Math.abs(footer-q('.lcd-foot').getBoundingClientRect().top)<1 && line.height<=before.height+2,'Long transmission wrapped or moved controls');
+    check(line.right<=before.right+1 && line.right>before.left,'Most recent character is hidden');
+    text.textContent='';
+  }
   let speed=q('#air-speed'); const trainingSpeed=q('#send-wpm'), lessonSettings=learner().sending.settings, listenWpm=learner().settings.wpm, preferred=lessonSettings.wpm;
   click('[data-act="settings"]');check(q('#shack-input-dialog').open && q('#shack-input-body #send-source')===choice,'Existing input controls in popup');
   check(!q('#shack-input-body #send-wpm') && q('.instrument #air-speed')===speed,'Sending speed belongs on the radio');
@@ -273,7 +283,7 @@
   check(q('[data-face="mode"]').textContent==='RX','Locked frequency transmitted');
   if(mac){testPaddleElement(2,880);testPaddleElement(0,1000);}else key('keyup','Space',' ');
   tab('shop');click('[data-act="bundle"]');
-  check(!q('#nav-shack').hidden && q('.wallet strong').textContent==='0 XP','Spending all XP relocked the Shack');
+  check(!q('#nav-shack').hidden && q('.wallet strong').textContent==='0 coins','Spending all coins relocked the Shack');
   tab('bench');
   for(const slot of [0,1,2])click('[data-act="equip"][data-id="'+slot+'-1"]');
   tab('air');check(q('.instrument').dataset.rig==='1' && q('.facehead').textContent.includes('Club transceiver'),'Equipped radio face');
@@ -309,7 +319,7 @@
   check(learner().settings.wpm===listenWpm && learner().sending.settings.wpm===preferred,'Changing groups changed the lesson speeds');
   await closeSpeed(); callOn(7031);
   tab('bench');click('[data-act="equip"][data-id="1-0"]');tab('air');
-  check(q('.instrument').dataset.rig==='0' && q('[data-face="note"]').textContent.includes((13333).toLocaleString()+' XP station'),'Downgrade must change face and frequencies');
+  check(q('.instrument').dataset.rig==='0' && q('[data-face="note"]').textContent.includes((13333).toLocaleString()+' coins to transmit'),'Downgrade must change face and frequencies');
   click('[data-act="progress"]');click('.progress-practice-actions [data-view="send"]');check(view('send'),'Practice sending route');
   go('journey');click('.progress-practice-actions [data-view="practice"]');check(view('practice'),'Practice listening route');
   window.testComplete=true;

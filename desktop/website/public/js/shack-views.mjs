@@ -1,4 +1,4 @@
-import { slots, tiers, items, equipment, assembled, receiving, stationTier, balances, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { slots, tiers, items, equipment, assembled, receiving, stationTier, highestPrice, wallet, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
 import { hissControls } from './shack-radio.mjs';
 import { operatorBadges, validAchievements } from './operator-achievements.mjs';
 import { COURSE_LEVELS } from './lessons.mjs';
@@ -57,7 +57,7 @@ function radioConsole(ui) {
     <div class="facehead"><span class="label">∿ &nbsp; ${rig.name}</span><span class="tiny">1 kHz / step</span></div>
     <div class="face"><div class="lcd"><div class="lcd-top"><span class="lcd-state" data-face="mode">RX</span><span data-face="pace"></span></div>
     <div class="freqline"><strong class="frequency" data-face="frequency"></strong><span class="mhz">MHz</span></div>
-    <output class="lcd-decoded" data-face="decoded" aria-label="Your transmitted Morse"></output><div class="lcd-foot"><span data-face="room"></span><span class="relay-delay" title="Round-trip time to the live CW relay"><span data-face="delay"></span><span class="meter" aria-hidden="true">${'<i></i>'.repeat(11)}</span></span></div></div>
+    <output class="lcd-decoded" aria-label="Your transmitted Morse"><span data-face="decoded"></span></output><div class="lcd-foot"><span data-face="room"></span><span class="relay-delay" title="Round-trip time to the live CW relay"><span data-face="delay"></span><span class="meter" aria-hidden="true">${'<i></i>'.repeat(11)}</span></span></div></div>
     <div class="knobgroup"><div class="knob" role="slider" tabindex="0" aria-label="Tuning knob in kilohertz" aria-valuemin="7020" aria-valuemax="7050"></div>
     <div class="tuneops">${button('−','step','data-step="-1" aria-label="Tune down 1 kHz"','mini')}${button('+','step','data-step="1" aria-label="Tune up 1 kHz"','mini')}</div></div></div>
     <div class="scale"><input type="range" data-dial aria-label="Tune frequency in kilohertz" min="7020" max="7050" step="1" value="${ui.f}">
@@ -84,7 +84,7 @@ export function air(ui) {
 function gearItem(item, mounted, shack) {
   return `<article class="kit" draggable="true" data-gear="${item.id}">
     <div class="portrait">${portrait(item)}</div><span class="label">${item.tier}</span><strong>${esc(item.name)}</strong>
-    ${button(mounted?'Unequip':'Equip',mounted?'unequip':'equip',`data-id="${item.id}" aria-label="${mounted?'Unequip':'Equip'} ${esc(item.name)}"`,'textbtn')}${button('Sell · '+resalePrice(shack,item.id)+' XP','sell-gear',`data-id="${item.id}"`,'textbtn')}</article>`;
+    ${button(mounted?'Unequip':'Equip',mounted?'unequip':'equip',`data-id="${item.id}" aria-label="${mounted?'Unequip':'Equip'} ${esc(item.name)}"`,'textbtn')}${button('Sell · '+resalePrice(shack,item.id)+' coins','sell-gear',`data-id="${item.id}"`,'textbtn')}</article>`;
 }
 export function bench(ui) {
   const s=ui.s, unmounted=items.filter(i=>s.orders[i.id] && s.equipped[i.slot]?.id!==i.id);
@@ -97,11 +97,8 @@ export function bench(ui) {
     </section></div><p class="tiny bench-help">Drag an item to its slot, or use Equip. Drop equipped gear in Inventory to put it away.</p>`;
 }
 export function shop(ui) {
-  const s=ui.s, {xp,credits}=balances(s,ui.xp(ui.p)), money=xp+credits;
-  const payment = price => {
-    const used=Math.min(price,credits), due=price-used;
-    return [used && fmt(used)+' cr',due && fmt(due)+' XP'].filter(Boolean).join(' + ') || '0 XP';
-  };
+  const s=ui.s, money=wallet(s,ui.xp(ui.p));
+  const payment = price => fmt(price)+' coins';
   const shelf=items.filter(item=>item.slot===ui.slot).map(item=>{
     const owned=!!s.orders[item.id], equipped=s.equipped[item.slot]?.id===item.id;
     const price=cost(s,item);
@@ -110,10 +107,10 @@ export function shop(ui) {
         <span class="portrait">${portrait(item)}</span><span class="label">${esc(item.tier)}</span><strong>${esc(item.name)}</strong>
         <span class="inspect">View capabilities <span aria-hidden="true">↗</span></span></button>
       <div class="shelf-checkout">${owned ? `<span class="ownership">${equipped?'Equipped':'Owned'}</span>` :
-        button(price ? `Buy · ${payment(price)}` : 'Claim · 0 XP','buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</div></article>`;
+        button(`Buy · ${payment(price)}`,'buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</div></article>`;
   }).join('');
-  const t=tiers.findIndex((_,level)=>items.some(i=>i.level===level && i.price>Math.max(0,...items.filter(j=>j.slot===i.slot && s.orders[j.id]).map(j=>j.price))));
-  const bundle=t<0?[]:items.filter(i=>!i.spec && i.level===t && !s.orders[i.id] && cost(s,i)>0);
+  const t=tiers.findIndex((_,level)=>items.some(i=>i.level===level && i.price>highestPrice(s,i.slot)));
+  const bundle=t<0?[]:items.filter(i=>!i.spec && i.level===t && !s.orders[i.id] && i.price>highestPrice(s,i.slot));
   const price=bundle.reduce((sum,i)=>sum+cost(s,i),0);
   const badges=ui.badges(ui.p);
   const pitch=[
@@ -122,22 +119,22 @@ export function shop(ui) {
     'Got room for a wire? Pair a dipole with your radio and listen in.',
   ][ui.slot];
   return `<div class="storefront"><header class="store-header"><div class="shopkeeper"><img src="/shopkeeper.png" alt="The Shack shopkeeper at his counter" width="96" height="96"><div><h2>Equipment shop</h2><p>“${pitch}”</p></div></div>
-    <div class="wallet"><div><span class="label">Available XP</span><strong>${fmt(xp)} XP</strong></div><div><span class="label">Badge credits</span><strong>${fmt(credits)} cr</strong></div></div></header>
+    <div class="wallet"><div><span class="label">Available coins</span><strong>${payment(money)}</strong></div></div></header>
     ${bundle.length?`<section class="card bundle"><div class="bundle-art" aria-hidden="true">${bundle.map(portrait).join('')}</div>
       <div class="bundle-info"><span class="label">Equipment set</span><h3>${esc(tiers[t][0])} station</h3><p class="tiny">${bundle.map(i=>esc(i.name)).join(' · ')}</p>
       ${button(`Buy set · ${payment(price)}`,'bundle',`data-tier="${t}" ${price>money?'disabled':''}`,'quiet')}</div></section>`:''}
     <section class="catalog" aria-label="Equipment catalog">
     <nav class="tabs" aria-label="Shop categories">${slots.map((name,i)=>button(name,'category',`data-slot="${i}" ${ui.slot===i?'aria-current="page"':''}`,'')).join('')}</nav>
-    <p class="tiny">An upgrade costs the difference from the best item you own in that slot.</p><div class="inventory-grid">${shelf}</div></section>
-    <section class="card badge-counter"><h2>Badge counter</h2><p class="panel-copy">Sell each badge once. Your achievement stays in Progress.</p>
-    ${badges.map(b=>`<div class="sale"><strong>${esc(b.title)}</strong>${s.sold.includes(b.id)?'<span class="tiny">Sold</span>':button(`Sell · ${badgePrice(b.id)} cr`,'sell',`data-id="${esc(b.id)}"`,'mini')}</div>`).join('') || '<p class="tiny">Earn badges in RX and TX.</p>'}</section></div>`;
+    <p class="tiny">For an upgrade, pay the difference from your most expensive item in that slot. Other purchases cost the full price.</p><div class="inventory-grid">${shelf}</div></section>
+    <section class="card badge-counter"><h2>Badge counter</h2><p class="panel-copy">Sell each badge once for coins. Your achievement stays in Progress.</p>
+    ${badges.map(b=>`<div class="sale"><strong>${esc(b.title)}</strong>${s.sold.includes(b.id)?'<span class="tiny">Sold</span>':button(`Sell · ${badgePrice(b.id)} coins`,'sell',`data-id="${esc(b.id)}"`,'mini')}</div>`).join('') || '<p class="tiny">Earn badges in RX and TX.</p>'}</section></div>`;
 }
 export function logbook(ui) {
   const cards=Object.entries(ui.s.cards).sort((a,b)=>b[1].at-a[1].at);
   const count=qslCount(ui.s);
-  return `<div class="head"><h2>Contact log &amp; QSL wall</h2><span class="tiny">${fmt(count)} collected · ${count ? fmt(count*QSL_XP)+' XP earned' : QSL_XP+' XP per card'}</span></div>
-    <section class="card contact-guide"><h3>Make a two-way contact</h3><p>Tune both stations to the same frequency. One operator sends, and the other replies within 90 seconds of hearing them. Keep both radios on that frequency until the reply goes through. The contact then appears in both Logbooks automatically.</p>
-    <details class="log-help"><summary>How contacts count</summary><p>For example, TF3KBR sends CQ on 7.026 MHz. EA5ABC hears it and keys a reply 20 seconds later. Both receive a QSL worth ${QSL_XP} XP. More replies between those two live sessions use the same card. Signing a card adds a recording.</p><p>Copy the Reykjavík beacon code for one additional QSL per UTC day. The latest 80 recordings appear here. Earlier cards still count toward your total.</p></details></section>
+  return `<div class="head"><h2>Contact log &amp; QSL wall</h2><span class="tiny">${fmt(count)} collected · ${count ? fmt(count*QSL_XP)+' coins earned' : QSL_XP+' coins per card'}</span></div>
+    <section class="card contact-guide"><h3>Make a two-way contact</h3><p>Tune both stations to the same frequency. One operator sends. The other replies within 90 seconds of hearing them. <strong>Even one dit counts.</strong> No callsign or specific message is required. Stay on that frequency until the reply goes through. Both operators automatically get a QSL card worth ${QSL_XP} coins in their logbooks.</p>
+    <details class="log-help"><summary>How contacts count</summary><p>For example, TF3KBR sends CQ on 7.026 MHz. EA5ABC hears it and keys a reply 20 seconds later. The reply goes to the last station heard. Further replies between the same two live sessions use the same card.</p><p>Signing a card is optional. Send your own callsign correctly to add a recording.</p><p>Copy the Reykjavík beacon code for one additional QSL per UTC day. The latest 80 recordings appear here. Earlier cards still count toward your total.</p></details></section>
     ${cards.length ? `<div class="record-grid">${cards.map(([id,c])=>{
       const stamp=new Date(c.at).toISOString();
       return `<article class="card"><div class="ticket ticket-full ${c.beacon?'':'remote'}"><span class="ticket-header">${c.beacon?'BEACON QSL':'TWO-WAY CW'}</span><b>${esc(c.from)}</b><span class="ticket-foot">${frequency(c.f)} MHz · ${c.beacon?'Reykjavík':'To '+esc(ui.call)}</span></div>
@@ -148,12 +145,12 @@ export function logbook(ui) {
 export function operatorProfile({callsign,xp,lifetimeXP,equipped,achievements}) {
   const trophies = validAchievements(achievements);
   return `<p class="operator-call">${esc(callsign)}</p>
-    <div class="operator-xp"><div><span>Current XP</span><strong>${fmt(xp)}</strong></div>
-    <div><span>All-time earned XP</span><strong>${fmt(lifetimeXP)}</strong></div></div>
+    <div class="operator-xp"><div><span>Available coins</span><strong>${fmt(xp)}</strong></div>
+    <div><span>Lifetime coins earned</span><strong>${fmt(lifetimeXP)}</strong></div></div>
     ${trophies ? `<dl class="operator-milestones">
       <div><dt>Listen levels cleared</dt><dd>${achievements.listen}<small> / ${COURSE_LEVELS}</small></dd></div>
       <div><dt>Send levels cleared</dt><dd>${achievements.send}<small> / ${SENDING_LEVELS}</small></dd></div>
-      <div><dt>QSL cards</dt><dd>${fmt(achievements.qsls)}<small> · ${fmt(achievements.qsls*QSL_XP)} XP</small></dd></div></dl>` : ''}
+      <div><dt>QSL cards</dt><dd>${fmt(achievements.qsls)}<small> · ${fmt(achievements.qsls*QSL_XP)} coins</small></dd></div></dl>` : ''}
     <h3>Equipped station</h3><div class="operator-gear">${slots.map((slot,index)=>{
       const item=equipment(equipped?.[index]);
       return `<div><span>${slot}</span>${item ? portrait(item) : ''}<strong>${item ? esc(item.name) : 'Empty slot'}</strong></div>`;

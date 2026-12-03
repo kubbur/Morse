@@ -3,7 +3,7 @@ import { sanitizeCallsign, dayStreak } from '../public/js/progress.mjs';
 import { validSendingXP } from '../public/js/sending.mjs';
 import { balances, equipmentSnapshot, mergeShack, sanitizeShack, QSL_XP } from '../public/js/shack-model.mjs';
 import { SyncError } from './sync-store.mjs';
-import { validAchievements } from '../public/js/operator-achievements.mjs';
+import { operatorBadges, validAchievements } from '../public/js/operator-achievements.mjs';
 
 export const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw new SyncError(status, message); };
@@ -289,6 +289,7 @@ export class ScoreStore {
           fail(400,'Invalid station equipment.');
         const incoming=equipmentSnapshot(sanitizeShack(station));
         if (!incoming) fail(400,'Missing equipment receipts.');
+        if (incoming.sold.some(id=>!operatorBadges.has(id))) fail(400,'Unknown badge sale.');
         return recordStation(s,callsign,incoming);
       }
       if (['listing','visibility','total'].includes(action)) return this.listing(action,key,privateToken,body,publisher);
@@ -321,7 +322,7 @@ export class ScoreStore {
       if (listing) {
         const grant = s.get('SELECT revision FROM legacy_score_grants WHERE publisher=? AND call=?',key,call);
         if (!listing.visible || grant?.revision !== listing.revision) fail(409,'Leaderboard visibility changed. Review your sharing choice.');
-        if (action.startsWith('history')) fail(409,'This callsign already uses total XP.');
+        if (action.startsWith('history')) fail(409,'This callsign already uses total coins.');
       }
       if (action === 'history') {
         if (!exact(body,['generation','xp','id']) || !uuid(body.id) || !Number.isInteger(body.xp) || body.xp<0 || body.xp>1e9) fail(400,'Invalid historical score.');

@@ -17,7 +17,7 @@ const name = prefix + '${version}';
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(name).then(cache => cache.addAll([...files].map(([path,integrity]) =>
     new Request(new URL(path,self.location.origin), { integrity, cache:'reload', credentials:'omit', redirect:'error' })
-  ))));
+  ))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {

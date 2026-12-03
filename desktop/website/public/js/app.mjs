@@ -25,6 +25,7 @@ import { sanitizeFocus, beginFocus, endFocus, focusPhase, focusPrompt, focusProg
 import { LISTENING_GOAL, sanitizeListening, activeListening, queueListening, beginListening, leaveListening, listeningPrompt, checkpointSettings, listeningCheckpoint, guidedListeningPractice } from './by-ear.mjs';
 import { practiceSessions, sessionDuration, recordSessionAnswer } from './sessions.mjs';
 import { SEND_BADGES, earnedSendBadges } from './sending.mjs';
+import { watchPracticeUpdates } from './practice-update.mjs';
 import { RewardEffects } from './rewards.mjs';
 import { SendingUI } from './send-ui.mjs';
 import { CallsignLink } from './callsign-link.mjs';
@@ -641,7 +642,7 @@ function startFocusPractice({ play = true } = {}) {
 
 function restorePracticeWorkspace() {
   const workspace = $('practice-workspace');
-  if (workspace.parentElement === $('focus-practice')) $('empty-practice').before(workspace);
+  if (workspace.parentElement === $('focus-practice')) $('rx-level-row').after(workspace);
   if ($('return-course').parentElement === $('focus-footer')) $('choose-lesson').before($('return-course'));
   $('focus-practice').hidden = true;
   $('focus-footer').hidden = true;
@@ -748,10 +749,31 @@ function characterChips(characters) {
 function canOpenShack() {
   return shackUnlocked(storage.scoreTotal(profile()));
 }
+const shackAccess = new Map();
+let pendingShackIntro;
+function showShackIntro() {
+  const p=profile();
+  if (!pendingShackIntro || pendingShackIntro!==p.id || !canOpenShack() || p.shackIntroSeen ||
+      document.hidden || document.querySelector('dialog[open]')) return;
+  pendingShackIntro=null;
+  p.shackIntroSeen=true;
+  openDialog('shack-unlocked');
+  persist();
+}
+$('explore-shack').addEventListener('click',()=>{
+  finishDialog($('shack-unlocked'),{returnToPractice:false});
+  changeView('shack');
+});
 function updateShackTab() {
   const label = $('practice-xp');
-  label.textContent = governingXP(profile()).toLocaleString() + ' XP';
-  $('nav-shack').hidden = !canOpenShack();
+  label.textContent = governingXP(profile()).toLocaleString() + ' coins';
+  const p=profile(), unlocked=canOpenShack();
+  $('nav-shack').hidden = !unlocked;
+  if (unlocked && shackAccess.get(p.id)===false && !p.shackIntroSeen) {
+    pendingShackIntro=p.id;
+    queueMicrotask(showShackIntro);
+  }
+  shackAccess.set(p.id,unlocked);
 }
 // A modal makes controls outside it inert. Keep the same escape button reachable
 // if a briefing or a course dialog opens while the screen is black.
@@ -826,7 +848,7 @@ function renderControls() {
   $('endless-lock').hidden = profile().endless.unlocked;
   $('koch-control').hidden = settings.lesson !== 'koch';
   $('custom-control').hidden = settings.lesson !== 'custom';
-  $('lesson-detail').textContent = isEndless(settings) ? 'Five messages per simulated contact. Correct copies earn Paragon XP.' : LESSONS.find(lesson => lesson.id === settings.lesson).detail;
+  $('lesson-detail').textContent = isEndless(settings) ? 'Five messages per simulated contact. Correct copies earn Paragon coins.' : LESSONS.find(lesson => lesson.id === settings.lesson).detail;
   const sounds = [...alphabetFor(settings), ...(isGrowingCourse(settings) || isEndless(settings) ? courseStage(settings.courseLevel).prosigns || [] : [])];
   $('lesson-characters').innerHTML = characterChips(sounds);
   $('hint-characters').innerHTML = characterChips(sounds);
@@ -1029,7 +1051,7 @@ function renderPractice() {
       else if (focused) $('answer-feedback').textContent = round.focusComplete ? `Focus complete Back to level ${settings.courseLevel}…` : 'Correct. Next signal…';
       $('answer-feedback').classList.add('success');
       if (round.clean && copyResponses(round).some(ms => ms !== null && ms > responseGoal(p) * 1000)) $('answer-feedback').classList.add('slower');
-      $('result-copy').innerHTML = `<span class="answer-reveal">✓ ${answer}</span><span>· +${round.awarded} XP</span>${round.speedBonus ? `<span class="quick-bonus">(${round.speedBonus} for quick copy)</span>` : ''}`;
+      $('result-copy').innerHTML = `<span class="answer-reveal">✓ ${answer}</span><span>· +${round.awarded} coins</span>${round.speedBonus ? `<span class="quick-bonus">(${round.speedBonus} for quick copy)</span>` : ''}`;
     } else {
       $('answer-feedback').textContent = revealed ? 'Choose Continue when you’re ready.' : 'Answer shown. Enter starts the next signal.';
       $('result-copy').innerHTML = `<span>The signal was</span><span class="answer-reveal">${answer}</span><span>· No points lost</span>`;
@@ -1083,9 +1105,9 @@ function renderPath() {
   }
   if (isEndless(p.settings)) {
     $('path-title').textContent = 'Endless radio';
-    $('mastery-copy').textContent = `${p.endless.xp}/${rankGoal(p.endless.rank)} XP · ${p.endless.contacts} contacts`;
+    $('mastery-copy').textContent = `${p.endless.xp}/${rankGoal(p.endless.rank)} coins · ${p.endless.contacts} contacts`;
     $('mastery-info').setAttribute('aria-label', `${$('mastery-copy').textContent}. Paragon progression.`);
-    $('mastery-info').title = 'Correct copies earn Paragon XP; a contact contains five messages.';
+    $('mastery-info').title = 'Correct copies earn Paragon coins; a contact contains five messages.';
     $('mastery-dots').innerHTML = Array.from({ length: 20 }, (_, index) => `<i${index < p.endless.xp / rankGoal(p.endless.rank) * 20 ? ' class="good"' : ''}></i>`).join('');
     $('level-path').replaceChildren();
     $('level-path').hidden = true;
@@ -1180,14 +1202,14 @@ function renderJourney() {
   $('confusion-pairs').hidden = !pairs.length;
   $('confusion-pairs').innerHTML = pairs.map(pair => `<span class="confusion-pair"><b>${escape(pair.sound)} → ${escape(pair.other)}</b><span>${pair.count} ${pair.count === 1 ? 'mix-up' : 'mix-ups'}</span></span>`).join('');
   $('radio-journey').hidden = !p.endless.unlocked;
-  $('radio-journey-progress').textContent = `Paragon ${p.endless.rank} · ${p.endless.xp}/${rankGoal(p.endless.rank)} XP · ${p.endless.contacts} completed contacts`;
+  $('radio-journey-progress').textContent = `Paragon ${p.endless.rank} · ${p.endless.xp}/${rankGoal(p.endless.rank)} coins · ${p.endless.contacts} completed contacts`;
   const send = progressActivity === 'send';
   $('send-progress-panels').hidden = !send;
   $('listen-progress-panels').hidden = send;
   $('progress-listen').setAttribute('aria-pressed', String(!send));
   $('progress-send').setAttribute('aria-pressed', String(send));
-  $('progress-total').textContent = `${governingXP(p).toLocaleString()} available XP · ${badges.size} badges`;
-  const unlocked = canOpenShack(), lockMessage = `The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime XP`;
+  $('progress-total').textContent = `${governingXP(p).toLocaleString()} available coins · ${badges.size} badges`;
+  const unlocked = canOpenShack(), lockMessage = `The Shack unlocks at ${SHACK_UNLOCK_XP.toLocaleString()} lifetime coins`;
   $('progress-total').disabled = !unlocked;
   $('progress-total').title = unlocked ? 'Open The Shack' : lockMessage;
   const first = { total: 0, clean: 0 }, sendDays = {}, sendingDays = {}, recentDays = {};
@@ -1222,7 +1244,7 @@ function renderJourney() {
   if (progressReturn === 'shack' && !unlocked) progressReturn = 'practice';
   back.dataset.view = progressReturn;
   back.textContent = '← Back to ' + ({practice:'RX',send:'TX',shack:'The Shack',lab:'Settings'}[progressReturn] || 'RX');
-  $('stats-grid').innerHTML = cards.map(([label, value, caption]) => `<article class="card stat-card"><span class="eyebrow">${label}</span><strong>${value}</strong><p>${caption}</p></article>`).join('') + `<button type="button" class="card stat-card shack-xp" data-view="shack" ${unlocked ? '' : 'disabled'}><span class="eyebrow">AVAILABLE XP</span><strong>${governingXP(p).toLocaleString()} XP</strong><span>${unlocked ? 'Open The Shack →' : lockMessage}</span></button>`;
+  $('stats-grid').innerHTML = cards.map(([label, value, caption]) => `<article class="card stat-card"><span class="eyebrow">${label}</span><strong>${value}</strong><p>${caption}</p></article>`).join('') + `<button type="button" class="card stat-card shack-xp" data-view="shack" ${unlocked ? '' : 'disabled'}><span class="eyebrow">AVAILABLE COINS</span><strong>${governingXP(p).toLocaleString()} coins</strong><span>${unlocked ? 'Open The Shack →' : lockMessage}</span></button>`;
   const activity = send ? sendingDays : stats.days;
   const verb = send ? 'sent' : 'copied';
   $('week-unit').textContent = send ? 'Sent signals' : 'Copied signals';
@@ -1238,7 +1260,7 @@ function renderJourney() {
   $('daily-progress').setAttribute('aria-valuetext', `${count} of ${p.settings.goal} signals ${verb} today`);
   $('daily-progress').firstElementChild.style.width = `${Math.min(100, count / p.settings.goal * 100)}%`;
   $('daily-message').textContent = count >= p.settings.goal ? 'Daily goal reached.' : `${p.settings.goal - count} more to reach today’s goal.`;
-  $('xp-count').textContent = `${(send ? p.sending.earned : Math.max(0,p.stats.xp - p.sending.earned)).toLocaleString()} XP`;
+  $('xp-count').textContent = `${(send ? p.sending.earned : Math.max(0,p.stats.xp - p.sending.earned)).toLocaleString()} coins`;
   const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - 6 + index); return { date, count: activity[localDay(date)] || 0 }; });
   const max = Math.max(5, ...days.map(d => d.count));
   $('weekly-chart').innerHTML = days.map(({ date, count }, index) => `<div class="week-day${index === 6 ? ' today' : ''}"><strong>${count}</strong><div class="week-bar" data-count="${count}"></div><span>${date.toLocaleDateString(undefined, { weekday: 'short' })}</span></div>`).join('');
@@ -1340,7 +1362,7 @@ function saveSharing(callsign, enabled, explicit = true) {
 }
 function renderSavedProgress() {
   const p = profile();
-  $('progress-summary').textContent = `Listening: Level ${levelNumber(p.settings)} · Sending: Level ${p.sending.level}/${SENDING_LEVELS} · ${governingXP(p).toLocaleString()} XP`;
+  $('progress-summary').textContent = `Listening: Level ${levelNumber(p.settings)} · Sending: Level ${p.sending.level}/${SENDING_LEVELS} · ${governingXP(p).toLocaleString()} coins`;
   if (deviceSync) renderDeviceSync(deviceSync.status);
   $('storage-note').textContent = window.morseMac ? 'Your progress is saved on this Mac. Sign in to sync it across devices.' :
     'Your progress is saved in this browser. Sign in before clearing site data.';
@@ -1348,22 +1370,22 @@ function renderSavedProgress() {
   const practice = row.practice?.call===p.callsign;
   const legacy = !!(p.callsign && p.leaderboard && !row.listings && !practice);
   $('use-total-xp').hidden = !legacy;
-  $('use-total-xp').textContent = 'Show my total of ' + storage.scoreTotal(p).toLocaleString() + ' XP';
-  $('sharing-label').textContent = practice ? 'Share my practice XP under this callsign' : 'Share my callsign profile on the Morse leaderboard';
+  $('use-total-xp').textContent = 'Show my total of ' + storage.scoreTotal(p).toLocaleString() + ' coins';
+  $('sharing-label').textContent = practice ? 'Share my practice coins under this callsign' : 'Share my callsign profile on the Morse leaderboard';
   $('callsign-help').textContent = practice ? 'RX and TX rounds from this device count toward the existing station. Uncheck to stop sharing rounds from this device.' :
-    legacy ? 'Your earlier choice shares new scores only. Choose below to include all earlier XP, or uncheck to hide your callsign.' :
-    'Your shared profile shows XP, equipped gear, badges, QSL card count and levels cleared. Unchecking hides it when connected.';
+    legacy ? 'Your earlier choice shares new scores only. Choose below to include all earlier coins, or uncheck to hide your callsign.' :
+    'Your shared profile shows coins, equipped gear, badges, QSL card count and levels cleared. Unchecking hides it when connected.';
   renderListingStatus();
   const held = row.listings ? [] : row.previousScores || [];
   $('previous-results').hidden = !held.length;
   if (held.length) {
     const xp = held.reduce((sum,r)=>sum+r.xp,0);
-    $('previous-results-summary').textContent = held.length+' previously unsent results · '+xp.toLocaleString()+' XP for '+p.callsign+'.';
+    $('previous-results-summary').textContent = held.length+' previously unsent results · '+xp.toLocaleString()+' coins for '+p.callsign+'.';
     $('share-previous-results').disabled = !p.leaderboard || !p.callsign;
   }
   const h=row.history;
   $('legacy-scores').hidden=practice || !!row.listings || h?.decision!=='pending';
-  if (h?.decision==='pending' && $('publish-history').hidden) $('legacy-score-summary').textContent=h.xp.toLocaleString()+' XP from the previous desktop app. This stays private until you confirm.';
+  if (h?.decision==='pending' && $('publish-history').hidden) $('legacy-score-summary').textContent=h.xp.toLocaleString()+' coins from the previous desktop app. This stays private until you confirm.';
   if (!identityDirty) {
     $('learner-callsign').value = p.callsign || '';
     $('list-on-leaderboard').checked = p.leaderboard || !p.callsign && !storage.row().foundation && !storage.row().choiceSet;
@@ -1375,13 +1397,13 @@ function renderListingStatus() {
   const intent = row.visibilityQueue?.[0];
   if (row.practice?.call===p.callsign) {
     const pending=row.scores.reduce((sum,result)=>sum+result.xp,0);
-    const board=row.practice.visible ? `${p.callsign} · ${row.practice.xp.toLocaleString()} leaderboard XP` : 'Station hidden';
-    const delivery=p.leaderboard ? (pending ? `${pending.toLocaleString()} XP waiting to upload` : 'Practice shared') : 'Practice sharing off';
+    const board=row.practice.visible ? `${p.callsign} · ${row.practice.xp.toLocaleString()} leaderboard coins` : 'Station hidden';
+    const delivery=p.leaderboard ? (pending ? `${pending.toLocaleString()} coins waiting to upload` : 'Practice shared') : 'Practice sharing off';
     $('listing-state').textContent=deviceSync?.scoreError || row.listingError || `${board} · ${delivery}`;
     return;
   }
   $('listing-state').textContent = deviceSync?.scoreError || row.listingError || (intent ? `Waiting for the website to ${intent.visible ? 'show' : 'hide'} ${intent.call}.` :
-    listing ? listing.visible ? `Visible on the leaderboard · ${balances(p.shack,listing.xp).xp.toLocaleString()} XP${deviceSync?.equipmentChange?.(row) ? ' · station update pending' : ' confirmed'}` : 'Hidden on the leaderboard.' : '');
+    listing ? listing.visible ? `Visible on the leaderboard · ${balances(p.shack,listing.xp).xp.toLocaleString()} coins${deviceSync?.equipmentChange?.(row) ? ' · station update pending' : ' confirmed'}` : 'Hidden on the leaderboard.' : '');
 }
 async function refreshLeaderboard(force = false) {
   if (mac?.syncMode === 'staging') $('leaderboard-title').textContent = 'Local test leaderboard';
@@ -1407,16 +1429,16 @@ async function refreshLeaderboard(force = false) {
     $('leaderboard-rows').innerHTML = result.entries.map(entry => `<tr${entry.callsign === callsign ? ' class="leaderboard-self"' : ''}><td>${entry.rank}</td><th scope="row"><button type="button" class="text-button" data-operator="${escape(entry.callsign)}" aria-haspopup="dialog">${escape(entry.callsign)}</button></th><td>${entry.xp.toLocaleString()}</td><td><span class="leaderboard-streak" aria-label="${entry.streak}-day practice streak">${entry.streak}<span aria-hidden="true">d</span></span></td></tr>`).join('');
     const pendingXP = storage.row(p.id).scores.reduce((sum, score) => sum + score.xp, 0);
     const row = storage.row(p.id), listing = row.listings?.[callsign];
-    const comparison = station ? `${callsign} · #${station.rank} · ${station.xp.toLocaleString()} leaderboard XP` :
-      listing?.visible ? `${callsign} · outside the top 50 · ${balances(p.shack,listing.xp).xp.toLocaleString()} leaderboard XP` :
+    const comparison = station ? `${callsign} · #${station.rank} · ${station.xp.toLocaleString()} leaderboard coins` :
+      listing?.visible ? `${callsign} · outside the top 50 · ${balances(p.shack,listing.xp).xp.toLocaleString()} leaderboard coins` :
       listing?.visible === false ? `${callsign} · hidden` : `${callsign} · outside the displayed rankings`;
     const change = row.visibilityQueue?.find(intent => intent.call === callsign);
-    const status = change ? (change.visible ? ' · Sharing update pending' : ' · Waiting to stop sharing') : !p.leaderboard ? ' · Sharing off' : pendingXP ? ` · ${pendingXP.toLocaleString()} XP waiting to upload` : row.practice?.call===callsign ? ' · Practice shared from this device' : !row.listings ? ' · Only eligible shared results count. You can include earlier XP in Saved progress.' : '';
+    const status = change ? (change.visible ? ' · Sharing update pending' : ' · Waiting to stop sharing') : !p.leaderboard ? ' · Sharing off' : pendingXP ? ` · ${pendingXP.toLocaleString()} coins waiting to upload` : row.practice?.call===callsign ? ' · Practice shared from this device' : !row.listings ? ' · Only eligible shared results count. You can include earlier coins in Saved progress.' : '';
     const shared = station ? station.lifetimeXP ?? station.xp : listing?.visible ? listing.xp : null;
     const earned = storage.scoreTotal(p);
-    const publicTotal = shared == null ? '' : ` · ${shared.toLocaleString()} shared lifetime XP`;
+    const publicTotal = shared == null ? '' : ` · ${shared.toLocaleString()} shared lifetime coins`;
     const spending = station && shared > station.xp ? ' Equipment purchases reduce your leaderboard balance.' : '';
-    $('leaderboard-me').textContent = callsign ? `${comparison}${publicTotal}.${spending} This learner has ${earned.toLocaleString()} lifetime XP · ${governingXP(p).toLocaleString()} available XP${status}` : '';
+    $('leaderboard-me').textContent = callsign ? `${comparison}${publicTotal}.${spending} This learner has ${earned.toLocaleString()} lifetime coins · ${governingXP(p).toLocaleString()} available coins${status}` : '';
     $('leaderboard-message').textContent = result.entries.length ? 'Top 50 stations' : 'No leaderboard entries yet.';
     leaderboardUpdated = Date.now();
   } catch { publicOperators.clear(); $('leaderboard-rows').replaceChildren(); $('leaderboard-message').textContent = 'The leaderboard is offline. Your progress stays saved here.'; }
@@ -1502,7 +1524,7 @@ function renderDeviceSync(status) {
     $('pair-request-title').textContent = `${status.invite.label} wants to connect`;
     $('pair-approval-code').textContent = status.invite.code;
     const mine = localLifetimeXP(profile()), theirs = status.invite.xp;
-    $('pair-score-choice').textContent = `This device has ${mine} XP. The other has ${theirs} XP. Both original profiles are retained. New work is combined. Old counters without result IDs can overlap.`;
+    $('pair-score-choice').textContent = `This device has ${mine} coins. The other has ${theirs} coins. Both original profiles are retained. New work is combined. Old counters without result IDs can overlap.`;
   }
   if (pairingOffer && (!status.invite || status.invite.expiresAt <= Date.now())) {
     pairingOffer = null;
@@ -1957,7 +1979,7 @@ function checkAnswer(event) {
   if (celebrate || earned.length) {
     const kind = celebrate ? round.focusComplete || round.byEarComplete ? 'focus' : 'level' : 'badge';
     const title = celebrate ? round.byEarComplete ? 'Copied by ear' : round.focusComplete ? 'Focus complete' : isEndless(p.settings) ? `Paragon ${p.endless.rank}` : `Level ${levelNumber(p.settings)} mastered` : earned[0].title;
-    const detail = celebrate ? earned.length ? `+ ${earned.map(b => b.title).join(' · ')}` : `+${round.awarded} XP · ${round.focusComplete || round.byEarComplete ? 'Back to your course' : 'Next level coming up'}` : earned.length > 1 ? earned.slice(1).map(b => b.title).join(' · ') : earned[0].description;
+    const detail = celebrate ? earned.length ? `+ ${earned.map(b => b.title).join(' · ')}` : `+${round.awarded} coins · ${round.focusComplete || round.byEarComplete ? 'Back to your course' : 'Next level coming up'}` : earned.length > 1 ? earned.slice(1).map(b => b.title).join(' · ') : earned[0].description;
     rewards.show({ kind, title, detail, icon: celebrate ? 'spark' : earned[0].icon, badges: earned });
   }
 }
@@ -2111,7 +2133,7 @@ $('rx-level').addEventListener('change', event => {
 $('mastery-info').addEventListener('click', () => {
   if (profile().focus?.active) { showLessonGuidance({ reference: true }); return; }
   if (isEndless(profile().settings)) {
-    $('radio-progress').textContent = `Paragon ${profile().endless.rank} · ${profile().endless.xp}/${rankGoal(profile().endless.rank)} XP · ${profile().endless.contacts} completed contacts`;
+    $('radio-progress').textContent = `Paragon ${profile().endless.rank} · ${profile().endless.xp}/${rankGoal(profile().endless.rank)} coins · ${profile().endless.contacts} completed contacts`;
     openDialog('radio-dialog');
     $('radio-done').focus({ preventScroll: true });
     return;
@@ -2340,7 +2362,7 @@ document.addEventListener('visibilitychange', () => {
     if (playing || continuous || nextSignalTimer !== null) stopPlayback({ interrupted: true });
     audio.release();
   }
-  if (!document.hidden) { renderPractice(); showLessonGuidance(); }
+  if (!document.hidden) { renderPractice(); showShackIntro(); showLessonGuidance(); }
 });
 document.addEventListener('focusin', event => {
   queueKeyboardLayout();
@@ -2393,6 +2415,7 @@ $$('dialog').forEach(dialog => {
     else finishDialog(dialog);
   });
   dialog.addEventListener('close', () => {
+    if (pendingShackIntro) queueMicrotask(showShackIntro);
     const handled = handledDialogCloses.get(dialog) || 0;
     if (handled) {
       handledDialogCloses.set(dialog, handled - 1);
@@ -2432,7 +2455,7 @@ shack = new ShackUI({root:$('shack-station'), profile, xp:p=>storage.scoreTotal(
   openInputs:showShackInputs, openProfile:()=>showOperator(),
   badges:p=>[...collectedBadges(p),...earnedSendBadges(p.sending)],
   exchange:(action,body)=>stationFor(profile().id).exchange('shack/'+action,body),
-  award:() => { if (certify(profile())) { persist(); announce('A–Z and 0–9 copied and sent · 300 XP'); } }
+  award:() => { if (certify(profile())) { persist(); announce('A–Z and 0–9 copied and sent · 300 coins'); } }
 });
 render();
 function stationFor(id) {
@@ -2615,7 +2638,7 @@ $('list-on-leaderboard').addEventListener('change', () => {
   const sameCallsign = !!p.callsign && sanitizeCallsign($('learner-callsign').value) === p.callsign;
   identityDirty = !sameCallsign;
   if (enabled && !sameCallsign) {
-    $('callsign-message').textContent = 'Save your callsign to show your total XP.';
+    $('callsign-message').textContent = 'Save your callsign to show your total coins.';
     return;
   }
   try {
@@ -2637,7 +2660,7 @@ $('save-callsign').addEventListener('click', event => pairingAction(event.curren
   const newLegacyIdentity = p.callsign && callsign !== p.callsign && p.leaderboard && !storage.row().listings;
   saveSharing(callsign,listed && !newLegacyIdentity,false);
   identityDirty = false; renderSavedProgress(); leaderboardUpdated = 0;
-  $('callsign-message').textContent = newLegacyIdentity ? 'Callsign saved. Check the sharing box to show its total XP.' : 'Callsign saved.';
+  $('callsign-message').textContent = newLegacyIdentity ? 'Callsign saved. Check the sharing box to show its total coins.' : 'Callsign saved.';
 }));
 $('refresh-leaderboard').addEventListener('click', () => refreshLeaderboard(true));
 $('delete-all-data').addEventListener('click', () => {
@@ -2777,7 +2800,7 @@ $('preview-history').onclick=e=>pairingAction(e.currentTarget,async()=>{
   await deviceSync.flushScores();
   const info=await deviceSync.exchange('scores/history-preview',{generation:row.generation});
   if (info.imported) throw new Error('Historical scores have already been imported for this station.');
-  $('legacy-score-summary').textContent=`Publish up to ${Math.max(0,row.history.xp-info.previous)} historical XP for ${p.callsign}. Existing historical balance: ${info.previous} XP. This can be done once.`;
+  $('legacy-score-summary').textContent=`Publish up to ${Math.max(0,row.history.xp-info.previous)} historical coins for ${p.callsign}. Existing historical balance: ${info.previous} coins. This can be done once.`;
   $('publish-history').dataset.consent=String(row.generation); $('publish-history').hidden=false;
 });
 $('publish-history').onclick=()=>{
@@ -2839,14 +2862,28 @@ const accounts=mountAccounts({
 window.addEventListener('online', () => { void refreshService(); resumeStations(); });
 window.addEventListener('focus', refreshService);
 window.addEventListener('focus', () => { if (deviceSync.meta()) deviceSync.schedule(0); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && deviceSync.meta()) deviceSync.schedule(0); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!mac) void refreshService();
+  if (deviceSync.meta()) deviceSync.schedule(0);
+});
 if (pairingInvitation || initialView === 'progress') { openDialog('progress-dialog'); renderDeviceSync(deviceSync.status); }
 else if (!showCallsignIntro() && !showLessonGuidance()) focusAnswer({ select: profile().round?.completed });
 persist();
 void refreshService();
 resumeStations();
 if (!window.morseMac && navigator.serviceWorker && ['/', '/index.html'].includes(location.pathname)) {
-  navigator.serviceWorker.register('/practice-worker.mjs',{updateViaCache:'none'}).catch(()=>{});
+  watchPracticeUpdates({
+    worker:navigator.serviceWorker, page:window, doc:document,
+    ready:()=>navigator.onLine!==false && !storage.failed && !leavingErasedLearner &&
+      !location.search && !location.hash.startsWith('#account') && linkReady && !linkProcessing &&
+      $('storage-warning').hidden && !document.querySelector('dialog[open]') &&
+      !playing && !continuous && !composing && !nextSignalTimer && !sender?.busy && !sender?.nextTimer &&
+      !sender?.keyer?.busy && !sender?.paddleTouches.size && !shack?.capturing &&
+      view!=='shack' && !($('answer').value && !profile().round?.completed) &&
+      (!storage.row().private || deviceSync.status.synced && !deviceSync.status.waiting),
+    reload:()=>location.reload(),
+  });
 }
 if (view === 'journey') refreshLeaderboard();
 if (loaded.warning) { $('storage-warning').textContent = loaded.warning; $('storage-warning').hidden = false; }

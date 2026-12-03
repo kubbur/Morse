@@ -201,7 +201,10 @@ h2 { font-size: 1.25rem; letter-spacing: -.035em; } h3 { font-size: 1.05rem; }
 @media(max-width:430px){.operator-gear {grid-template-columns:1fr}.operator-gear>div {display:grid;grid-template-columns:minmax(0,1fr) 90px;align-items:center}.operator-gear canvas{grid-column:2;grid-row:1/3}.operator-gear strong{grid-column:1}}
 
 .radio-dials,.air-gear{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.radio-dials .pitch-control{margin:0}
-.lcd-decoded{min-height:1.2em;display:block;font:600 1rem var(--mono);overflow-wrap:anywhere}
+/* Keep the newest marks in view without moving the dial or the paddles. */
+.lcd-decoded{height:1.3em;display:flex;justify-content:flex-end;overflow:hidden;white-space:pre;font:600 1rem/1.3 var(--mono)}
+.lcd-decoded>span{flex:none;min-width:100%;text-align:left}
+#equipment-dialog [data-reference] a{display:inline-flex;margin-block:12px;min-height:44px;text-decoration:none}
 .air-gear{justify-content:space-between}.gear-details{display:grid;gap:4px;justify-items:start;padding:4px;background:transparent;border:0;color:inherit;text-align:left}.gear-details canvas{max-width:130px}
 .shack-status:empty{display:none}
 @media(max-width:700px){.air-gear{display:none}.radio-console .instrument{padding:10px}.radio-console .scale{margin:5px 0}.radio-dials{gap:8px}.radio-dials .pitch-control{gap:4px;font-size:.78rem}.radio-console .radio-note{margin:4px 0}.shack-paddles{margin-top:4px}.radio-console .face{margin-block:4px}.radio-console .transmit{margin-top:4px}.radio-console .frequency{font-size:clamp(2rem,9vw,3rem)}}
