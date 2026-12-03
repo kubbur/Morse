@@ -14,6 +14,7 @@ import { Station } from '../website/public/js/station.mjs';
 import { pairedProgress } from '../website/public/js/initial-merge.mjs';
 import { syncProfile } from '../website/public/js/sync-data.mjs';
 import { Exchange, cookieNames } from '../website/lib/exchange.mjs';
+import { recoverStation } from '../website/lib/station-recovery.mjs';
 import { snapshot,restore } from '../scripts/backup.mjs';
 import { LearnerDB } from '../src/learner-db.mjs';
 import { recordSending } from '../website/public/js/sending.mjs';
@@ -588,6 +589,121 @@ function chooseVisibility(f, visible, call = 'TEST1') {
   });
 }
 const ranks = e => e.scores.request('leaderboard',null,null,{}).entries;
+test('returning Dev stations share queued rounds once and keep their own local progress', async t=>{
+  const e=new Exchange(':memory:'); t.after(()=>e.close());
+  e.scores.callsignPractice=true;
+  const owner=fixture(e);
+  await owner.station.start('Owner',{invite:false});
+  owner.p.stats.xp=99976;
+  chooseVisibility(owner,true); await owner.station.flushScores();
+  assert.equal(ranks(e)[0].xp,99976);
+  let lose=true;
+  const calls=[];
+  const returning=fixture(e,async(action,payload,next)=>{
+    calls.push(action);
+    const reply=await next(action,payload);
+    if(action==='scores/practice'){
+      assert.deepEqual(Object.keys(payload.body).sort(),['callsign','enabled','generation','results','revision']);
+      if(lose){lose=false;throw Error('Lost acknowledgement');}
+    }
+    return reply;
+  });
+  returning.station.canScoreByCallsign=()=>true;
+  chooseVisibility(returning,true); returning.earn(20);
+  chooseVisibility(returning,true);
+  assert.equal(returning.storage.row().scores.length,1,'Saving the same callsign keeps pending practice');
+  await returning.station.flushScores();
+  assert.equal(ranks(e)[0].xp,99996);
+  assert.equal(returning.storage.row().scores.length,1);
+  await returning.station.flushScores();
+  assert.equal(returning.station.scoreError,null);
+  assert.equal(returning.storage.row().scores.length,0);
+  assert.equal(returning.storage.scoreTotal(returning.p),20);
+  assert.equal(returning.storage.row().practice.xp,99996);
+  // The browser can also lose just its publishing cookie and retain its save.
+  delete returning.cookies.scores;
+  for(let i=0;i<27;i++) returning.earn(20);
+  await returning.station.flushScores(); await returning.station.flushScores();
+  assert.equal(ranks(e)[0].xp,100536);
+  assert.equal(returning.storage.row().scores.length,0);
+  assert.ok(!calls.some(action=>['scores/visibility','scores/total','scores/station','scores/achievements'].includes(action)));
+  chooseVisibility(returning,false); await returning.station.flushScores(); await returning.station.observeListing();
+  assert.equal(returning.p.leaderboard,false); assert.equal(ranks(e)[0].xp,100536);
+  assert.equal(e.private.get('SELECT count(*) n FROM saves').n,1);
+  assert.equal(e.private.erase(null,returning.cookies.scores,{requirePublisher:true}).erased,true);
+  assert.equal(ranks(e)[0].xp,100536);
+  assert.equal(e.private.get('SELECT count(*) n FROM saves').n,1);
+  // Older local saves retain their result-only choice and have no listing journal.
+  const legacy=fixture(e); legacy.station.canScoreByCallsign=()=>true;
+  legacy.share(true); legacy.earn(20); await legacy.station.flushScores();
+  assert.equal(ranks(e)[0].xp,100556); assert.equal(legacy.storage.row().scores.length,0);
+  chooseVisibility(owner,false); await owner.station.flushScores();
+  legacy.earn(20); await legacy.station.flushScores();
+  assert.deepEqual(ranks(e),[]); assert.equal(legacy.p.leaderboard,false);
+  assert.equal(legacy.storage.row().practice.xp,0);
+});
+test('linking the actual owner resumes normal profile sharing and its authorized lifetime score', async t=>{
+  const e=new Exchange(':memory:'); t.after(()=>e.close());
+  e.scores.callsignPractice=true;
+  const original=fixture(e), mac=fixture(e);
+  await original.station.start('Web',{invite:false});
+  original.earn(20); chooseVisibility(original,true); await original.station.flushScores();
+  mac.station.canScoreByCallsign=()=>true;
+  mac.p.stats.xp=1500;
+  chooseVisibility(mac,true); mac.earn(20); await mac.station.flushScores();
+  assert.equal(ranks(e)[0].xp,40);
+  const offer=await original.station.start('Web');
+  await mac.station.join(offer.invitation,'Mac');
+  await original.station.approve((await original.station.request('status')).invite.claim);
+  await mac.station.flush(); await mac.station.flushScores(); await mac.station.flushScores();
+  assert.equal(mac.storage.row().practice,undefined);
+  assert.equal(mac.station.scoreError,null);
+  assert.equal(ranks(e)[0].xp,mac.p.stats.xp);
+  assert.ok(ranks(e)[0].xp>=1520);
+});
+test('reconnecting a public station counts queued practice once with either a higher public or higher private XP balance',async t=>{
+  for (const initial of [120,1131642]) await t.test(String(initial),async t=>{
+    const e=new Exchange(':memory:');t.after(()=>e.close());e.scores.callsignPractice=true;
+    const owner=fixture(e);
+    owner.p.stats.xp=99976;chooseVisibility(owner,true);
+    await owner.station.start('Prior owner',{invite:false});await owner.station.flushScores();
+    const gear=owner.p.shack=sanitizeShack();
+    purchase(gear,['0-0','1-0','2-0'],10,99976);equip(gear,'1-0',1,11);
+    await owner.station.flushScores();
+    let lose=false;
+    const f=fixture(e,async(action,payload,next)=>{
+      const result=await next(action,payload);
+      if (action==='scores/practice' && lose) {lose=false;throw Error('Lost acknowledgement');}
+      return result;
+    });
+    f.station.canScoreByCallsign=()=>true;
+    f.p.stats.xp=initial;chooseVisibility(f,true);
+    await f.station.start('New group',{invite:false});await f.station.flushScores();
+    lose=true;f.earn(20);await f.station.flushScores();
+    assert.equal(f.storage.row().scores.length,1);
+    for (let i=0;i<27;i++) f.earn(20);
+    chooseVisibility(f,true);
+    assert.ok(f.storage.row().visibilityQueue[0].coveredThrough);
+    await f.station.flush();
+    const preview=recoverStation(e.private,f.cookies.private,null,null,{callsign:'TEST1'});
+    const before=ranks(e);
+    recoverStation(e.private,f.cookies.private,null,null,{callsign:'TEST1',confirm:true,reference:preview.reference,
+      code:(await owner.station.request('recovery-code')).code});
+    assert.deepEqual(ranks(e),before);
+    for(let i=0;i<6;i++) await f.station.flushScores();
+    assert.equal(f.station.scoreError,null);
+    assert.equal(f.storage.row().scores.length,0);
+    let expected=Math.max(99976,initial)+28*20;
+    assert.equal(ranks(e)[0].lifetimeXP,expected);
+    assert.deepEqual(ranks(e)[0].equipped,[null,'1-0',null]);
+    f.earn(20);await f.station.flushScores();await f.station.flushScores();
+    assert.equal(ranks(e)[0].lifetimeXP,expected+20);
+    assert.throws(()=>e.scores.request('visibility',owner.cookies.scores,owner.cookies.private,
+      {callsign:'TEST1',generation:99,visible:false,revision:1}),/claimed/);
+    assert.equal(e.private.erase(owner.cookies.private,owner.cookies.scores,{requirePrivate:true}).erased,true);
+    assert.equal(ranks(e)[0].lifetimeXP,expected+20);
+  });
+});
 test('QSL XP adds to a higher public practice balance and stays idempotent across retries and consent changes',async t=>{
   const exchange=new Exchange(':memory:'); t.after(()=>exchange.close());
   let lose=false;

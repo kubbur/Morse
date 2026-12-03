@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, configuration } from '../website/server.mjs';
@@ -10,9 +10,11 @@ import { SyncStore } from '../website/lib/sync-store.mjs';
 import { websiteClient, siteOrigin } from '../src/website-client.mjs';
 import { devOrigin, invitationFromLink, serviceOrigin, stagingOrigin } from '../website/public/js/service-origin.mjs';
 import { LearnerDB } from '../src/learner-db.mjs';
+import { channelForBuild, websiteProfileDirectory } from '../src/policy.mjs';
 import { snapshot, restore } from '../scripts/backup.mjs';
 import { newState, STORAGE_KEY } from '../website/public/js/progress.mjs';
 import { PracticeStorage } from '../website/public/js/practice-storage.mjs';
+import { Station } from '../website/public/js/station.mjs';
 import { purchase, sanitizeShack } from '../website/public/js/shack-model.mjs';
 
 const config=configuration({MORSE_MODE:'production',MORSE_PUBLIC_ORIGIN:siteOrigin,MORSE_TRUSTED_PROXY_IP:'192.0.2.3',MORSE_EDGE_IP:'192.0.2.2'});
@@ -68,11 +70,17 @@ test('Stable and Dev isolate the same callsign, private credentials and CW frequ
   const stable = await deployment('stable', siteOrigin, devOrigin);
   const dev = await deployment('dev', devOrigin, siteOrigin);
   const sharedCall = {callsign:'TEST1', generation:1, revision:0, visible:true, marks:{}};
+  assert.equal((await stable('capabilities')).callsignPractice,true);
+  assert.equal((await dev('capabilities')).callsignPractice,true);
+  assert.equal((await stable('capabilities')).stationRecovery,true);
+  assert.equal((await dev('capabilities')).stationRecovery,true);
+  assert.equal((await stable('private/station-recovery',{callsign:'TEST1'})).status,403);
   for (const [call, xp] of [[stable, 350], [dev, 2700]]) {
     assert.equal((await call('scores/session')).status, 200);
     assert.equal((await call('scores/visibility', {...sharedCall, xp})).status, 200);
   }
   assert.equal((await stable('scores/leaderboard')).entries[0].xp, 350);
+  assert.equal((await stable('scores/practice',{callsign:'TEST1',generation:1,revision:1,enabled:true,results:[]})).status,200);
   assert.equal((await dev('scores/leaderboard')).entries[0].xp, 2700);
   const names = cookieNames('operator');
   const stored = prefix => db.db.prepare('SELECT encrypted FROM credentials WHERE id=?').get(prefix + names.scores).encrypted;
@@ -231,6 +239,176 @@ test('upgrade a restored website database, adopt its browser, pair a Mac and con
     try {assert.equal(original.request('status',legacy.setToken,{}).profile.stats.xp,90);}
     finally {original.close();}
   } finally {db.close();e.close();}
+});
+
+test('an upgraded website keeps the original browser as callsign owner when it joins a Mac pairing link',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'morse-dev-upgrade-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const path=join(dir,'website.sqlite'), old=new SyncStore(path);
+  const browserState=newState(), browserProfile=browserState.profiles[0];
+  Object.assign(browserProfile,{callsign:'TEST1',leaderboard:true});
+  browserProfile.stats.xp=99976;
+  const legacy=old.request('identity',null,{profile:browserProfile,callsign:'TEST1',listed:true});
+  const originalDevice=legacy.devices[0].id;
+  old.close();
+  const settings=configuration({MORSE_PUBLIC_ORIGIN:devOrigin,MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,MORSE_EDGE_IP:config.edgeIp});
+  const exchange=new Exchange(path), server=await createApp(settings,{exchange});
+  t.after(()=>{server.close();exchange.close();});
+  const serve=handler(server,[devOrigin]);
+
+  // A same-channel app update reopens the production profile path and both device credentials.
+  const cipher={isAsyncEncryptionAvailable:async()=>true,encryptStringAsync:async s=>Buffer.from(s),
+    decryptStringAsync:async bytes=>({result:Buffer.from(bytes).toString()})};
+  const profilePath=version=>websiteProfileDirectory(dir,'website',channelForBuild(version,true));
+  await mkdir(profilePath('1.1.6-dev.40'));
+  let db=new LearnerDB(join(profilePath('1.1.6-dev.40'),'morse-learners-v2.sqlite'));
+  t.after(()=>db.close());
+  let mac=websiteClient(db.db,cipher,'website',serve,'dev');
+  const call=(action,body={})=>mac(action,{scope:'operator',body});
+  const macProfile=newState().profiles[0];macProfile.callsign='TEST1';macProfile.stats.xp=1131642;
+  const invite=await call('private/start',{profile:macProfile,label:'Mac',profileVersion:2});
+  const macDevice=invite.devices[0].id;
+  await call('scores/session');
+  const owner=()=>exchange.private.get('SELECT owner,creator FROM stations WHERE call=?','TEST1');
+  const oldOwner=owner();
+  assert.match(oldOwner.creator,/^legacy:/);
+  assert.equal((await call('scores/listing',{callsign:'TEST1'})).status,403,'Older builds keep their owner-only listing response');
+  const access=await call('scores/listing',{callsign:'TEST1',includePractice:true});
+  assert.deepEqual(access,{status:200,practiceOnly:true,visible:true,revision:0,xp:99976});
+  const round={id:crypto.randomUUID(),kind:'listen',xp:20,day:new Date().toISOString().slice(0,10)};
+  const batch={callsign:'TEST1',generation:1,revision:0,enabled:true,results:[round]};
+  assert.equal((await call('scores/practice',batch)).xp,99996);
+  const storedCredentials=()=>db.db.prepare('SELECT id,encrypted FROM credentials ORDER BY id').all();
+  const before=storedCredentials();
+  assert.equal(before.length,2);
+  db.close();
+  db=new LearnerDB(join(profilePath('1.1.6-dev.42'),'morse-learners-v2.sqlite'));
+  mac=websiteClient(db.db,cipher,'website',serve,'dev');
+  assert.deepEqual(storedCredentials(),before);
+  assert.equal((await call('private/status')).devices.find(d=>d.current).id,macDevice);
+  assert.equal((await call('scores/practice',batch)).xp,99996);
+  const show={callsign:'TEST1',generation:2,revision:0,visible:true,xp:macProfile.stats.xp,marks:{}};
+  assert.equal((await call('scores/visibility',show)).status,403);
+  assert.deepEqual(owner(),oldOwner);
+
+  // Enter through the ordinary browser pairing flow with only the pre-update website cookie.
+  const cookies=new Map([['__Host-morse_sync',legacy.setToken]]);
+  const memory=new Map(), storage=new PracticeStorage({getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v)});
+  storage.setItem(STORAGE_KEY,JSON.stringify(browserState));
+  const station=new Station({storage:storage.forLearner(browserProfile.id),getProfile:()=>browserProfile,
+    applyProfile:shared=>{Object.assign(browserProfile,shared,{id:browserState.activeId,leaderboard:true});storage.setItem(STORAGE_KEY,JSON.stringify(browserState));},
+    legacyJournal:()=>JSON.stringify({version:1,epoch:legacy.epoch,seq:legacy.seq,base:legacy.profile,revision:legacy.revision}),
+    locks:{request:(_name,fn)=>fn()},ready:()=>true,backup(){},onStatus(){},
+    transport:async(action,{body})=>{
+      const cookie=[...cookies].map(([key,value])=>key+'='+value).join('; ');
+      const response=await postExchange(serve,devOrigin,action,body,cookie);
+      const set=response.headers.get('set-cookie');
+      if (set) cookies.set(...set.split(';')[0].split('='));
+      return response.json();
+    }});
+  station.schedule=station.queueScores=()=>{};
+  await station.join(invite.invitation,'Original browser');
+  const pending=await call('private/status');
+  assert.equal(pending.invite.claim,originalDevice);
+  assert.equal(exchange.private.get('SELECT count(*) AS n FROM saves').n,2);
+  const paired=await call('private/approve',{claim:originalDevice,profileVersion:2});
+  assert.equal(paired.devices.length,2);
+  cookies.delete('__Host-morse_sync');
+  assert.equal((await station.request('status')).devices.find(d=>d.current).id,originalDevice);
+  assert.equal(owner().owner,exchange.private.get('SELECT save_id FROM devices WHERE id=?',macDevice).save_id);
+  assert.equal((await call('scores/visibility',show)).status,200);
+  assert.equal((await call('scores/leaderboard')).entries[0].xp,paired.profile.stats.xp);
+  assert.ok(paired.profile.stats.xp>=macProfile.stats.xp);
+});
+
+test('an already-split legacy browser or its old recovery code reconnects a three-device save without re-pairing',async t=>{
+  for (const proof of ['cookie','code']) await t.test(proof,async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'morse-split-'));
+    t.after(()=>rm(dir,{recursive:true,force:true}));
+    const path=join(dir,'stable.sqlite'), legacy=new SyncStore(path);
+    const callsign='TEST1', original=newState().profiles[0];
+    original.stats.xp=99976;
+    const old=legacy.request('identity',null,{profile:original,callsign,listed:true});
+    legacy.close();
+    const e=new Exchange(path), settings={...config,publicOrigin:siteOrigin,publicHost:new URL(siteOrigin).host,allowedOrigins:[siteOrigin]};
+    const server=await createApp(settings,{exchange:e});
+    t.after(()=>{server.close();e.close();});
+    const serve=handler(server,[siteOrigin]), cookies=cookieNames('operator');
+    const db=new LearnerDB(':memory:'); t.after(()=>db.close());
+    const mac=websiteClient(db.db,{isAsyncEncryptionAvailable:async()=>true,encryptStringAsync:async s=>Buffer.from(s),
+      decryptStringAsync:async b=>({result:b.toString()})},'website',serve,'stable');
+    const call=(action,body={})=>mac(action,{scope:'operator',body});
+    const named=newState().profiles[0]; named.callsign=callsign; named.stats.xp=1131642;
+    const starter=await call('private/start',{profile:named,invite:false,label:'Mac'});
+    const destination=e.private.get('SELECT save_id FROM devices WHERE id=?',starter.devices[0].id).save_id;
+    const oldDevice=e.private.device(old.setToken), oldCookie='__Host-morse_sync='+old.setToken;
+    const originalCode=e.private.request('recovery-code',old.setToken,{}).code;
+    const keeperCode=(await call('private/recovery-code')).code;
+    let browserCookie;
+    for (const label of ['iPhone','Browser']) {
+      const {invitation}=await call('private/start',{profile:named,label:'Mac'});
+      // A pre-fix browser joined without adopting its v1 cookie. This produces the real split.
+      const joined=await postExchange(serve,siteOrigin,'private/join',{profile:newState().profiles[0],label,invitation,profileVersion:2},oldCookie);
+      browserCookie=joined.headers.get('set-cookie').split(';')[0];
+      const pending=(await call('private/status')).invite.claim;
+      assert.notEqual(pending,oldDevice.id);
+      const waiting=await serve(siteOrigin+'/api/v2/private/station-recovery',{method:'POST',redirect:'error',
+        headers:{Origin:siteOrigin,'X-Morse-Sync':'2','Content-Type':'application/json',cookie:browserCookie+'; '+oldCookie},
+        body:JSON.stringify({scope:'operator',body:{callsign}})});
+      assert.equal(waiting.status,403);
+      assert.equal((await call('private/approve',{claim:pending,profileVersion:2})).status,200);
+    }
+    await call('scores/session');
+    const privateRows=()=>[e.private.all('SELECT * FROM saves ORDER BY id'),e.private.all('SELECT * FROM devices ORDER BY id')];
+    const before=privateRows(), group=await call('private/status',{profileVersion:2});
+    assert.equal(group.devices.length,3);
+    assert.equal(before[0].length,2);
+    assert.notEqual(e.private.get('SELECT owner FROM stations WHERE call=?',callsign).owner,destination);
+    assert.equal((await call('scores/leaderboard')).entries[0].xp,99976);
+    const preview=await call('private/station-recovery',{callsign});
+    assert.equal(preview.state,'split');assert.equal(preview.browserProof,false);
+    const confirm={callsign,confirm:true,reference:preview.reference};
+    assert.equal((await call('private/station-recovery',confirm)).status,403);
+    assert.equal((await call('private/station-recovery',{...confirm,code:keeperCode})).status,403);
+    assert.deepEqual(privateRows(),before);
+    if (proof==='code') {
+      assert.equal((await call('private/station-recovery',{...confirm,code:originalCode})).state,'owned');
+    } else {
+      const both=browserCookie+'; '+oldCookie;
+      assert.ok(browserCookie.startsWith(cookies.private+'='));
+      const check=await postExchange(serve,siteOrigin,'private/station-recovery',{callsign},both);
+      assert.equal((await check.json()).browserProof,true);
+      const state=newState(), local=state.profiles[0], values=new Map();
+      const storage=new PracticeStorage({getItem:key=>values.get(key)??null,setItem:(key,v)=>values.set(key,v)});
+      storage.setItem(STORAGE_KEY,JSON.stringify(state));
+      storage.chooseListing(local,callsign,true);
+      const sends=[];
+      const returning=new Station({storage:storage.forLearner(local.id),getProfile:()=>local,locks:{},onStatus(){},
+        canRecoverStation:()=>true,transport:async(action,{body})=>{
+          sends.push(body.confirm===true?'confirm':'check');
+          return (await postExchange(serve,siteOrigin,action,body,both)).json();
+        }});
+      returning.save({version:1,epoch:group.epoch,seq:0,base:group.profile});
+      returning.status.connected=true;
+      local.leaderboard=false;
+      await returning.checkReturningStation();
+      assert.deepEqual(sends,[],'A private-only learner keeps their existing choice');
+      local.leaderboard=true;
+      await returning.checkReturningStation();await returning.checkReturningStation();
+      assert.deepEqual(sends,['check','confirm']);
+    }
+    assert.deepEqual(await call('private/station-recovery',confirm),{state:'owned',visible:true,status:200});
+    assert.deepEqual(privateRows(),before);
+    assert.equal((await call('scores/leaderboard')).entries[0].xp,99976,'Recovery itself preserves the public score');
+    const oldPublisher='old'.padEnd(43,'x');
+    assert.throws(()=>e.scores.request('listing',oldPublisher,old.setToken,{callsign}),/claimed/);
+    assert.equal((await call('scores/visibility',{callsign,generation:1,revision:0,visible:true,xp:group.profile.stats.xp,marks:{}})).status,200);
+    assert.equal((await call('scores/leaderboard')).entries[0].xp,group.profile.stats.xp);
+    assert.equal(e.private.request('status',old.setToken,{}).profile.stats.xp,99976);
+    e.private.erase(old.setToken,null,{requirePrivate:true});
+    assert.equal((await call('scores/leaderboard')).entries[0].xp,group.profile.stats.xp);
+    assert.equal((await call('private/status')).devices.length,3);
+  });
 });
 
 test('first website-capable Mac launch retains its original and requires a choice for accumulated public results',()=>{

@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!server.mjs
+!docs/
+!docs/THIRD-PARTY-LICENSES.md
+!scripts/
+!scripts/backup.mjs
+!lib/
+!lib/**
+!public/
+!public/**

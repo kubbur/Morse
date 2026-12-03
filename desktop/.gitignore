@@ -4,6 +4,7 @@ dist/
 *.log
 .DS_Store
 .env*
+!website/.env.example
 *.pem
 *.key
 *.p12

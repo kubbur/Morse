@@ -2,6 +2,8 @@
 
 Morse includes the listening and sending trainer and a native paddle engine. Download the Apple Silicon or Intel app for macOS 13 or later. [Downloads and setup](https://github.com/kubbur/Morse/releases/latest) · [Release notes](RELEASE.md) · [Browser trainer](https://morse.kubbur.digital/)
 
+With the matching website update, a returning learner can share new RX and TX rounds under a visible callsign. A paired learner can use **Saved progress → Recover leaderboard entry** to reconnect an earlier public profile. The ZIP includes a read-only check for existing installations and instructions for the website operator. [Stable deployment and recovery](website/DEPLOY.md)
+
 ## Run and build
 
 Use Node.js 24. Run these commands from `desktop/` in the repository or `Morse/` in the source ZIP. Mac builds require the Xcode command-line tools.

@@ -6,8 +6,12 @@ import { isIP } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { practiceWorker } from './lib/offline-worker.mjs';
 import { Exchange } from './lib/exchange.mjs';
+import { checkAllStations } from './lib/station-recovery.mjs';
+import { stableOrigin, devOrigin } from './public/js/service-origin.mjs';
 import { SyncStore, SyncError, credential, syncCookie } from './lib/sync-store.mjs';
 import { parseProgressJson } from './public/js/import-validation.mjs';
+
+import webPackage from './package.json' with { type: 'json' };
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const normalizeIp = address => address?.startsWith('::ffff:') ? address.slice(7) : address;
@@ -94,7 +98,15 @@ export async function createApp(config = configuration(), { log = console.warn, 
       `data-move-from="${encodeURIComponent(config.moveFromOrigin)}" data-move-to="${encodeURIComponent(config.publicOrigin)}"`);
     files.set('/move-progress.html', { type: file.type, content: Buffer.from(html) });
   }
-  if (exchange) files.set('/practice-worker.mjs',{content:practiceWorker(files),type:MIME['.mjs']});
+  if (exchange) {
+    exchange.scores.callsignPractice = [stableOrigin,devOrigin].includes(config.publicOrigin);
+    if (exchange.scores.callsignPractice) {
+      const report=exchange.private.transaction(()=>checkAllStations(exchange.private.db,true));
+      if (report.proven.length || report.needsReview.length)
+        log(`Leaderboard recovery checked ${report.checked} entries, reconnected ${report.proven.length}, and flagged ${report.needsReview.length} for review.`);
+    }
+    files.set('/practice-worker.mjs',{content:practiceWorker(files),type:MIME['.mjs']});
+  }
   const store = syncStore || exchange?.private || new SyncStore(config.syncPath);
   const rates = new Map();
   let inflight = 0;
@@ -133,10 +145,14 @@ export async function createApp(config = configuration(), { log = console.warn, 
     }
     if (req.url.startsWith('/api/v2/')) {
       if (!exchange) return reject(404, 'Not found');
+      const recoveryHere=exchange.scores.callsignPractice && req.headers.host===config.publicHost;
+      if (req.url==='/api/v2/private/station-recovery' && !recoveryHere)
+        return reject(404,'Leaderboard recovery is unavailable here.');
       if (req.url === '/api/v2/capabilities') {
         if (req.method !== 'GET') return reject(405, 'Use GET');
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true}));
+        return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true,
+          ...(exchange.scores.callsignPractice ? {callsignPractice:true} : {}),...(recoveryHere ? {stationRecovery:true} : {})}));
       }
       void exchange.handle(req,res); return;
     }
@@ -203,7 +219,7 @@ export async function createApp(config = configuration(), { log = console.warn, 
     try { path = decodeURIComponent(req.url.split('?')[0]); } catch { return reject(400, 'Invalid path'); }
     if (path === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(req.method === 'HEAD' ? undefined : '{"status":"ok","application":"morse","version":"1.0.0"}');
+      return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({status:'ok',application:'morse',version:webPackage.version}));
     }
     const legacyMove = !!previousHost && req.headers.host === previousHost;
     const movePage = path === '/move-progress' || path === '/move-progress.html';

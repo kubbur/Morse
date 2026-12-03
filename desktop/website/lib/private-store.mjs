@@ -6,6 +6,8 @@ import { mergeShack } from '../public/js/shack-model.mjs';
 import { resetLearnerProgress, resetListeningProgress, resetSendingProgress } from '../public/js/progress.mjs';
 import { pairedProgress } from '../public/js/initial-merge.mjs';
 
+import { approvedPairLinks } from './station-audit.mjs';
+
 export class PrivateStore extends SyncStore {
   constructor(path, options) {
     super(path, options);
@@ -117,7 +119,8 @@ export class PrivateStore extends SyncStore {
       if (publisherOwner && publisherOwner !== owner && !erased)
         throw new SyncError(403,'Use a device linked to this private backup to delete it.');
       if (body.requirePublisher && !owner && !erased && !priorPublisherErase &&
-          (!publisher || !this.get('SELECT 1 FROM publishers WHERE key=?',publisher) || this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher)))
+          (!publisher || this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher) ||
+            !this.get('SELECT 1 FROM publishers WHERE key=? UNION ALL SELECT 1 FROM practice_sharing WHERE publisher=? LIMIT 1',publisher,publisher)))
         throw new SyncError(403,'Use the device that shared this leaderboard entry to delete it.');
       const keys = new Set();
       if (publisher && !this.get('SELECT 1 FROM revoked_publishers WHERE key=?',publisher)) keys.add(publisher);
@@ -130,7 +133,7 @@ export class PrivateStore extends SyncStore {
       }
       for (const call of calls) {
         const {creator} = this.get('SELECT creator FROM stations WHERE call=?',call);
-        if (!creator.startsWith('legacy:')) keys.add(creator);
+        if (/^[a-f0-9]{64}$/.test(creator)) keys.add(creator);
         for (const row of this.all('SELECT key FROM publishers WHERE call=? AND enabled=1',call)) keys.add(row.key);
         for (const table of ['score_results','score_listings','score_counters','historical_receipts','original_days','legacy_score_grants','visibility_receipts'])
           this.run('DELETE FROM ' + table + ' WHERE call=?',call);
@@ -138,6 +141,7 @@ export class PrivateStore extends SyncStore {
       }
       for (const key of keys) {
         this.run('INSERT OR IGNORE INTO revoked_publishers VALUES(?)',key);
+        this.run('DELETE FROM practice_sharing WHERE publisher=?',key);
         this.run('INSERT OR REPLACE INTO erasures VALUES(?,?)',key,this.now()+366*86400000);
         this.run('DELETE FROM publishers WHERE key=?',key);
         this.run('DELETE FROM publisher_devices WHERE key=?',key);
@@ -149,11 +153,7 @@ export class PrivateStore extends SyncStore {
         // same transaction its removal follows the paired snapshot, with at most
         // the owner's update in between. Never infer ownership from a callsign.
         const archives = this.all(`WITH RECURSIVE family(id) AS (
-          SELECT ? UNION SELECT r.save_id FROM family
-          JOIN revisions p ON p.save_id=family.id AND p.reason='paired-joining'
-          JOIN revisions r ON r.reason='removed' AND r.raw=p.raw AND
-            (r.id=p.id+1 OR (r.id=p.id+2 AND EXISTS
-              (SELECT 1 FROM revisions u WHERE u.id=p.id+1 AND u.save_id=p.save_id AND u.reason='update')))
+          SELECT ? UNION SELECT edge.child FROM family JOIN (${approvedPairLinks}) edge ON edge.parent=family.id
         ) SELECT id FROM family`,owner);
         this.run('INSERT OR REPLACE INTO erasures SELECT token,? FROM devices WHERE save_id=?',this.now()+366*86400000,owner);
         this.run('DELETE FROM devices WHERE save_id=?',owner);

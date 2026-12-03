@@ -1,3 +1,7 @@
+## What’s new in Morse 1.1.7
+
+The same callsign can credit new listening and sending rounds across Mac and browser sessions. Players with an earlier login or recovery code can reconnect their existing leaderboard entry under **Saved progress**. The matching website checks existing entries for recorded pairing links and keeps a review list for the operator.
+
 ## What’s new in Morse 1.1.6
 
 - **The Shack opens at 5,000 lifetime XP.** That buys a complete starter station. Equip your radio, antenna and key, then open **On air** to listen and send. Better equipment opens more frequencies. Each calling frequency has two open channels on either side for one-to-one practice.

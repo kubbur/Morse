@@ -1,11 +1,10 @@
-import { pairedProgress } from './initial-merge.mjs';
-import { devOrigin, invitationFromLink, serviceOrigin } from './service-origin.mjs';
+import { stableOrigin, devOrigin, invitationFromLink, serviceOrigin } from './service-origin.mjs';
 import { ShackUI } from './shack-ui.mjs';
 import { balances, certify, localLifetimeXP, SHACK_UNLOCK_XP, shackUnlocked } from './shack-model.mjs';
 import { operatorProfile } from './shack-views.mjs';
 import { operatorAchievements } from './operator-achievements.mjs';
 import { drawGear } from './shack-gear.mjs';
-import { syncProfile, mergeProgress } from './sync-data.mjs';
+import { syncProfile } from './sync-data.mjs';
 import { MORSE, PROSIGNS, patternFor, LETTERS, DIGITS, PUNCTUATION, KOCH, envelopeAt, gradeAnswer, normalizeText, supportedCharacters } from './morse.mjs';
 import { LESSONS, CONTENT, COURSE_LETTERS, COURSE_LEVELS, legacyCourseLevel, earCourseLevelFor, courseStage, courseLevelFor, alphabetFor, isGrowingCourse, isEndless, courseFocus, practiceKey, candidatesFor, randomPrompt, transmissionText } from './lessons.mjs';
 import { previousSounds } from './shared-sound.mjs';
@@ -107,6 +106,7 @@ let pairingOffer = null;
 let pairingDevicesKey = '';
 let recoveryBusy = false, recoveryGeneration = 0;
 let recoveryPrompt = false, issuedRecovery = null;
+let entryRecovery = null;
 let leavingErasedLearner = false;
 let identityDirty = false;
 let leaderboardLoading = false;
@@ -114,13 +114,22 @@ let leaderboardRefreshDue = false;
 let leaderboardUpdated = 0;
 const mac = window.morseMac;
 const websiteOrigin = mac ? serviceOrigin(mac.syncMode, mac.buildChannel) : location.origin;
-let service = {privateSync: !mac, scores: !mac, leaderboard: !mac};
+let service = {privateSync: !mac, scores: !mac, leaderboard: !mac, callsignPractice:false};
 async function refreshService() {
-  if (!mac) return;
+  if (!mac && ![stableOrigin,devOrigin].includes(websiteOrigin)) return;
   try {
-    const next = await mac.exchange('capabilities');
-    if (next.status !== 200) return;
-    const newlyAvailable = !service.scores && next.scores;
+    let next;
+    if (mac) {
+      next=await mac.exchange('capabilities');
+      if (next.status!==200) return;
+    } else {
+      const response=await fetch('/api/v2/capabilities',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});
+      if (!response.ok) return;
+      const capabilities=await response.json();
+      const supportsPractice=capabilities.application==='morse' && capabilities.protocol===2 && capabilities.callsignPractice===true;
+      next={...service,callsignPractice:supportsPractice,stationRecovery:supportsPractice && capabilities.stationRecovery===true};
+    }
+    const newlyAvailable = !service.scores && next.scores || !service.callsignPractice && next.callsignPractice;
     service = next;
     if (deviceSync) renderDeviceSync(deviceSync.status);
     if (newlyAvailable) resumeStations();
@@ -1262,10 +1271,13 @@ function renderSavedProgress() {
   $('storage-note').textContent = window.morseMac ? 'Your progress is saved on this Mac. Export a copy to keep it elsewhere.' :
     'Your progress is saved in this browser. Export a copy before clearing site data.';
   const row = storage.row(p.id);
-  const legacy = !!(p.callsign && p.leaderboard && !row.listings);
+  const practice = row.practice?.call===p.callsign;
+  const legacy = !!(p.callsign && p.leaderboard && !row.listings && !practice);
   $('use-total-xp').hidden = !legacy;
   $('use-total-xp').textContent = 'Show my total of ' + storage.scoreTotal(p).toLocaleString() + ' XP';
-  $('callsign-help').textContent = legacy ? 'Your earlier choice shares new scores only. Choose below to include all earlier XP, or uncheck to hide your callsign.' :
+  $('sharing-label').textContent = practice ? 'Share my practice XP under this callsign' : 'Share my callsign profile on the Morse leaderboard';
+  $('callsign-help').textContent = practice ? 'RX and TX rounds from this device count toward the existing station. Uncheck to stop sharing rounds from this device.' :
+    legacy ? 'Your earlier choice shares new scores only. Choose below to include all earlier XP, or uncheck to hide your callsign.' :
     'Your shared profile shows XP, equipped gear, badges, QSL card count and levels cleared. Unchecking hides it when connected.';
   renderListingStatus();
   const held = row.listings ? [] : row.previousScores || [];
@@ -1276,7 +1288,7 @@ function renderSavedProgress() {
     $('share-previous-results').disabled = !p.leaderboard || !p.callsign;
   }
   const h=row.history;
-  $('legacy-scores').hidden=!!row.listings || h?.decision!=='pending';
+  $('legacy-scores').hidden=practice || !!row.listings || h?.decision!=='pending';
   if (h?.decision==='pending' && $('publish-history').hidden) $('legacy-score-summary').textContent=h.xp.toLocaleString()+' XP from the previous desktop app. This stays private until you confirm.';
   if (!identityDirty) {
     $('learner-callsign').value = p.callsign || '';
@@ -1287,6 +1299,13 @@ function renderSavedProgress() {
 function renderListingStatus() {
   const p = profile(), row = storage.row(p.id), listing = row.listings?.[p.callsign];
   const intent = row.visibilityQueue?.[0];
+  if (row.practice?.call===p.callsign) {
+    const pending=row.scores.reduce((sum,result)=>sum+result.xp,0);
+    const board=row.practice.visible ? `${p.callsign} · ${row.practice.xp.toLocaleString()} leaderboard XP` : 'Station hidden';
+    const delivery=p.leaderboard ? (pending ? `${pending.toLocaleString()} XP waiting to upload` : 'Practice shared') : 'Practice sharing off';
+    $('listing-state').textContent=deviceSync?.scoreError || row.listingError || `${board} · ${delivery}`;
+    return;
+  }
   $('listing-state').textContent = deviceSync?.scoreError || row.listingError || (intent ? `Waiting for the website to ${intent.visible ? 'show' : 'hide'} ${intent.call}.` :
     listing ? listing.visible ? `Visible on the leaderboard · ${balances(p.shack,listing.xp).xp.toLocaleString()} XP${deviceSync?.equipmentChange?.(row) ? ' · station update pending' : ' confirmed'}` : 'Hidden on the leaderboard.' : '');
 }
@@ -1318,7 +1337,7 @@ async function refreshLeaderboard(force = false) {
       listing?.visible ? `${callsign} · outside the top 50 · ${balances(p.shack,listing.xp).xp.toLocaleString()} leaderboard XP` :
       listing?.visible === false ? `${callsign} · hidden` : `${callsign} · outside the displayed rankings`;
     const change = row.visibilityQueue?.find(intent => intent.call === callsign);
-    const status = change ? (change.visible ? ' · Waiting to show on the website' : ' · Waiting to hide on the website') : !p.leaderboard ? ' · Sharing off' : pendingXP ? ` · ${pendingXP.toLocaleString()} XP waiting to upload` : !row.listings ? ' · Only eligible shared results count. You can include earlier XP in Saved progress.' : '';
+    const status = change ? (change.visible ? ' · Sharing update pending' : ' · Waiting to stop sharing') : !p.leaderboard ? ' · Sharing off' : pendingXP ? ` · ${pendingXP.toLocaleString()} XP waiting to upload` : row.practice?.call===callsign ? ' · Practice shared from this device' : !row.listings ? ' · Only eligible shared results count. You can include earlier XP in Saved progress.' : '';
     $('leaderboard-me').textContent = callsign ? `${comparison} · ${governingXP(p).toLocaleString()} total XP${status}` : '';
     $('leaderboard-message').textContent = result.entries.length ? 'Top 50 stations' : 'No leaderboard entries yet.';
     leaderboardUpdated = Date.now();
@@ -1353,9 +1372,11 @@ function renderSyncIndicator(status) {
   const button = $('open-progress');
   const linked = status.connected || !!storage.row().private;
   const synced = linked && service.privateSync && navigator.onLine !== false && !storage.failed && status.synced && !status.error && !status.waiting;
-  if (linked) button.dataset.sync = synced ? 'synced' : 'pending';
+  const row=storage.row(), pending=service.callsignPractice && profile().leaderboard && (row.scores.length || row.visibilityQueue?.length);
+  if (linked || pending) button.dataset.sync = synced && !pending ? 'synced' : 'pending';
   else delete button.dataset.sync;
-  const label = linked ? 'Saved progress · ' + (synced ? 'Private progress synced' : 'Private progress not synced') : 'Saved progress';
+  let label = linked ? 'Saved progress · ' + (synced ? 'Private progress synced' : 'Private progress not synced') : 'Saved progress';
+  if (pending) label+=' · Leaderboard update pending';
   button.setAttribute('aria-label',label);
   button.title = label;
 }
@@ -1368,6 +1389,9 @@ function renderDeviceSync(status) {
   const syncMessage = linkUnavailable ? 'Website unavailable · saved on this device' : status.message;
   if ($('sync-status').textContent !== syncMessage) $('sync-status').textContent = syncMessage;
   const linked = available && status.connected && !status.waiting;
+  const call=profile().callsign;
+  $('entry-recovery').hidden=!(service.stationRecovery && linked && call);
+  if (entryRecovery && ($('entry-recovery').hidden || entryRecovery.id!==profile().id || entryRecovery.call!==call)) clearEntryRecovery();
   $('station-recovery').disabled = !linked || recoveryBusy;
   $('pair-entry').hidden = !available;
   $('pair-devices').textContent = linked ? 'Pair another device' : 'Enable private sync';
@@ -1417,6 +1441,72 @@ function renderDeviceSync(status) {
 function deviceLabel() {
   return /iPhone/i.test(navigator.userAgent) ? 'iPhone' : /iPad/i.test(navigator.userAgent) || /Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : /Android/i.test(navigator.userAgent) ? 'Android' : /Macintosh/i.test(navigator.userAgent) ? 'Mac' : /Windows/i.test(navigator.userAgent) ? 'Computer' : 'Browser';
 }
+
+function clearEntryRecovery() {
+  entryRecovery=null;
+  $('entry-options').hidden=true;
+  $('entry-old-code').value='';
+  $('entry-feedback').textContent='';
+  $('entry-reference').textContent='';
+}
+
+function updateEntryConfirmation() {
+  $('confirm-entry').disabled=$('inspect-entry').disabled || !entryRecovery ||
+    !entryRecovery.browserProof && !/^[\w-]{32}$/.test($('entry-old-code').value.trim());
+}
+
+async function checkLeaderboardEntry(confirm) {
+  const station=deviceSync, {id,callsign}=profile(), generation=recoveryGeneration;
+  const current=()=>station===deviceSync && id===profile().id && callsign===profile().callsign &&
+    generation===recoveryGeneration && $('progress-dialog').open && !$('entry-recovery').hidden;
+  const inspect=$('inspect-entry'), submit=$('confirm-entry');
+  if (inspect.disabled || !current()) return;
+  const body={callsign};
+  if (confirm) {
+    if (submit.disabled || !entryRecovery || entryRecovery.call!==callsign || entryRecovery.id!==id) return;
+    const code=$('entry-old-code').value.trim();
+    Object.assign(body,{confirm:true,reference:entryRecovery.reference},code ? {code} : {});
+    $('entry-old-code').value='';
+    $('entry-feedback').textContent='';
+  } else clearEntryRecovery();
+  inspect.disabled=submit.disabled=true;
+  try {
+    const result=await station.exchange('private/station-recovery',body);
+    if (!current()) return;
+    if (result.state==='unlisted') {
+      clearEntryRecovery();
+      $('entry-feedback').textContent='There is no leaderboard entry for '+callsign+'.';
+      return;
+    }
+    if (result.state==='owned') {
+      clearEntryRecovery();
+      $('entry-feedback').textContent=callsign+' belongs to this paired save.';
+      await station.observeListing().catch(()=>{});
+      station.changedScoresOnReconnect();
+      leaderboardUpdated=0;
+      if (current()) renderSavedProgress();
+      return;
+    }
+    if (result.state!=='split' || !/^[a-f0-9]{24}$/.test(result.reference)) throw Error('The website could not check this entry.');
+    entryRecovery={call:callsign,id,reference:result.reference,browserProof:result.browserProof===true};
+    $('entry-effect').textContent=callsign+' belongs to an earlier save. Reconnecting gives your paired devices control of its existing entry. Both saves keep their private progress and devices. '+
+      (result.visible ? 'Devices with leaderboard sharing on can then publish this save’s full XP, gear and badges.' : 'The entry will stay hidden until you choose to share it.');
+    $('entry-proof').hidden=result.browserProof;
+    $('entry-reference').textContent=result.reference;
+    $('entry-feedback').textContent=result.browserProof ? 'This browser still has the original station login.' : '';
+    $('entry-options').hidden=false;
+  } catch (error) {
+    if (current()) {
+      if (error.status===409) clearEntryRecovery();
+      $('entry-feedback').textContent=error.message || 'Could not check the leaderboard entry.';
+    }
+  } finally { inspect.disabled=false; updateEntryConfirmation(); }
+}
+
+$('inspect-entry').onclick=()=>checkLeaderboardEntry(false);
+$('confirm-entry').onclick=()=>checkLeaderboardEntry(true);
+$('entry-old-code').addEventListener('input',updateEntryConfirmation);
+$('progress-dialog').addEventListener('close',clearEntryRecovery);
 
 async function pairingAction(button, action) {
   if (button.disabled) return;
@@ -2389,7 +2479,16 @@ function stationFor(id) {
   if (learnerStations.has(id)) return learnerStations.get(id);
   const local = () => state.profiles.find(p => p.id === id);
   const station = new Station({
-    mac, canPublish: () => service.scores, canSync: () => service.privateSync, storage: storage.forLearner(id), getProfile: local,
+    mac, canPublish: () => service.scores, canSync: () => service.privateSync, canScoreByCallsign: () => service.callsignPractice,
+    canRecoverStation: () => service.stationRecovery,
+    storage: storage.forLearner(id), getProfile: local,
+    legacyJournal: mac ? undefined : () => {
+      if (state.profiles.length>1) {
+        const original=storage.storage.getItem(STORAGE_KEY+'.before-unified-v1');
+        if (!original || JSON.parse(original).activeId!==id) return undefined;
+      }
+      return storage.storage.getItem('morse.devices.v1');
+    },
     ready: () => !!local() && (id !== state.activeId || !shack?.capturing && !playing && !continuous && !composing && !sender?.busy && !sender?.nextTimer && !$$('dialog').some(d => d.open && !['progress-dialog', 'callsign-intro-dialog'].includes(d.id) && !(d === $('guidance-dialog') && focusCardOpen()))),
     applyProfile(shared, options) {
       if (id === state.activeId) return acceptSyncedProfile(shared, options);
@@ -2510,8 +2609,7 @@ $('confirm-delete-data').addEventListener('click', async event => {
 $('pair-devices').addEventListener('click', event => pairingAction(event.currentTarget, async () => {
   const invite = deviceSync.status.connected;
   const dialogGeneration = recoveryGeneration;
-  const adopted = !mac && !invite && await adoptWebsiteProfile();
-  const result = adopted ? await deviceSync.flush() : await deviceSync.start(deviceLabel(), { invite });
+  const result = await deviceSync.start(deviceLabel(), { invite });
   if (!invite) {
     if (dialogGeneration !== recoveryGeneration || !$('progress-dialog').open || !deviceSync.status.connected) return;
     recoveryPrompt = true;
@@ -2549,31 +2647,6 @@ $('sync-devices').addEventListener('click', event => {
   const button = event.target.closest('[data-disconnect]');
   if (button) pairingAction(button, () => deviceSync.disconnect(button.dataset.disconnect));
 });
-async function adoptWebsiteProfile() {
-  // The old HttpOnly browser credential can prove ownership when sync is explicitly enabled.
-  let result;
-  try { result = await deviceSync.request('adopt'); }
-  catch (error) { if (error.status === 403) return false; throw error; }
-  deviceSync.backup();
-  let previous;
-  try { previous=JSON.parse(storage.storage.getItem('morse.devices.v1')); } catch { /* Missing legacy baseline. */ }
-  const current=syncProfile(profile());
-  let baseline=previous?.epoch===result.epoch ? previous.base : null;
-  if (baseline && previous.pending && previous.pending.seq<=result.seq) baseline=previous.pending.profile;
-  const merged=baseline ? mergeProgress(baseline,current,result.profile)
-    : pairedProgress(result.profile,current,result.profile,storage.row().foundation || current).profile;
-  storage.atomic(()=>{
-    if (!previous?.replacement && !previous?.pending) acceptSyncedProfile(merged);
-    const meta = {version:1,base:result.profile,epoch:result.epoch,seq:result.seq,revision:result.revision};
-    if (previous?.replacement || previous?.pending) {
-      // Continue the device's original sequence. Lost acknowledgements are idempotent.
-      // The existing journal also retains the baseline used by offline imports and resets.
-      deviceSync.save(previous);
-    } else deviceSync.save(meta);
-  });
-  deviceSync.schedule(0);
-  return true;
-}
 let pendingRecovery = null;
 $('recover-replace').onclick=e=>pairingAction(e.currentTarget,async()=>{
   if (!pendingRecovery) return;

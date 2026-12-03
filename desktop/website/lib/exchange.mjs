@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { PrivateStore } from './private-store.mjs';
+import { recoverStation } from './station-recovery.mjs';
 import { ScoreStore, digest } from './score-store.mjs';
 import { SyncError, credential } from './sync-store.mjs';
 import { parseProgressJson } from '../public/js/import-validation.mjs';
@@ -8,8 +9,8 @@ import { ShackBand } from './shack-band.mjs';
 
 export const actions = new Set([
   ...['open','poll','feed','probe','edges','send','sign','signatures','leave'].map(a=>'shack/'+a),
-  ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','adopt','erase'].map(a=>'private/'+a),
-  ...['session','listing','visibility','total','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
+  ...['status','start','join','approve','cancel','push','disconnect','recovery-code','recover','station-recovery','adopt','erase'].map(a=>'private/'+a),
+  ...['session','listing','visibility','total','practice','station','achievements','consent','prepare','submit','leaderboard','history','history-preview'].map(a=>'scores/'+a),
 ]);
 export function cookieNames(scope) {
   if (typeof scope !== 'string' || !/^[\w-]{1,80}$/.test(scope)) throw new SyncError(400,'Invalid learner.');
@@ -29,9 +30,10 @@ export class Exchange {
       const route = req.url.slice('/api/v2/'.length);
       const [kind,action] = route.split('/');
       if (!actions.has(route)) throw new SyncError(404,'Unknown operation.');
+      if (route==='private/station-recovery' && !this.scores.callsignPractice) throw new SyncError(404,'Leaderboard recovery is unavailable here.');
       if (req.method!=='POST' || req.headers['x-morse-sync']!=='2' || req.headers['sec-fetch-site']==='cross-site') throw new SyncError(403,'Forbidden.');
       if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) throw new SyncError(415,'JSON required.');
-      const limit=kind==='private' ? 3100000 : 16000;
+      const limit=route==='private/station-recovery' ? 2048 : kind==='private' ? 3100000 : 16000;
       const length=Number(req.headers['content-length']);
       if (!Number.isSafeInteger(length) || length<2 || length>limit || req.headers['transfer-encoding']) throw new SyncError(413,'Invalid request size.');
       const chunks=[]; let size=0;
@@ -65,11 +67,12 @@ export class Exchange {
       const minute=Math.floor(Date.now()/60000);
       if (minute!==this.minute) { this.minute=minute; this.counts.clear(); }
       // Bound anonymous pairing attempts as well as requests with valid credentials.
-      const budget=['recover','join','start','session','recovery-code'].includes(action) ? 'pairing' : 'all';
+      const budget=['recover','join','start','session','recovery-code','station-recovery'].includes(action) ? 'pairing' : 'all';
       const count=(this.counts.get(budget)||0)+1;
       this.counts.set(budget,count);
       if (count>(budget==='pairing'?180:2400)) throw new SyncError(429,'Please retry in a minute.');
       const result=route==='scores/session' ? { ready:true,...(!token ? {setToken:randomBytes(32).toString('base64url')} : {}) }
+        : route==='private/station-recovery' ? recoverStation(this.private,token,cookie(names.scores),legacy,body)
         : route==='private/adopt' ? this.private.adopt(token,legacy)
         : route==='private/erase' ? this.private.erase(token,cookie(names.scores),body,legacy)
         : kind==='scores' ? this.scores.request(action,token,owner || legacy,body) : this.private.request(action,token,body);
