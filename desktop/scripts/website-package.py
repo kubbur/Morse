@@ -25,7 +25,7 @@ for name in ("package.json", "package-lock.json", ".env.example", ".dockerignore
     files[name] = root / "website" / name
 files["docs/THIRD-PARTY-LICENSES.md"] = root / "website/THIRD-PARTY-LICENSES.md"
 files["server.mjs"] = root / "website/server.mjs"
-files["scripts/backup.mjs"] = root / "scripts/backup.mjs"
+files["scripts/backup.mjs"] = root / "website/scripts/backup.mjs"
 manifest = json.loads((root / "website-manifest.json").read_text())
 for name, expected in manifest.items():
     path = root / "website" / name

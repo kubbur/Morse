@@ -7,6 +7,7 @@ import { isIP } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { practiceWorker } from './lib/offline-worker.mjs';
 import { Exchange } from './lib/exchange.mjs';
+import { migrateLegacyCallsigns } from './lib/legacy-callsigns.mjs';
 import { devOrigin } from './public/js/service-origin.mjs';
 import { SyncStore, SyncError, credential, syncCookie } from './lib/sync-store.mjs';
 import { parseProgressJson } from './public/js/import-validation.mjs';
@@ -103,6 +104,10 @@ export async function createApp(config = configuration(), { log = console.warn, 
   }
   const store = syncStore || exchange?.private || new SyncStore(config.syncPath);
   if (config.accounts && exchange) exchange.accounts = new Accounts(store,config.accounts);
+  if (exchange && config.publicOrigin===devOrigin && config.syncPath) {
+    const migration=await migrateLegacyCallsigns(exchange.private,config.syncPath);
+    if (migration) log('Dev historical callsign migration '+JSON.stringify(migration));
+  }
   const rates = new Map();
   let inflight = 0;
   function allowed(key, limit) {

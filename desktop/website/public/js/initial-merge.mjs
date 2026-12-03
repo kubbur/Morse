@@ -1,5 +1,6 @@
 import { newProfile } from './progress.mjs';
 import { syncProfile, mergeProgress, legacyXP, creditTotal } from './sync-data.mjs';
+import { mergeShack } from './shack-model.mjs';
 
 // Legacy exports lack result IDs. Preserve each original separately. The
 // common part of each lifetime counter can only be bounded, not attributed.
@@ -54,6 +55,7 @@ export function pairedProgress(left, right, leftFoundation, rightFoundation) {
   const foundation = initialMerge(l || empty,r || empty);
   const withLeft = mergeProgress(l,left,foundation);
   const profile = mergeProgress(r,right,withLeft);
+  if (left.shack || right.shack) profile.shack=mergeShack(left.shack,right.shack,{combineAccounts:true});
   profile.stats.mastery=currentRecords(profile.stats.mastery,left.stats.mastery,right.stats.mastery,'mastered');
   profile.listening.records=currentRecords(profile.listening.records,left.listening.records,right.listening.records,'passed');
   profile.sending.records=currentRecords(profile.sending.records,left.sending.records,right.sending.records,'mastered');

@@ -31,7 +31,7 @@ export class CallsignLinks {
       : publisher && s.get('SELECT 1 FROM callsign_publisher_confirmations WHERE key=?',publisher);
     const incoming = device && s.get(`SELECT r.id,r.call,r.label,r.code,
         (SELECT count(*) FROM devices WHERE save_id=r.source_group) AS sourceDevices
-      FROM callsign_requests r WHERE r.target=? AND r.expires>? AND r.approved_by IS NULL AND r.declined=0
+      FROM callsign_requests r WHERE r.target=? AND r.expires>? AND r.approved_by IS NULL AND r.redeemed IS NULL AND r.declined=0
       ORDER BY r.expires,r.id LIMIT 1`,device.save_id,s.now());
     return {done:!!done, recognized:!!device, callsign:device ? JSON.parse(s.save(device).profile).callsign : '', incoming:incoming || null};
   }
@@ -54,6 +54,8 @@ export class CallsignLinks {
     const sourceCall = device && JSON.parse(s.save(device).profile).callsign;
     this.mark(device,publisher);
     if (sourceCall && sourceCall!==call) return {state:'different',listed:false};
+    if (sourceCall===call && s.get("SELECT 1 FROM sqlite_schema WHERE name='legacy_callsign_groups' AND type='table'") &&
+        s.get('SELECT 1 FROM legacy_callsign_groups WHERE save_id=? AND call=?',device.save_id,call)) return {state:'recognized',listed};
     const target = this.target(call,device,entry);
     if (target) {
       const prior = s.get('SELECT * FROM callsign_requests WHERE id=?',id);
@@ -130,16 +132,16 @@ export class CallsignLinks {
       if (body.op==='poll') {
         if (!request) return {state:'waiting',code:displayCode(id)};
         if (request.declined) return {state:'closed'};
-        return {state:request.approved_by ? 'approved' : 'waiting',code:request.code};
+        return {state:request.redeemed || request.approved_by ? 'approved' : 'waiting',code:request.code};
       }
       if (body.op!=='finish') fail(400,'Unknown callsign link action.');
-      if (!request?.approved_by) fail(403,'Approve this request on a linked device first.');
-      if (request.redeemed) {
+      if (request?.redeemed) {
         const joined=s.device(request.source_device ? credential : issuedToken(body.ticket));
         if (!joined || joined.id!==request.redeemed || joined.save_id!==request.target || device && device.id!==joined.id)
           fail(409,'The saved device connection changed.');
         return {...s.snapshot(joined),...(!current ? {setToken:request.source_device ? credential : issuedToken(body.ticket)} : {})};
       }
+      if (!request?.approved_by || request.declined) fail(403,'Approve this request on a linked device first.');
       const approver=s.get('SELECT * FROM devices WHERE id=? AND save_id=?',request.approved_by,request.target);
       const entry=this.entry(request.call);
       const approvedCall=approver && JSON.parse(s.save(approver).profile).callsign;

@@ -74,10 +74,10 @@ function tradeHistory(raw) {
   }
   return result;
 }
-function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades) {
+function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades, acceptedTrades) {
   const accepted = {}, originals = {}, paid = {};
   const sales = (s?.sold || []).map(id => ({at:time(s?.soldAt?.[id]),amount:badgePrice(id)})).sort((a,b)=>a.at-b.at);
-  let issued=0, used=0, spent=0, refunds=0, nextSale=0;
+  let issued=0, used=0, spent=0, refunds=0, nextSale=0, peakSpent=0;
   const events = entries(orders).filter(([id,r])=>catalog.has(id) && orderTime(r))
     .map(([id,receipt])=>({id,at:orderTime(receipt),receipt,kind:'buy'}));
   events.push(...Object.values(trades || {}));
@@ -86,6 +86,7 @@ function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades) 
     const {id,at} = e, item = catalog.get(id);
     if (e.kind === 'sell') {
       if (orderTime(accepted[id]) !== e.source) continue;
+      acceptedTrades?.add(e);
       refunds += Math.floor(paid[id]/2); delete accepted[id]; delete paid[id]; continue;
     }
     if (accepted[id]) continue;
@@ -95,11 +96,13 @@ function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades) 
     const price = Math.max(0,item[list]-Math.max(0,...existing.map(i=>i[list])));
     const credit = Math.min(price,issued-used), xp = price-credit;
     if (spent-refunds+xp > s.converted) continue;
+    if (!e.receipt) acceptedTrades?.add(e);
     accepted[id] = typeof e.receipt === 'number' ? at : {at,version:2};
     if (e.receipt) originals[id] = accepted[id];
     paid[id]=price; spent+=xp; used+=credit;
+    peakSpent=Math.max(peakSpent,spent-refunds);
   }
-  return {orders:accepted, originals, paid, spent:spent-refunds, credits:sales.reduce((n,row)=>n+row.amount,0)-used};
+  return {orders:accepted, originals, paid, peakSpent, spent:spent-refunds, credits:sales.reduce((n,row)=>n+row.amount,0)-used};
 }
 export const resalePrice = (s,id) => Math.floor((ledger(s).paid[id] || 0)/2);
 function addTrade(s,kind,id,stamp,source=0) {
@@ -117,7 +120,8 @@ export function sellEquipment(s,id,at=Date.now()) {
   return true;
 }
 export function balances(s, lifetime) {
-  const {spent,credits} = ledger(s);
+  const book=ledger(s), credits=book.credits;
+  const spent=Math.max(0,book.spent-(s?.prepaidXP || 0));
   return {xp:Math.max(0,lifetime-spent), credits, spent};
 }
 export function sanitizeShack(raw = {}) {
@@ -127,6 +131,8 @@ export function sanitizeShack(raw = {}) {
   state.soldAt = Object.fromEntries(sold.filter(id=>time(raw?.soldAt?.[id])).map(id=>[id,raw.soldAt[id]]));
   const trades=tradeHistory(raw?.trades);
   const book=ledger(state,raw?.originalOrders || raw?.orders,trades);
+  if (Number.isSafeInteger(raw?.prepaidXP) && raw.prepaidXP>0 && book.spent>0)
+    state.prepaidXP=Math.min(raw.prepaidXP,book.spent);
   state.orders=book.orders;
   if (Object.keys(trades).length) { state.originalOrders=book.originals; state.trades=trades; }
   state.equipped = slots.map((_, slot) => {
@@ -145,7 +151,7 @@ export function sanitizeShack(raw = {}) {
   }
   return state;
 }
-export function mergeShack(a,b) {
+export function mergeShack(a,b,{combineAccounts=false}={}) {
   const left = sanitizeShack(a), right = sanitizeShack(b);
   const orders = {...(left.originalOrders || left.orders)}, cards = {...left.cards};
   for (const [id,receipt] of entries(right.originalOrders || right.orders)) {
@@ -158,8 +164,31 @@ export function mergeShack(a,b) {
   const soldAt = {...left.soldAt};
   for (const id of right.sold) soldAt[id] = left.sold.includes(id)
     ? Math.min(left.soldAt[id] || 0,right.soldAt[id] || 0) : right.soldAt[id];
-  return sanitizeShack({ converted:Math.max(left.converted,right.converted), sold:[...left.sold,...right.sold], soldAt, orders,equipped,cards,trades:{...left.trades,...right.trades},
-    qslReceipts:[...(left.qslReceipts || []),...(right.qslReceipts || [])], copied:left.copied+right.copied, sent:left.sent+right.sent });
+  const merged={converted:Math.max(left.converted,right.converted), sold:[...new Set([...left.sold,...right.sold])], soldAt, orders,equipped,cards,trades:{...left.trades,...right.trades},
+    qslReceipts:[...(left.qslReceipts || []),...(right.qslReceipts || [])], copied:left.copied+right.copied, sent:left.sent+right.sent};
+  merged.prepaidXP=Math.max(left.prepaidXP || 0,right.prepaidXP || 0);
+  if (combineAccounts) {
+    // The two accounts each paid for their own inventory. The receipt replay
+    // ceiling preserves those purchases without increasing the learner's XP.
+    const acceptedTrades=new Set();
+    for (const source of [left,right]) ledger(source,undefined,undefined,acceptedTrades);
+    merged.trades=Object.fromEntries([...entries(left.trades),...entries(right.trades)].filter(([,trade])=>acceptedTrades.has(trade)));
+    const replay=()=>ledger({...merged,converted:1e9});
+    const book=replay();
+    for (const id of [...new Set([...Object.keys(left.orders),...Object.keys(right.orders)])].sort()) {
+      if (book.orders[id]) continue;
+      const sources=[left.orders[id],right.orders[id]].map(orderTime).filter(Boolean);
+      const trades=Object.values(merged.trades).filter(row=>row.id===id);
+      // A sale cancels its own acquisition, including copies on stale devices.
+      const unsold=sources.filter(at=>!trades.some(row=>row.kind==='sell' && row.source===at));
+      if (unsold.length) {
+        const at=Math.max(...unsold,1+Math.max(0,...trades.map(row=>row.at)));
+        addTrade(merged,'buy',id,at);
+      }
+    }
+    merged.converted=Math.max(merged.converted,replay().peakSpent);
+  }
+  return sanitizeShack(merged);
 }
 export function highestPrice(s,slot) {
   return Math.max(0,...items.filter(i => i.slot === slot && s.orders[i.id]).map(i => i.price));

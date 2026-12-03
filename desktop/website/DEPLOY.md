@@ -22,6 +22,28 @@ For an ordinary update to **the existing Morse Dev website**, identify its conta
 
 For a **new private preview**, the proposed slug and Compose project are `morse-trainer-dev`, with service `app` and project directory `/home/codex/projects/morse-trainer-dev`. Its target URL is `https://morse-trainer-dev.preview.kubbur.digital`. Verify the slug, directory, Compose name and volume are available. Select a free port after checking both registered routes and listeners. An existing private Morse preview should retain its registered port. The port forwards only from `127.0.0.1` to container port `8000`.
 
+## Upgrade old saves on the existing Dev site
+
+On the canonical `https://morse-dev.kubbur.digital` origin, the server consolidates private saves that shared a callsign before **2026-12-03 03:44 UTC**. It uses dated server records and reads the latest progress from the live Dev database. It takes a checked SQLite rollback snapshot before changing a group. All groups in a pass commit together. The completion record survives container replacement.
+
+If available, stage a verified historical **Dev** SQLite snapshot from before that time in the app volume before upgrading. The backup taken before the TF3KBR repair is a candidate. This identifies older saves whose surviving database rows only show a later update, and old listings held by a publisher alone. The snapshot supplies membership only. Keep the regular current backup as part of the upgrade.
+
+From the existing Dev Compose project, use its verified `dc` command and set `old_snapshot` to the protected directory containing the historical `trainer.sqlite` and `sha256`. For an older raw SQLite backup, the packaged `scripts/backup.mjs snapshot` command can first make a verified snapshot from that historical database. Stage once on the existing Dev data volume. The command refuses to replace a previously staged directory.
+
+```sh
+tar -C "$old_snapshot" -cf - trainer.sqlite sha256 | dc exec -T app sh -ec 'umask 077; dst=/data/legacy-callsigns-v1; test ! -e "$dst"; tmp=$(mktemp -d /data/legacy-roster.XXXXXXXX); tar --no-same-owner --no-same-permissions -xf - -C "$tmp"; test -s "$tmp/trainer.sqlite"; test -s "$tmp/sha256"; mv -T "$tmp" "$dst"'
+```
+
+After updating only the Dev app, read the audit in its running container.
+
+```sh
+dc exec -T app node -e 'const db=new (require("node:sqlite").DatabaseSync)("/data/sync.sqlite",{readOnly:true});console.log(new Date().toISOString(),db.prepare("SELECT version,groups_merged,saves_absorbed,devices_preserved,rollback_dir FROM legacy_callsign_migration ORDER BY completed").all());db.close()'
+```
+
+Expect a `legacy-callsigns-v1` row. The counts give the number of duplicate callsigns merged, redundant save rows absorbed and all live registered devices retained. A `-dated` row or a startup log with `"state":"pending"` means dated matches have been processed and the historical snapshot is still needed to finish. Stage the snapshot and restart only the Dev app in that case. A subsequent start with a completed migration skips it. A fresh private preview on another hostname skips the migration entirely.
+
+For a database rollback, use the **earliest** pre-merge `rollback_dir` shown above, or the normal pre-update backup. Restore beside the live database. For example, set `rollback_dir` to the exact container path from the audit, then run `dc exec -T app node /app/scripts/backup.mjs restore "$rollback_dir" /data/restore-before-legacy-merge`. It verifies the checksum and creates a new directory. Keep the live database and its WAL together while validating the restored copy and reconciling subsequent writes or erasures. To activate the rollback, stop only the Dev app and point its previous image at the restored copy using `MORSE_SYNC_PATH=/data/restore-before-legacy-merge/trainer.sqlite` in the service environment. Recheck Dev health, device access and the expected earlier group counts before allowing writes. Keep staged and rollback copies under the site's normal protected backup retention.
+
 ## Install or update the private Compose project
 
 Verify the downloaded ZIP using `sha256sum --check Morse-<version>-web.zip.sha256` from the download directory with the actual filename. Extract into a new version directory. Keep the previous extracted version, deployment configuration and image tag for rollback. For a new preview, the layout is `/home/codex/projects/morse-trainer-dev/releases/<version>/Morse-web/` and a private project-level `.env` with mode 600.

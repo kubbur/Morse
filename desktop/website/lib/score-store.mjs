@@ -26,6 +26,27 @@ function validateSnapshot({xp, marks, activity, absoluteOnly}) {
   if ((absoluteOnly !== undefined && (absoluteOnly !== true || entries.length)) || entries.length > 128 || entries.some(([id,n]) => !/^[a-f0-9]{64}$/.test(id) || !Number.isSafeInteger(n) || n < 0 || n > 1e9) ||
       Math.min(1e9,entries.reduce((sum,[,n])=>sum+n,0)) > xp) fail(400,'Invalid score counters.');
 }
+export function recordStation(s,call,incoming) {
+  const previous=s.get('SELECT receipts FROM shack_stations WHERE call=?',call);
+  const merged=previous ? mergeShack(JSON.parse(previous.receipts),incoming) : sanitizeShack(incoming);
+  const station=equipmentSnapshot(merged), ids=merged.equipped.map(slot=>slot?.id || null);
+  // The migration records any purchases already paid on duplicate saves.
+  // Obtain that allowance from the server; public equipment uploads omit it.
+  const prepaid=s.get("SELECT 1 FROM sqlite_schema WHERE name='legacy_callsign_groups' AND type='table'") &&
+    s.get('SELECT max(prepaid_xp) AS xp FROM legacy_callsign_groups JOIN stations ON owner=save_id WHERE stations.call=?',call).xp;
+  const spent=balances({...merged,prepaidXP:prepaid || 0},0).spent;
+  s.run(`INSERT INTO shack_stations(call,receipts,spent,equipped) VALUES(?,?,?,?)
+    ON CONFLICT(call) DO UPDATE SET receipts=excluded.receipts, spent=excluded.spent, equipped=excluded.equipped`,
+    call,JSON.stringify(station),spent,JSON.stringify(ids));
+  return {station};
+}
+export function recordAchievements(s,call,achievements,receipts) {
+  for (const id of receipts) s.run('INSERT OR IGNORE INTO qsl_receipts VALUES(?,?)',call,id);
+  const collected=s.get('SELECT count(*) n FROM qsl_receipts WHERE call=?',call).n;
+  const cards=Math.max(achievements.qsls,collected,s.get('SELECT qsl_cards FROM operator_achievements WHERE call=?',call)?.qsl_cards || 0);
+  s.run('INSERT OR REPLACE INTO operator_achievements VALUES(?,?,?)',call,JSON.stringify({...achievements,qsls:cards}),cards);
+  return {achievements,qslCards:cards,...(receipts.length ? {qslReceipts:receipts} : {})};
+}
 export class ScoreStore {
   constructor(privateStore) {
     this.store = privateStore;
@@ -237,23 +258,13 @@ export class ScoreStore {
           const receipts = body.qslReceipts ?? [];
           if (!Array.isArray(receipts) || receipts.length > Math.min(64,achievements.qsls) || new Set(receipts).size !== receipts.length ||
               receipts.some(id=>typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id))) fail(400,'Invalid QSL card receipts.');
-          for (const id of receipts) s.run('INSERT OR IGNORE INTO qsl_receipts VALUES(?,?)',callsign,id);
-          const collected = s.get('SELECT count(*) n FROM qsl_receipts WHERE call=?',callsign).n;
-          const cards = Math.max(achievements.qsls,collected,s.get('SELECT qsl_cards FROM operator_achievements WHERE call=?',callsign)?.qsl_cards || 0);
-          s.run('INSERT OR REPLACE INTO operator_achievements VALUES(?,?,?)',callsign,JSON.stringify({...achievements,qsls:cards}),cards);
-          return {achievements,qslCards:cards,...(receipts.length ? {qslReceipts:receipts} : {})};
+          return recordAchievements(s,callsign,achievements,receipts);
         }
         if (!exact(body,['callsign','generation','revision','station']) || !station || !(exact(station,['converted','orders','equipped','sold','soldAt']) || exact(station,['converted','orders','equipped','sold','soldAt','trades','originalOrders'])))
           fail(400,'Invalid station equipment.');
         const incoming=equipmentSnapshot(sanitizeShack(station));
         if (!incoming) fail(400,'Missing equipment receipts.');
-        const previous=s.get('SELECT receipts FROM shack_stations WHERE call=?',callsign);
-        const merged=previous ? mergeShack(JSON.parse(previous.receipts),incoming) : sanitizeShack(incoming);
-        const snapshot=equipmentSnapshot(merged), ids=merged.equipped.map(slot=>slot?.id || null);
-        s.run(`INSERT INTO shack_stations(call,receipts,spent,equipped) VALUES(?,?,?,?)
-          ON CONFLICT(call) DO UPDATE SET receipts=excluded.receipts, spent=excluded.spent, equipped=excluded.equipped`,
-          callsign,JSON.stringify(snapshot),balances(merged,0).spent,JSON.stringify(ids));
-        return {station:snapshot};
+        return recordStation(s,callsign,incoming);
       }
       if (['listing','visibility','total'].includes(action)) return this.listing(action,key,privateToken,body,publisher);
       const gen = body.generation;

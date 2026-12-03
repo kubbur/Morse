@@ -33,6 +33,9 @@ export class PrivateStore extends SyncStore {
   }
   pairedProfile(left,right) {
     this.run('INSERT OR IGNORE INTO callsign_confirmations SELECT ? FROM callsign_confirmations WHERE save_id=?',left.id,right.id);
+    if (this.get("SELECT 1 FROM sqlite_schema WHERE name='legacy_callsign_groups' AND type='table'"))
+      this.run(`INSERT INTO legacy_callsign_groups SELECT ?,call,prepaid_xp FROM legacy_callsign_groups WHERE save_id=?
+        ON CONFLICT(save_id,call) DO UPDATE SET prepaid_xp=max(prepaid_xp,excluded.prepaid_xp)`,left.id,right.id);
     // Both previous recovery codes keep working until the owner rotates the code.
     this.run('INSERT OR IGNORE INTO paired_recovery_codes SELECT hash,? FROM recovery_codes WHERE save_id=?',left.id,right.id);
     this.run('UPDATE paired_recovery_codes SET save_id=? WHERE save_id=?',left.id,right.id);

@@ -14,4 +14,6 @@ Saved progress exports the practice record. A linked device can use Download acc
 
 The default build requires no identity-provider credentials. Install the locked web dependencies with `npm ci --omit=dev` before starting an account-enabled web server.
 
-On the Dev website, a returning learner can confirm a callsign once per private save. Guests remember their choice in that browser. A new device can request access by callsign. An existing device compares the displayed six digits and approves the request. When two existing saves with the same callsign join, their devices share the combined RX and TX course records. Both previous recovery codes work until a linked device generates a replacement. An unmatched callsign leaves the local progress and sharing choice in place.
+The Dev website consolidates old saves that already shared a callsign. Every registered device in those saves keeps its login and can sync the combined progress. Existing passkeys, linked Google identities and recovery codes follow the combined save. Generating a new recovery code replaces all previous codes. The migration runs once on the server. Players can be offline during the upgrade.
+
+A returning learner can confirm a callsign once per private save. Guests remember their choice in that browser. A new device can request access by callsign and a linked device approves the displayed six digits. Pairing and recovery are also available in Saved progress.
