@@ -16,12 +16,16 @@ export const approvedPairLinks = `SELECT p.save_id AS parent,r.save_id AS child 
 
 // A reference identifies the destination and the station as last inspected. It grants no access.
 export function stationTargets(db, call, saveId = null) {
+  const filters=[], values=[];
+  if (call!==null) { filters.push('s.call=?'); values.push(call); }
+  if (saveId!==null) { filters.push('t.id=?'); values.push(saveId); }
+  const where=filters.length ? 'WHERE '+filters.join(' AND ') : '';
   const rows=db.prepare(`SELECT s.call, s.owner, s.creator, t.id AS destination, coalesce(l.visible,1) AS visible,
       coalesce(l.revision,0) AS revision, count(d.id) AS devices, group_concat(d.id ORDER BY d.id) AS members
     FROM stations s LEFT JOIN score_listings l ON l.call=s.call
     JOIN saves t ON json_extract(t.profile,'$.callsign')=s.call
     JOIN devices d ON d.save_id=t.id
-    WHERE (? IS NULL OR s.call=?) AND (? IS NULL OR t.id=?) GROUP BY t.id ORDER BY t.id`).all(call,call,saveId,saveId);
+    ${where} GROUP BY t.id ORDER BY t.id`).all(...values);
   return rows.map(row=>({...row,visible:!!row.visible,
     reference:fingerprint(JSON.stringify(['morse-station-recovery-v1',row.call,row.owner,row.creator,row.revision,row.destination,row.members])).slice(0,24)}));
 }

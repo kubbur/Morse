@@ -241,7 +241,7 @@ test('upgrade a restored website database, adopt its browser, pair a Mac and con
   } finally {db.close();e.close();}
 });
 
-test('an upgraded website keeps the original browser as callsign owner when it joins a Mac pairing link',async t=>{
+test('Stable 1.1.6 to 1.1.7 retains the Mac device and the legacy browser joining its group',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'morse-dev-upgrade-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const path=join(dir,'website.sqlite'), old=new SyncStore(path);
@@ -251,19 +251,19 @@ test('an upgraded website keeps the original browser as callsign owner when it j
   const legacy=old.request('identity',null,{profile:browserProfile,callsign:'TEST1',listed:true});
   const originalDevice=legacy.devices[0].id;
   old.close();
-  const settings=configuration({MORSE_PUBLIC_ORIGIN:devOrigin,MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,MORSE_EDGE_IP:config.edgeIp});
+  const settings=configuration({MORSE_PUBLIC_ORIGIN:siteOrigin,MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,MORSE_EDGE_IP:config.edgeIp});
   const exchange=new Exchange(path), server=await createApp(settings,{exchange});
   t.after(()=>{server.close();exchange.close();});
-  const serve=handler(server,[devOrigin]);
+  const serve=handler(server,[siteOrigin]);
 
   // A same-channel app update reopens the production profile path and both device credentials.
   const cipher={isAsyncEncryptionAvailable:async()=>true,encryptStringAsync:async s=>Buffer.from(s),
     decryptStringAsync:async bytes=>({result:Buffer.from(bytes).toString()})};
   const profilePath=version=>websiteProfileDirectory(dir,'website',channelForBuild(version,true));
-  await mkdir(profilePath('1.1.6-dev.40'));
-  let db=new LearnerDB(join(profilePath('1.1.6-dev.40'),'morse-learners-v2.sqlite'));
+  await mkdir(profilePath('1.1.6'),{recursive:true});
+  let db=new LearnerDB(join(profilePath('1.1.6'),'morse-learners-v2.sqlite'));
   t.after(()=>db.close());
-  let mac=websiteClient(db.db,cipher,'website',serve,'dev');
+  let mac=websiteClient(db.db,cipher,'website',serve,'stable');
   const call=(action,body={})=>mac(action,{scope:'operator',body});
   const macProfile=newState().profiles[0];macProfile.callsign='TEST1';macProfile.stats.xp=1131642;
   const invite=await call('private/start',{profile:macProfile,label:'Mac',profileVersion:2});
@@ -282,8 +282,8 @@ test('an upgraded website keeps the original browser as callsign owner when it j
   const before=storedCredentials();
   assert.equal(before.length,2);
   db.close();
-  db=new LearnerDB(join(profilePath('1.1.6-dev.42'),'morse-learners-v2.sqlite'));
-  mac=websiteClient(db.db,cipher,'website',serve,'dev');
+  db=new LearnerDB(join(profilePath('1.1.7'),'morse-learners-v2.sqlite'));
+  mac=websiteClient(db.db,cipher,'website',serve,'stable');
   assert.deepEqual(storedCredentials(),before);
   assert.equal((await call('private/status')).devices.find(d=>d.current).id,macDevice);
   assert.equal((await call('scores/practice',batch)).xp,99996);
@@ -301,7 +301,7 @@ test('an upgraded website keeps the original browser as callsign owner when it j
     locks:{request:(_name,fn)=>fn()},ready:()=>true,backup(){},onStatus(){},
     transport:async(action,{body})=>{
       const cookie=[...cookies].map(([key,value])=>key+'='+value).join('; ');
-      const response=await postExchange(serve,devOrigin,action,body,cookie);
+      const response=await postExchange(serve,siteOrigin,action,body,cookie);
       const set=response.headers.get('set-cookie');
       if (set) cookies.set(...set.split(';')[0].split('='));
       return response.json();

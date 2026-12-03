@@ -489,7 +489,7 @@ export class Station extends DeviceSync {
         this.meta()?.epoch===epoch && this.storage.row().generation===generation;
       let result=await this.exchange('private/station-recovery',{callsign});
       if (!current()) return;
-      if (result.state==='split' && result.browserProof)
+      if (result.state==='split' && result.browserProof && (this.mac || !this.legacyJournal || this.legacyJournal()!==undefined))
         result=await this.exchange('private/station-recovery',{callsign,reference:result.reference,confirm:true});
       if (!current()) return;
       if (result.state==='owned' && row.practice?.call===callsign) this.storage.atomic(()=>{row.needsConsent=true;});
