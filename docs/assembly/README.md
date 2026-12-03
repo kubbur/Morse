@@ -7,8 +7,8 @@ Build the two-lever, 3D-printed paddle featured in The Shack. The assembly manua
 <!-- paddle-kit:begin -->
 **Hardware v1.1**
 
-- [Printable kit (OBJ)](morsefull-v1.1.obj) — import the plate as supplied. The parts are already oriented for printing.
-- [Illustrated assembly manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf) — includes the parts list, labeled print plate, assembled view, pivot fit, switch orientation, wiring diagrams and tests.
+- [Printable kit (OBJ)](morsefull-v1.1.obj)
+- [Illustrated assembly manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf)
 <!-- paddle-kit:end -->
 
 ## V1.1 build notes
