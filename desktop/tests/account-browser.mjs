@@ -48,7 +48,6 @@ try {
   await session.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
   const intro=page.locator('#callsign-intro-dialog');
   const create=page.getByRole('button',{name:'Create a passkey',exact:true});
-  const dismiss=async()=>{if (await page.locator('#guidance-dialog').isVisible()) await page.keyboard.press('Escape');};
   const check=async()=>{
     await page.waitForFunction(()=>document.getElementById('saved-account').textContent.includes('Signed in as TEST9'));
     assert.equal(await intro.isVisible(),false);
@@ -62,14 +61,22 @@ try {
   console.log('Registered with a discoverable passkey and synced on a phone-sized window.');
   const owner=()=>exchange.private.get('SELECT save_id FROM account_callsigns WHERE call=?','TEST9')?.save_id;
   const saved=owner();
-  await dismiss();
-  await page.locator('#play-signal').click();
+  // Use the same deterministic playback completion as the WebKit practice
+  // scenarios. The packaged Mac smoke check separately plays real audio.
+  await page.evaluate(async()=>{
+    const {MorseAudio}=await import('/js/audio.mjs');
+    MorseAudio.prototype.play=async()=>({completed:true});
+  });
+  if (await page.locator('#guidance-skip').isVisible()) await page.locator('#guidance-skip').click();
+  else {
+    if (await page.locator('#guidance-dialog').isVisible()) await page.keyboard.press('Escape');
+    await page.locator('#play-signal').click();
+  }
   const key=await page.evaluate(async()=>(await import('/js/progress.mjs')).STORAGE_KEY);
   await page.waitForFunction(key=>JSON.parse(localStorage[key]).profiles[0].round?.heard &&
     !document.getElementById('receiver-stage').classList.contains('is-playing'),key);
   const target=await page.evaluate(key=>JSON.parse(localStorage[key]).profiles[0].round.target,key);
-  const answer=page.locator('#answer');
-  await answer.focus();await answer.pressSequentially(target,{delay:65});
+  await page.locator('#answer').fill(target);
   await page.waitForFunction(key=>JSON.parse(localStorage[key]).profiles[0].stats.solved===1,key);
   const localXP=await page.evaluate(key=>JSON.parse(localStorage[key]).profiles[0].stats.xp,key);
   assert.ok(localXP>0);
@@ -100,7 +107,8 @@ try {
     const state=JSON.parse(localStorage[STORAGE_KEY]),p=state.profiles[0];
     const journal=JSON.parse(state.delivery.learners[p.id]?.private || 'null');
     return {dialogs:[...document.querySelectorAll('dialog[open]')].map(d=>d.id),solved:p.stats.solved,xp:p.stats.xp,
-      heard:p.round?.heard,complete:p.round?.completed,seq:journal?.seq,force:journal?.force,pending:!!journal?.pending,
+      audio:document.getElementById('audio-status').textContent,toast:document.getElementById('toast').textContent,
+      plays:p.round?.plays,heard:p.round?.heard,complete:p.round?.completed,seq:journal?.seq,force:journal?.force,pending:!!journal?.pending,
       status:document.getElementById('sync-status').textContent,notice:document.querySelector('dialog[open] .account-status')?.textContent};
   }).catch(()=>({})),errors.slice(-3),api.slice(-20));
   throw error;
