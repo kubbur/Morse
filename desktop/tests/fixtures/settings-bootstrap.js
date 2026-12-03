@@ -2,8 +2,15 @@ window.addEventListener('error', event => { window.testFailure = event.message |
 window.addEventListener('unhandledrejection', event => { window.testFailure = event.reason?.message || 'Promise rejected'; });
 
 const config = window.fixture;
-if (config.callsignWelcome) {
-  localStorage.setItem('morse.callsign-intro.v1','done');
+const savedSuffix = config.callsignWelcome || config.stableBrowser ? '.reset-20261203' : '';
+if (savedSuffix) {
+  // Match the deployed site. A pre-reset save must not override this learner.
+  const earlier=structuredClone(config.state);
+  earlier.profiles[0].stats.xp=142616;
+  earlier.profiles[0].callsign='OLD1';
+  earlier.profiles[0].leaderboard=true;
+  localStorage.setItem('morse.progress.v1',JSON.stringify(earlier));
+  localStorage.setItem('morse.callsign-intro.v1'+savedSuffix,'done');
   Object.defineProperty(document,'hidden',{configurable:true,value:false});
 }
 if (config.midi) {
@@ -18,7 +25,7 @@ window.requestAnimationFrame=fn=>setTimeout(()=>fn(performance.now()),10);
 window.cancelAnimationFrame=clearTimeout;
 // This private, single-view WebKit host does not provide a cross-tab lock manager.
 if (!navigator.locks) Object.defineProperty(navigator,'locks',{value:{request:async(_name,fn)=>fn()}});
-localStorage.setItem('morse.progress.v1',JSON.stringify(config.state));
+localStorage.setItem('morse.progress.v1'+savedSuffix,JSON.stringify(config.state));
 let raw = null, revision = 0, serverProfile, lastSound, paddleMuted;
 const callbacks = [], commands = [], requests = [];
 window.testBandEvents=[];
@@ -53,6 +60,7 @@ function exchange(action,body) {
   if (action==='shack/leave') {testBandMembers.delete(body.token);return {};}
   if (action==='shack/send') {testTransmissions.push(body);return {ack:body.seq};}
   if (action==='capabilities') {
+    if (config.resetFixture) return {status:200,privateSync:true,scores:true,accounts:true,onlineReset:'20261203'};
     const v2 = ['mac-staging','mac-dev'].includes(config.mode);
     return {status:200, privateSync:v2, scores:v2, leaderboard:config.mode!=='mac-local'};
   }
@@ -99,6 +107,11 @@ if (config.mode.startsWith('mac')) {
     onShackKeys(fn){ window.testShackContact=fn; },
     setShackRadio(state){ window.testShackRadio=state; },
     async requestShackKeys(){return window.testKeyPermission || {};},
+    eraseLearner(id,next,at) {
+      if (!config.resetFixture || at!==revision) throw Error('Unexpected erase');
+      window.testFresh=JSON.parse(next);
+      return {error:'Test write failed'};
+    },
     loadSave(old){ raw ??= old; return {raw,revision}; },
     save(next,at){ if(at!==revision) throw Error('Unexpected test save revision'); raw=next;return {revision:++revision}; },
     async exchange(action,{body}={}){ return exchange(action,body); },
@@ -129,7 +142,7 @@ if (config.mode.startsWith('mac')) {
     return Promise.resolve(new Response(JSON.stringify(response),{status:response.status || 200}));
   };
 }
-window.testState=()=>JSON.parse(config.mode.startsWith('mac') ? raw : localStorage.getItem('morse.progress.v1'));
+window.testState=()=>JSON.parse(config.mode.startsWith('mac') ? raw : localStorage.getItem('morse.progress.v1'+savedSuffix));
 window.testRequests=requests;
 window.testSound=()=>lastSound;
 window.testPaddleMuted=()=>paddleMuted;

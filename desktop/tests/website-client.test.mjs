@@ -17,6 +17,9 @@ import { PracticeStorage } from '../website/public/js/practice-storage.mjs';
 import { Station } from '../website/public/js/station.mjs';
 import { purchase, sanitizeShack } from '../website/public/js/shack-model.mjs';
 
+import { resetPrefixFor, onlineReset, isResetLearner } from '../website/public/js/online-reset.mjs';
+
+const operator = origin => resetPrefixFor(origin)+'649df1a7-e01b-47a5-8c46-18f0ccd6d912';
 const config=configuration({MORSE_MODE:'production',MORSE_PUBLIC_ORIGIN:siteOrigin,MORSE_TRUSTED_PROXY_IP:'192.0.2.3',MORSE_EDGE_IP:'192.0.2.2'});
 // Exercise the server's actual HTTP handler, including production proxy/origin checks, without opening a port.
 function handler(server, origins = [siteOrigin]) {
@@ -40,7 +43,7 @@ function handler(server, origins = [siteOrigin]) {
 async function postExchange(serve, origin, action, body, cookie = '') {
   const response = await serve(origin + '/api/v2/' + action, {method:'POST', redirect:'error',
     headers:{Origin:origin, 'X-Morse-Sync':'2', 'Content-Type':'application/json', cookie},
-    body:JSON.stringify({scope:'operator', body})});
+    body:JSON.stringify({scope:operator(origin), body})});
   assert.equal(response.status, 200, action);
   return response;
 }
@@ -65,7 +68,7 @@ test('Stable and Dev isolate the same callsign, private credentials and CW frequ
       if (options.method === 'POST') assert.equal(options.headers.Origin, origin);
       return serve(url, options);
     }, channel);
-    return (action, body = {}) => request(action, {scope:'operator', body});
+    return (action, body = {}) => request(action, {scope:operator(origin), body});
   }
   const stable = await deployment('stable', siteOrigin, devOrigin);
   const dev = await deployment('dev', devOrigin, siteOrigin);
@@ -82,8 +85,8 @@ test('Stable and Dev isolate the same callsign, private credentials and CW frequ
   assert.equal((await stable('scores/leaderboard')).entries[0].xp, 350);
   assert.equal((await stable('scores/practice',{callsign:'TEST1',generation:1,revision:1,enabled:true,results:[]})).status,404);
   assert.equal((await dev('scores/leaderboard')).entries[0].xp, 2700);
-  const names = cookieNames('operator');
-  const stored = prefix => db.db.prepare('SELECT encrypted FROM credentials WHERE id=?').get(prefix + names.scores).encrypted;
+  const stored = prefix => db.db.prepare('SELECT encrypted FROM credentials WHERE id=?').get(
+    prefix + cookieNames(operator(prefix==='website:' ? siteOrigin : devOrigin)).scores).encrypted;
   assert.notDeepEqual(stored('website:'), stored('dev-website:'));
 
   const profile = newState().profiles[0];
@@ -190,6 +193,7 @@ test('upgrade a restored website database, adopt its browser, pair a Mac and con
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const before=join(dir,'old.sqlite'), old=new SyncStore(before);
   const web=newState().profiles[0], desk=newState().profiles[0];
+  for (const learner of [web,desk]) learner.id=resetPrefixFor(siteOrigin)+learner.id;
   web.stats.xp=90; desk.sending.level=4;
   const legacy=old.request('identity',null,{profile:web,callsign:'TEST1',listed:true});
   const backup=await snapshot(before,join(dir,'snapshots'));old.close();
@@ -264,7 +268,7 @@ test('an upgraded website keeps the original browser as callsign owner when it j
   let db=new LearnerDB(join(profilePath('1.1.6-dev.40'),'morse-learners-v2.sqlite'));
   t.after(()=>db.close());
   let mac=websiteClient(db.db,cipher,'website',serve,'dev');
-  const call=(action,body={})=>mac(action,{scope:'operator',body});
+  const call=(action,body={})=>mac(action,{scope:operator(devOrigin),body});
   const macProfile=newState().profiles[0];macProfile.callsign='TEST1';macProfile.stats.xp=1131642;
   const invite=await call('private/start',{profile:macProfile,label:'Mac',profileVersion:2});
   const macDevice=invite.devices[0].id;
@@ -357,7 +361,7 @@ test('account upgrade renews a browser login and reopens the same encrypted Mac 
     serve=handler(server,[devOrigin]);db=new LearnerDB(local);
     mac=websiteClient(db.db,cipher,'website',serve,'dev');
   };
-  const call=(action,body={})=>mac(action,{scope:'operator',body});
+  const call=(action,body={})=>mac(action,{scope:operator(devOrigin),body});
   await launch(false);
   db.save(JSON.stringify(state),0);
   const prior=await call('private/start',{profile,label:'Mac',profileVersion:2});
@@ -369,12 +373,12 @@ test('account upgrade renews a browser login and reopens the same encrypted Mac 
   assert.equal((await call('account/options')).connected,true);
   assert.equal((await call('private/status',{profileVersion:2})).devices[0].id,device);
   const account=exchange.accounts;
-  const macToken=(await cipher.decryptStringAsync(Buffer.from(db.db.prepare('SELECT encrypted FROM credentials WHERE id=?').get('dev-website:'+cookieNames('operator').private).encrypted))).result;
+  const macToken=(await cipher.decryptStringAsync(Buffer.from(db.db.prepare('SELECT encrypted FROM credentials WHERE id=?').get('dev-website:'+cookieNames(operator(devOrigin)).private).encrypted))).result;
   // Provider verification is exercised separately in accounts.test.mjs.
   account.finish(macToken,{profile,foundation:profile},{subject:'synthetic-identity'},{callsign:'TEST9'});
   const blank=newState().profiles[0];
   const second=account.finish(null,{profile:blank,foundation:blank},{subject:'synthetic-identity'},{});
-  const cookie=cookieNames('operator').private+'='+second.setToken;
+  const cookie=cookieNames(operator(devOrigin)).private+'='+second.setToken;
   const choice={callsign:'TEST9',generation:1,revision:0,visible:true,xp:780,marks:{}};
   exchange.scores.request('visibility','browser-publisher',second.setToken,choice);
   stop();
@@ -412,4 +416,38 @@ test('account upgrade renews a browser login and reopens the same encrypted Mac 
   assert.equal((await hidden.json()).visible,false);
   assert.equal(hidden.headers.has('set-cookie'),false);
   assert.equal(exchange.private.get('SELECT count(*) n FROM saves').n,1);
+});
+
+
+test('Stable rejects retired learners, accepts freshly created Mac learners and keeps online deletion distinct', async t=>{
+  const exchange=new Exchange(':memory:'),db=new LearnerDB(':memory:');
+  const settings=configuration({MORSE_PUBLIC_ORIGIN:siteOrigin,MORSE_TRUSTED_PROXY_IP:config.trustedProxyIp,
+    MORSE_EDGE_IP:config.edgeIp,ENABLE_ACCOUNT_SIGNIN:'true',PRIVACY_CONTACT:'help@example.com',
+    PRIVACY_NOTICE_URL:'https://example.com/privacy',BACKUP_RETENTION_DAYS:'7'});
+  const server=await createApp(settings,{exchange});
+  t.after(()=>{server.close(); exchange.close(); db.close();});
+  const cipher={isAsyncEncryptionAvailable:async()=>true,encryptStringAsync:async v=>Buffer.from(v),
+    decryptStringAsync:async bytes=>({result:bytes.toString()})};
+  const serve=handler(server), client=websiteClient(db.db,cipher,'website',serve);
+  const old=newState().activeId;
+  assert.equal((await client('capabilities')).onlineReset,onlineReset);
+  for(const scope of [old,operator(devOrigin),resetPrefixFor(siteOrigin)+'invalid']) {
+    const result=await client('private/erase',{scope,body:{requirePrivate:true}});
+    assert.equal(result.status,409); assert.equal(result.erased,undefined);
+    assert.equal((await client('account/options',{scope,body:{}})).status,409);
+  }
+  const scope=operator(siteOrigin);
+  assert.ok(isResetLearner(scope,resetPrefixFor(siteOrigin)));
+  const call=(action,body={})=>client(action,{scope,body});
+  const options=await call('account/options');
+  assert.ok(options.enabled && options.passkeys && !options.connected);
+  const auth=await call('account/desktop-start',{method:'authenticate',callsign:''});
+  assert.equal(auth.status,200,auth.error);
+  const check=await serve(siteOrigin+'/api/v2/account/desktop-options',{method:'POST',redirect:'error',
+    headers:{Origin:siteOrigin,'X-Morse-Sync':'2','Content-Type':'application/json'},
+    body:JSON.stringify({scope:'mac-'+auth.id,body:{id:auth.id}})});
+  assert.equal(check.status,200);
+  assert.equal((await check.json()).code,auth.code);
+  const deleted=await call('private/erase',{requirePrivate:false,requirePublisher:false});
+  assert.equal(deleted.erased,true);
 });

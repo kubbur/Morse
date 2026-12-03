@@ -17,6 +17,7 @@ import { chooseSalute, saluteForId } from './celebrations.mjs';
 import { lessonGuidance, guidanceKey, acknowledgeGuidance, rememberGuidanceSound, guidanceListenCount, GUIDANCE_LISTENS, beginRecovery, recoveryCharacter, rememberRecoverySound } from './guidance.mjs';
 import { confusionPairs, practiceNeeds, visualHelpPhase } from './review.mjs';
 import { radioMission, nextRadioStep, rankGoal } from './endless.mjs';
+import { browserResetPrefix, learnerCookie, resetStorageSuffix, onlineReset, isResetLearner, newLearnerPrefix } from './online-reset.mjs';
 import { Station } from './station.mjs';
 import { PracticeStorage } from './practice-storage.mjs';
 import { JOURNAL_KEY, recoverJournal } from './origin-move.mjs';
@@ -37,7 +38,7 @@ const escape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', 
 const icon = (name, small = false) => `<svg class="icon${small ? ' small' : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); }, setItem() { throw new Error(); } }; }
-const CALLSIGN_INTRO_KEY = 'morse.callsign-intro.v1';
+const CALLSIGN_INTRO_KEY = 'morse.callsign-intro.v1' + resetStorageSuffix;
 const linkWebsite = !window.morseMac && location.origin===devOrigin;
 let linkReady = !linkWebsite && window.morseMac?.syncMode!=='website', linkChecked = false, linkIntro = false, linkProcessing = false, callsignLink;
 let linkMessage = '', linkError = '', comparisonCode = '';
@@ -52,7 +53,7 @@ try {
 // Recover an interrupted address move before loading, saving or syncing a
 // possibly mixed pair of primary progress and device-journal records.
 let interruptedMove = null;
-try { interruptedMove = storage.getItem(JOURNAL_KEY); } catch { /* Normal storage warning handles unavailable storage. */ }
+try { if (!browserResetPrefix) interruptedMove = storage.getItem(JOURNAL_KEY); } catch { /* Normal storage warning handles unavailable storage. */ }
 if (interruptedMove) {
   try { recoverJournal(storage); }
   catch (error) { location.replace('/move-progress');throw error; }
@@ -80,6 +81,7 @@ let playingKind = '';
 let playbackId = 0;
 let toastTimer;
 let pendingResetId = null;
+let freshTarget = null;
 let pendingResetScope = null;
 let auditionCharacter = '';
 let continuous = false;
@@ -119,6 +121,9 @@ let leaderboardUpdated = 0;
 const mac = window.morseMac;
 const websiteOrigin = mac ? serviceOrigin(mac.syncMode, mac.buildChannel) : location.origin;
 let service = {privateSync: !mac, scores: !mac, leaderboard: !mac, callsignPractice:false};
+function retiredMacLearner(id = state.activeId) {
+  return !!mac && !!newLearnerPrefix && service.onlineReset === onlineReset && !isResetLearner(id,newLearnerPrefix);
+}
 async function refreshService() {
   if (!mac && !location.origin) return;
   try {
@@ -136,7 +141,10 @@ async function refreshService() {
     }
     const newlyAvailable = !service.scores && next.scores || !service.callsignPractice && next.callsignPractice;
     service = next;
-    if (service.accounts) await accounts.refresh();
+    if (retiredMacLearner()) {
+      // Keep the old save intact and local until the learner chooses to start over.
+      if ($('progress-dialog').open) renderSavedProgress();
+    } else if (service.accounts) await accounts.refresh();
     else if (callsignLink && service.callsignLink) await checkCallsignLink();
     if (deviceSync) renderDeviceSync(deviceSync.status);
     if (newlyAvailable) resumeStations();
@@ -1364,6 +1372,17 @@ function renderSavedProgress() {
   const p = profile();
   $('progress-summary').textContent = `Listening: Level ${levelNumber(p.settings)} · Sending: Level ${p.sending.level}/${SENDING_LEVELS} · ${governingXP(p).toLocaleString()} coins`;
   if (deviceSync) renderDeviceSync(deviceSync.status);
+  const retired = retiredMacLearner();
+  $('start-fresh-mac').hidden = !mac;
+  $('retired-learner').hidden = !retired;
+  $('saved-callsign-settings').hidden = retired;
+  $('delete-all-data').hidden = retired;
+  $('storage-note').hidden = retired;
+  if (retired) {
+    $('previous-results').hidden = $('legacy-scores').hidden = true;
+    $('delete-data-confirmation').hidden = true;
+    return;
+  }
   $('storage-note').textContent = window.morseMac ? 'Your progress is saved on this Mac. Sign in to sync it across devices.' :
     'Your progress is saved in this browser. Sign in before clearing site data.';
   const row = storage.row(p.id);
@@ -1462,7 +1481,7 @@ function clearMorseData(id) {
   if (!active) { renderSavedProgress(); return; }
   leavingErasedLearner = true;
   try { storage.setItem(CALLSIGN_INTRO_KEY,'pending'); } catch { /* The fresh learner can still open. */ }
-  document.cookie = `morse_learner=${next.activeId}; Path=/; Max-Age=31536000; SameSite=Strict${location.protocol === 'https:' ? '; Secure' : ''}`;
+  document.cookie = `${learnerCookie}=${next.activeId}; Path=/; Max-Age=31536000; SameSite=Strict${location.protocol === 'https:' ? '; Secure' : ''}`;
   if (shack?.active) shack.leave();
   history.replaceState(null, '', '#practice');
   location.reload();
@@ -1470,6 +1489,12 @@ function clearMorseData(id) {
 
 function renderSyncIndicator(status) {
   const button = $('open-progress');
+  if (retiredMacLearner()) {
+    delete button.dataset.sync;
+    button.title = 'Saved progress · on this Mac only';
+    button.setAttribute('aria-label',button.title);
+    return;
+  }
   const linked = status.connected || !!storage.row().private;
   const synced = linked && service.privateSync && navigator.onLine !== false && !storage.failed && status.synced && !status.error && !status.waiting;
   const row=storage.row(), pending=service.callsignPractice && profile().leaderboard && (row.scores.length || row.visibilityQueue?.length);
@@ -1483,6 +1508,7 @@ function renderSyncIndicator(status) {
 
 function renderDeviceSync(status) {
   renderSyncIndicator(status);
+  if (retiredMacLearner()) { $('private-sync').hidden = true; return; }
   const available = service.privateSync;
   const linkUnavailable = !available && (status.connected || !!deviceSync?.meta());
   $('private-sync').hidden = !available && !linkUnavailable;
@@ -1491,7 +1517,6 @@ function renderDeviceSync(status) {
   const linked = available && status.connected && !status.waiting;
   $('station-recovery').disabled = !linked || recoveryBusy;
   $('pair-entry').hidden = !available;
-  $('pair-devices').hidden = !!service.accounts && !linked;
   $('pair-devices').textContent = linked ? 'Pair another device' : 'Enable private sync';
   const prompt = linked && recoveryPrompt;
   $('recovery-settings').classList.toggle('is-prompt',prompt);
@@ -1503,6 +1528,7 @@ function renderDeviceSync(status) {
   if (linkUnavailable) description = 'Morse will check again when the website is available.';
   else if (linked && status.localPlaybackOnly) description = 'Your sending pause and “Wait for E” preference are currently saved on this device.';
   else if (linked) description = 'Only progress that has reached the website can be recovered.';
+  else if (service.accounts) description = 'Sign in to recover progress, or register to start syncing this learner.';
   else if (mac) description = 'On the website, open Saved progress, enable private sync, then choose Pair another device. Paste the link here and approve the matching code on the website.';
   else description = 'Enable private sync here, then choose Pair another device. Only progress that has reached the website can be recovered.';
   $('sync-description').textContent = description;
@@ -1532,7 +1558,7 @@ function renderDeviceSync(status) {
     $('pair-qr').replaceChildren();
     $('pair-link').value = '';
   }
-  $('pair-devices').hidden = !available || !!pairingOffer || !!claim || !!status.waiting || !!pairingInvitation;
+  $('pair-devices').hidden = !available || (service.accounts && !linked) || !!pairingOffer || !!claim || !!status.waiting || !!pairingInvitation;
   $('pair-incoming').hidden = !available || !pairingInvitation;
 }
 
@@ -1794,7 +1820,7 @@ function openDialog(name) {
   stopPlayback();
   if (name === 'progress-dialog') {
     renderSavedProgress();
-    if (service.accounts) void accounts.refresh(true)?.catch(()=>{});
+    if (service.accounts && !retiredMacLearner()) void accounts.refresh(true)?.catch(()=>{});
     cancelProgressReset();
     $('progress-message').textContent = '';
     deviceSync?.schedule(0);
@@ -1807,6 +1833,8 @@ function openDialog(name) {
 function cancelProgressReset() {
   pendingResetId = null;
   pendingResetScope = null;
+  freshTarget = null;
+  $('fresh-mac-confirmation').hidden = true;
   $('reset-progress-confirmation').hidden = true;
   $('reset-send-confirmation').hidden = true;
   $('delete-data-confirmation').hidden = true;
@@ -2462,9 +2490,9 @@ function stationFor(id) {
   if (learnerStations.has(id)) return learnerStations.get(id);
   const local = () => state.profiles.find(p => p.id === id);
   const station = new Station({
-    mac, canPublish: () => service.scores, canSync: () => service.privateSync, canScoreByCallsign: () => service.callsignPractice,
+    mac, canPublish: () => service.scores && !retiredMacLearner(id), canSync: () => service.privateSync && !retiredMacLearner(id), canScoreByCallsign: () => service.callsignPractice,
     storage: storage.forLearner(id), getProfile: local,
-    legacyJournal: mac ? undefined : () => {
+    legacyJournal: mac || browserResetPrefix ? undefined : () => {
       if (state.profiles.length>1) {
         const original=storage.storage.getItem(STORAGE_KEY+'.before-unified-v1');
         if (!original || JSON.parse(original).activeId!==id) return undefined;
@@ -2663,6 +2691,29 @@ $('save-callsign').addEventListener('click', event => pairingAction(event.curren
   $('callsign-message').textContent = newLegacyIdentity ? 'Callsign saved. Check the sharing box to show its total coins.' : 'Callsign saved.';
 }));
 $('refresh-leaderboard').addEventListener('click', () => refreshLeaderboard(true));
+$('start-fresh-mac').addEventListener('click', () => {
+  if (!mac || leavingErasedLearner || $('confirm-delete-data').disabled) return;
+  cancelProgressReset();
+  freshTarget = profile().id;
+  $('fresh-mac-message').textContent = '';
+  $('fresh-mac-confirmation').hidden = false;
+  $('cancel-fresh-mac').focus();
+});
+$('cancel-fresh-mac').addEventListener('click', () => {
+  cancelProgressReset();
+  $('start-fresh-mac').focus({preventScroll:true});
+});
+$('confirm-fresh-mac').addEventListener('click', () => {
+  if (!mac || !freshTarget || freshTarget !== profile().id || leavingErasedLearner ||
+      $('fresh-mac-confirmation').hidden || $('confirm-delete-data').disabled) return;
+  // This action removes only this learner on this Mac. Never issue a server erase.
+  try {
+    accounts.cancel();
+    clearMorseData(freshTarget);
+  } catch (error) {
+    $('fresh-mac-message').textContent = error.message || 'Could not start fresh. Reopen Morse and try again.';
+  }
+});
 $('delete-all-data').addEventListener('click', () => {
   cancelProgressReset();
   $('delete-data-message').textContent = '';
@@ -2671,13 +2722,14 @@ $('delete-all-data').addEventListener('click', () => {
 });
 $('cancel-delete-data').addEventListener('click', () => { $('delete-data-confirmation').hidden = true; $('delete-all-data').focus({ preventScroll: true }); });
 $('confirm-delete-data').addEventListener('click', async event => {
+  if (retiredMacLearner() || leavingErasedLearner || $('delete-data-confirmation').hidden) return;
   const button = event.currentTarget, station = deviceSync;
   button.disabled = true;
   $('cancel-delete-data').disabled = true;
   $('delete-data-message').textContent = 'Deleting your data…';
   try {
     const row = storage.row();
-    const legacy = !mac && storage.storage.getItem('morse.devices.v1');
+    const legacy = !mac && !browserResetPrefix && storage.storage.getItem('morse.devices.v1');
     let legacyEpoch;
     if (legacy) { try { legacyEpoch = JSON.parse(legacy)?.epoch; } catch { /* A linked V2 device can still authorize erasure. */ } }
     const requirePrivate = !!(row.private || row.hadPrivateBackup || legacy);

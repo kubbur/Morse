@@ -2,6 +2,7 @@ import { equipment } from '../website/public/js/shack-model.mjs';
 import { validAchievements } from '../website/public/js/operator-achievements.mjs';
 import { ShackFeed } from '../website/public/js/shack-feed.mjs';
 import { devOrigin, serviceOrigin } from '../website/public/js/service-origin.mjs';
+import { onlineReset } from '../website/public/js/online-reset.mjs';
 import { actions, cookieNames } from '../website/lib/exchange.mjs';
 
 export { stableOrigin as siteOrigin, stagingOrigin as testOrigin } from '../website/public/js/service-origin.mjs';
@@ -35,15 +36,16 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
       const response = await fetcher(origin+'/api/v2/capabilities', {
         redirect:'error', credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(5000)
       });
-      let v2 = false, accounts = false, callsignPractice = false, callsignLink = false;
+      let reset, v2 = false, accounts = false, callsignPractice = false, callsignLink = false;
       if (response.ok) {
         const info = await response.json();
         v2 = info.application === 'morse' && info.protocol === 2 && info.privateSync === true && info.scores === true;
         accounts = v2 && info.accounts===true;
+        if (v2 && info.onlineReset === onlineReset) reset = onlineReset;
         callsignPractice = v2 && origin === devOrigin && info.callsignPractice === true;
         callsignLink = callsignPractice && info.callsignLink === true;
       } else if (response.status !== 404) throw Error('The website could not be reached.');
-      const value = {privateSync:v2, scores:v2, leaderboard:true, ...(accounts ? {accounts:true} : {}), ...(callsignPractice ? {callsignPractice:true} : {}), ...(callsignLink ? {callsignLink:true} : {})};
+      const value = {privateSync:v2, scores:v2, leaderboard:true, ...(reset ? {onlineReset:reset} : {}), ...(accounts ? {accounts:true} : {}), ...(callsignPractice ? {callsignPractice:true} : {}), ...(callsignLink ? {callsignLink:true} : {})};
       cached = { value, until:Date.now()+60000 };
       return value;
     })();

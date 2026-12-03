@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { practiceWorker } from './lib/offline-worker.mjs';
 import { Exchange } from './lib/exchange.mjs';
 import { migrateLegacyCallsigns } from './lib/legacy-callsigns.mjs';
+import { onlineReset, resetPrefixFor } from './public/js/online-reset.mjs';
 import { devOrigin } from './public/js/service-origin.mjs';
 import { SyncStore, SyncError, credential, syncCookie } from './lib/sync-store.mjs';
 import { parseProgressJson } from './public/js/import-validation.mjs';
@@ -100,6 +101,7 @@ export async function createApp(config = configuration(), { log = console.warn, 
     files.set('/move-progress.html', { type: file.type, content: Buffer.from(html) });
   }
   if (exchange) {
+    exchange.resetPrefix = resetPrefixFor(config.publicOrigin);
     exchange.scores.requireAccount = !!config.accounts;
     exchange.scores.callsignPractice = config.publicOrigin === devOrigin && !config.accounts;
     files.set('/practice-worker.mjs',{content:practiceWorker(files),type:MIME['.mjs']});
@@ -159,6 +161,7 @@ export async function createApp(config = configuration(), { log = console.warn, 
         if (req.method !== 'GET') return reject(405, 'Use GET');
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({application:'morse',protocol:2,privateSync:true,scores:true,
+          ...(exchange.resetPrefix ? {onlineReset} : {}),
           ...(exchange.scores.callsignPractice ? {callsignPractice:true,callsignLink:true} : {}),...(exchange.accounts ? {accounts:true} : {})}));
       }
       void exchange.handle(req,res); return;

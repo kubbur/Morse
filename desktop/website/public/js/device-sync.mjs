@@ -2,7 +2,9 @@ import { syncProfile, mergeProgress, syncChanged, playbackOnDevice, spacingOnDev
 import { parseProgressJson } from './import-validation.mjs';
 import { mergeSendingSessions } from './sessions.mjs';
 
-export const SYNC_KEY = 'morse.devices.v1';
+import { resetStorageSuffix } from './online-reset.mjs';
+
+export const SYNC_KEY = 'morse.devices.v1' + resetStorageSuffix;
 const uuid = () => crypto.randomUUID();
 
 function rememberReceipt(meta, submitted, received) {

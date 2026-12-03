@@ -1,0 +1,23 @@
+(async()=>{
+  const by=id=>document.getElementById(id);
+  const check=(ok,msg)=>{if (!ok) throw Error(msg);};
+  if (by('callsign-intro-dialog').open) by('skip-callsign').click();
+  if (by('guidance-dialog').open) by('guidance-close').click();
+  by('open-progress').click();
+  const old=testState();
+  check(!by('retired-learner').hidden && by('private-sync').hidden,'Missing reset explanation');
+  check(by('delete-all-data').hidden && !by('start-fresh-mac').hidden,'Wrong reset action');
+  by('start-fresh-mac').click();
+  check(document.activeElement===by('cancel-fresh-mac'),'Unsafe default focus');
+  by('cancel-fresh-mac').click();
+  check(!window.testFresh && testState().activeId===old.activeId,'Cancel changed the learner');
+  by('start-fresh-mac').click(); by('confirm-fresh-mac').click();
+  const next=window.testFresh, fresh=next.profiles[0];
+  check(by('fresh-mac-message').textContent.includes('Test write failed'),'Storage failure was hidden');
+  check(testState().profiles[0].stats.xp===142616,'Failed local reset lost coins');
+  check(next.activeId===fresh.id && /^morse-main-20261203-[0-9a-f-]{36}$/.test(fresh.id),'Wrong replacement ID');
+  check(fresh.stats.xp===0 && fresh.settings.courseLevel===1 && fresh.sending.level===1,'Fresh learner inherited progress');
+  check(next.profiles[1].id===old.profiles[1].id && next.profiles[1].stats.xp===11,'Other learner lost');
+  check(!next.delivery.learners[old.activeId] && !testRequests.includes('private/erase'),'Local reset touched server or retained journal');
+  window.testComplete=true;
+})().catch(e=>{window.testFailure=e.message;});

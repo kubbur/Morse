@@ -17,3 +17,10 @@ The SQLite database holds progress, account callsigns, Google subject identifier
 Only a completed sync can be recovered from the server. A deleted database, revoked login, changed website origin, lost device or cleared browser profile may require signing in again or restoring a consistent backup. A wiped database cannot restore old accounts. A device with local progress can register on an empty database. Use a second sign-in method or store a recovery code separately. Delete all data removes linked sign-in records and the online save. Reconcile erasures before serving a restored database.
 
 Keep the privacy notice current for account storage, Google sign-in, public sharing, recipients, retention and user requests. Protect and rotate backups independently of the application. Use the checks in DEPLOY.md before promoting a release.
+
+
+## December 3 reset compatibility
+
+The two Kubbur sites use generation 20261203. Preserve this value across ordinary releases. The browser uses the existing generation-specific progress key, device journal and learner selector. Mac saves stay in their channel-specific SQLite database. New learners get a matching ID. Older Mac learners can keep practising locally or explicitly choose Start fresh on this Mac. This action removes one local learner and does not make a server deletion request.
+
+When updating Stable, retain its existing Compose project, persistent volume, origin and protected host settings. Do not run another database reset. The optional preview Compose name is for preview deployments only. Check that /api/v2/capabilities reports onlineReset 20261203 and accounts true on the configured site before verifying sign-in.

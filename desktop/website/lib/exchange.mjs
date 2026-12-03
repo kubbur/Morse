@@ -1,3 +1,4 @@
+import { isResetLearner } from '../public/js/online-reset.mjs';
 import { randomBytes } from 'node:crypto';
 import { PrivateStore } from './private-store.mjs';
 import { ScoreStore, digest } from './score-store.mjs';
@@ -60,6 +61,13 @@ export class Exchange {
         }
         return send(200,this.band.request(action,body));
       }
+      // The system browser completes a Mac sign-in with a one-time request
+      // ID. Accounts validates that request separately from learner scopes.
+      const desktopFlow = kind==='account' && typeof scope==='string' && /^mac-[A-Za-z0-9_-]{43}$/.test(scope) &&
+        (action==='desktop-options' || ['google-finish','register-finish','authenticate-finish'].includes(action) ||
+          (['google','register','authenticate'].includes(action) && scope==='mac-'+body?.desktop));
+      if (this.resetPrefix && !desktopFlow && route!=='scores/leaderboard' && !isResetLearner(scope,this.resetPrefix))
+        throw new SyncError(409,'This learner predates the website reset. Update Morse and choose Start fresh on this Mac, or reopen the website.');
       const names=cookieNames(scope);
       const parts=(req.headers.cookie||'').split(';').map(p=>p.trim());
       const cookie=name=>{ const rows=parts.filter(p=>p.startsWith(name+'=')); return rows.length===1 && /^[\w-]{43}$/.test(rows[0].slice(name.length+1)) ? rows[0].slice(name.length+1) : null; };

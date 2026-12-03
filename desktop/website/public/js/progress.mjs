@@ -11,7 +11,9 @@ import { sanitizeSessions, sessionsFromRounds, recordSessionAnswer, listeningSes
 import { emptyListening, sanitizeListening, activeListening, validListeningTarget, recordListeningRound, guidedListeningPractice } from './by-ear.mjs';
 import { emptySending, sanitizeSending } from './sending.mjs';
 
-export const STORAGE_KEY = 'morse.progress.v1';
+import { browserResetPrefix, isResetLearner, learnerCookie, newLearnerPrefix, resetStorageSuffix } from './online-reset.mjs';
+
+export const STORAGE_KEY = 'morse.progress.v1' + resetStorageSuffix;
 export const DEFAULT_SETTINGS = Object.freeze({
   level: 1, courseVersion: 3, earReturnLevel: 0, lesson: 'starter', content: 'groups', courseLevel: 1, courseCount: 4, kochCount: 2, custom: 'ETAN',
   wpm: 30, farnsworth: 15, tone: 600, volume: 55, rise: 5, fall: 5,
@@ -192,7 +194,7 @@ export function mirrorSendingSpeed(profile) {
 }
 
 export function newProfile(name = 'Listener') {
-  const profile = { soundVersion: 1, id: id(), name: safeText(name) || 'Listener', callsign: '', leaderboard: false, credits: {}, settings: { ...DEFAULT_SETTINGS }, stats: emptyStats(), sessionId: '', round: null, focus: emptyFocus(), listening: emptyListening(), guidance: emptyGuidance(), pacing: sanitizePacing(), headPacing: sanitizePacing(), review: emptyReview(), endless: emptyEndless(), sending: emptySending() };
+  const profile = { soundVersion: 1, id: newLearnerPrefix + id(), name: safeText(name) || 'Listener', callsign: '', leaderboard: false, credits: {}, settings: { ...DEFAULT_SETTINGS }, stats: emptyStats(), sessionId: '', round: null, focus: emptyFocus(), listening: emptyListening(), guidance: emptyGuidance(), pacing: sanitizePacing(), headPacing: sanitizePacing(), review: emptyReview(), endless: emptyEndless(), sending: emptySending() };
   profile.settings.sendWpm = 15;
   mirrorSendingSpeed(profile);
   return profile;
@@ -259,7 +261,7 @@ export function sanitizeState(input) {
         if (stats.mastery[oldKey]?.mastered && !stats.mastery[key]) stats.mastery[key] = { unit: 'letters', mastered: true, history: [], recognition: [], characterRecognition: {}, cleanPrompts: [] };
       }
     }
-    const profileId = safeId(source?.id) && !seen.has(source.id) ? source.id : id();
+    const profileId = safeId(source?.id) && !seen.has(source.id) ? source.id : newLearnerPrefix + id();
     seen.add(profileId);
     const endless = sanitizeEndless(source.endless, stats);
     const focus = sanitizeFocus(source.focus, settings);
@@ -319,12 +321,13 @@ export function loadState(storage, cookie = '', { rememberDevice = false } = {})
       }
     }
   } catch { warning = 'Local storage is unavailable. Keep this window open and check your browser storage settings.'; }
-  const selected = cookie.split(';').map(c => c.trim()).find(c => c.startsWith('morse_learner='))?.slice(14);
+  const selected = cookie.split(';').map(c => c.trim()).find(c => c.startsWith(learnerCookie + '='))?.slice(learnerCookie.length + 1);
   if (!state) {
     state = newState();
     // The selector only locates a learner's HttpOnly device cookie. The server
     // validates that independent credential before returning any private save.
     if (rememberDevice && !warning && safeId(selected) &&
+        (!browserResetPrefix || isResetLearner(selected,browserResetPrefix)) &&
         !['constructor','prototype','__proto__'].includes(selected)) {
       state.activeId = selected;
       state.profiles[0].id = selected;
@@ -337,7 +340,7 @@ export function loadState(storage, cookie = '', { rememberDevice = false } = {})
 export function saveState(storage, state, writeCookie = () => {}, secure = true) {
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(state));
-    writeCookie(`morse_learner=${state.activeId}; Path=/; Max-Age=31536000; SameSite=Strict${secure ? '; Secure' : ''}`);
+    writeCookie(`${learnerCookie}=${state.activeId}; Path=/; Max-Age=31536000; SameSite=Strict${secure ? '; Secure' : ''}`);
     return true;
   } catch { return false; }
 }
