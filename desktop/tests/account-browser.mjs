@@ -12,7 +12,7 @@ import { devOrigin as origin } from '../website/public/js/service-origin.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'morse-browser-check-'));
 let exchange,server,browser,page;
-const errors=[];
+const errors=[],api=[];
 async function boot(name='sync.sqlite') {
   server?.close();exchange?.close();
   const settings=configuration({MORSE_PUBLIC_ORIGIN:origin,MORSE_TRUSTED_PROXY_IP:'192.0.2.7',MORSE_EDGE_IP:'192.0.2.8',MORSE_SYNC_PATH:join(dir,name)});
@@ -30,7 +30,10 @@ async function serve(route) {
   await new Promise((resolve,reject)=>server.emit('request',req,{
     setHeader:(key,value)=>responseHeaders[key.toLowerCase()]=String(value),
     writeHead:(code,items)=>{status=code;for(const [key,value] of Object.entries(items || {})) responseHeaders[key.toLowerCase()]=String(value);},
-    end:data=>route.fulfill({status,headers:responseHeaders,body:data || ''}).then(resolve,reject)
+    end:data=>{
+      if(url.pathname.startsWith('/api/v2/')) api.push([url.pathname.slice(8),status]);
+      route.fulfill({status,headers:responseHeaders,body:data || ''}).then(resolve,reject);
+    }
   }));
 }
 try {
@@ -61,14 +64,19 @@ try {
   const saved=owner();
   await dismiss();
   await page.locator('#play-signal').click();
-  await page.waitForFunction(async()=>{const {STORAGE_KEY}=await import('/js/progress.mjs');return JSON.parse(localStorage[STORAGE_KEY]).profiles[0].round.heard;});
-  const target=await page.evaluate(async()=>{const {STORAGE_KEY}=await import('/js/progress.mjs');return JSON.parse(localStorage[STORAGE_KEY]).profiles[0].round.target;});
-  await page.fill('#answer',target);
+  const key=await page.evaluate(async()=>(await import('/js/progress.mjs')).STORAGE_KEY);
+  await page.waitForFunction(key=>JSON.parse(localStorage[key]).profiles[0].round?.heard &&
+    !document.getElementById('receiver-stage').classList.contains('is-playing'),key);
+  const target=await page.evaluate(key=>JSON.parse(localStorage[key]).profiles[0].round.target,key);
+  const answer=page.locator('#answer');
+  await answer.focus();await answer.pressSequentially(target,{delay:65});
+  await page.waitForFunction(key=>JSON.parse(localStorage[key]).profiles[0].stats.solved===1,key);
+  const localXP=await page.evaluate(key=>JSON.parse(localStorage[key]).profiles[0].stats.xp,key);
+  assert.ok(localXP>0);
+  console.log('First RX answer earned',localXP,'XP locally.');
   const xp=()=>JSON.parse(exchange.private.get('SELECT profile FROM saves WHERE id=?',saved).profile).stats.xp;
-  await assert.doesNotReject(async()=>{
-    for(let i=0;i<100 && !xp();i++) await new Promise(resolve=>setTimeout(resolve,100));
-    assert.ok(xp()>0,'Practice did not reach the account.');
-  });
+  for(let i=0;i<100 && xp()!==localXP;i++) await new Promise(resolve=>setTimeout(resolve,100));
+  assert.equal(xp(),localXP,'Practice did not reach the account.');
   const earned=xp();
   await boot();await page.reload();await check();assert.equal(owner(),saved);
   assert.equal(exchange.private.get('SELECT count(*) n FROM devices').n,1);
@@ -87,7 +95,14 @@ try {
   assert.deepEqual(errors,[]);
   console.log('Registered against a fresh store with existing local practice intact.');
 } catch(error) {
-  if(page) console.error((await page.locator('dialog[open]').allTextContents()).join(' ').slice(-550),errors.slice(-3));
+  if(page) console.error(await page.evaluate(async()=>{
+    const {STORAGE_KEY}=await import('/js/progress.mjs');
+    const state=JSON.parse(localStorage[STORAGE_KEY]),p=state.profiles[0];
+    const journal=JSON.parse(state.delivery.learners[p.id]?.private || 'null');
+    return {dialogs:[...document.querySelectorAll('dialog[open]')].map(d=>d.id),solved:p.stats.solved,xp:p.stats.xp,
+      heard:p.round?.heard,complete:p.round?.completed,seq:journal?.seq,force:journal?.force,pending:!!journal?.pending,
+      status:document.getElementById('sync-status').textContent,notice:document.querySelector('dialog[open] .account-status')?.textContent};
+  }).catch(()=>({})),errors.slice(-3),api.slice(-20));
   throw error;
 } finally {
   await browser?.close();server?.close();exchange?.close();await rm(dir,{recursive:true,force:true});
