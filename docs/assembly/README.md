@@ -13,6 +13,13 @@ Build the two-lever, 3D-printed paddle featured in The Shack. The assembly manua
 
 [View the paddle and Mac audio converter on Printables](https://www.printables.com/model/1940160-morse-paddle-v11-dual-lever-cw-key)
 
+## Printed paddle and converter
+
+<p>
+  <img src="photos/morse-paddle-v1.1.jpg" alt="Assembled yellow dual-lever Morse paddle, with the converter and cable behind it" width="380">
+  <img src="photos/mac-audio-converter-v1.1.jpg" alt="Yellow Mac audio converter showing its 3.5 mm plug and paddle socket" width="380">
+</p>
+
 ## V1.1 build notes
 
 [V1.1 print plate (OBJ)](morsefull-v1.1.obj) · [V1.1 illustrated manual (PDF)](Morse-Paddle-v1.1-Assembly-Manual.pdf)
