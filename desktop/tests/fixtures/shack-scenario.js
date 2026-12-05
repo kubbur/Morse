@@ -87,9 +87,10 @@
   speed.value='10';speed.dispatchEvent(new Event('input',{bubbles:true}));
   check(q('#air-speed-output').textContent==='10 WPM','WPM readout while dragging');
   speed.dispatchEvent(new Event('change',{bubbles:true}));
-  preferred=10; check(learner().settings.wpm===preferred && learner().sending.settings.wpm===preferred,'Dial did not update training speed');
+  preferred=10; check(learner().settings.shackWpm===preferred && learner().settings.wpm===listenWpm &&
+    learner().sending.settings.wpm===lessonSettings.wpm,'Radio dial changed a training speed');
   click('[data-close="shack-input-dialog"]');await wait(()=>q('#view-lab #send-source')===choice,'Input settings did not return home');
-  check(q('#send-setup #send-wpm')===trainingSpeed && Number(trainingSpeed.value)===preferred && trainingSpeed.max==='80','Send lost its preferred speed');
+  check(q('#send-setup #send-wpm')===trainingSpeed && Number(trainingSpeed.value)===lessonSettings.wpm && trainingSpeed.max==='80','Send lost its preferred speed');
   // No key in the Workbench. The physical paddle must follow the radio and
   // decode locally, without sending even one mark to the virtual band.
   if (mac) {
@@ -101,7 +102,7 @@
       await wait(()=>testSound()?.wpm===wpm && testSound()?.farnsworth===wpm && testPaddleMuted()===false,'Receive-only Mac paddle did not retune at '+f);
       const changes=testSoundSpeeds.slice(commands);
       check(changes.join() === (previousSpeed===wpm ? '' : String(wpm)),'Unexpected Mac speed commands at '+f+': '+changes);
-      check(Number(q('#air-speed').value)===wpm && learner().settings.wpm===preferred,'Retune changed global WPM or dial is stale at '+f);
+      check(Number(q('#air-speed').value)===wpm && learner().settings.shackWpm===preferred,'Retune changed Shack WPM or dial is stale at '+f);
       check(!lcd(),'Previous frequency text leaked through');
       const unit=1200/wpm;
       testPaddleElement(0,0);testPaddleElement(1,100);testPaddleElement(2,100+unit);
@@ -354,12 +355,12 @@
     callOn(calling);
     if(mac) await wait(()=>testSound()?.wpm===selected,'Equipped Mac keyer did not retune at '+calling);
     click('[data-act="settings"]');
-    speed=q('#air-speed');check(Number(speed.value)===selected,'Global speed did not clamp at '+calling);
+    speed=q('#air-speed');check(Number(speed.value)===selected,'Shack speed did not clamp at '+calling);
     await closeSpeed();
   }
   dialTo(7039); click('[data-act="settings"]');
   speed=q('#air-speed');check(speed.min==='5' && speed.max==='80' && Number(speed.value)===preferred,'Speed leaked onto an unrestricted frequency');
-  check(learner().settings.wpm===37 && learner().sending.settings.wpm===37,'Tuning overwrote the global speed');
+  check(learner().settings.shackWpm===37 && learner().settings.wpm===listenWpm && learner().sending.settings.wpm===lessonSettings.wpm,'Tuning overwrote a training speed');
   await closeSpeed(); callOn(7031);
   if (mac) {
     const note=()=>q('[data-face="note"]').textContent;
@@ -390,7 +391,7 @@
     const {timeline}=await import('./js/morse.mjs');
     await wait(()=>testSound().wpm===preferred && testPaddleMuted()===false,'Solo keyer not ready');
     testPaddleElement(0,0);
-    for (const t of timeline('QRL?',learner().settings).tones) {
+    for (const t of timeline('QRL?',{wpm:preferred,farnsworth:preferred}).tones) {
       const at=100+Math.round(t.start*1000);
       testPaddleElement(1,at);testPaddleElement(2,at+Math.round(t.duration*1000));
     }

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { siteOrigin, websiteClient } from '../src/website-client.mjs';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { newProfile, newState, importState, mirrorSendingSpeed, resetListeningProgress, resetSendingProgress, sanitizeSettings, STORAGE_KEY } from '../website/public/js/progress.mjs';
+import { newProfile, newState, importState, mirrorSendingSpeed, resetListeningProgress, resetSendingProgress, sanitizeSettings, speedEdit, STORAGE_KEY } from '../website/public/js/progress.mjs';
 import { PracticeStorage } from '../website/public/js/practice-storage.mjs';
 import { Station } from '../website/public/js/station.mjs';
 import { pairedProgress } from '../website/public/js/initial-merge.mjs';
@@ -203,6 +203,36 @@ test('recovery from the earlier v2 website settles, preserves playback choices a
   assert.equal(browser.p.sending.settings.pauseSeconds, 8);
   assert.equal(browser.p.stats.xp, 50);
   assert.equal(mac.station.status.message, 'Progress synced');
+});
+
+test('an older website acknowledging a shared speed keeps separate local speeds without a sync loop', async t => {
+  const server = new Exchange(':memory:');
+  t.after(()=>server.close());
+  let pushes = 0;
+  const mac = fixture(server, (action,payload,next)=>{
+    if (action === 'private/push') pushes++;
+    const copy = structuredClone(payload);
+    for (const profile of [copy.body.profile,copy.body.base,copy.body.foundation]) {
+      if (!profile) continue;
+      for (const field of ['sendFarnsworth','sendLinkSpeeds','shackWpm','shackFarnsworth','shackLinkSpeeds']) delete profile.settings[field];
+      profile.sending.settings.farnsworth = profile.settings.farnsworth;
+    }
+    return next(action,copy);
+  });
+  await mac.station.start('Mac');
+  for (const [mode,update] of [['rx',{wpm:29}],['tx',{wpm:20}],['tx',{linkSpeeds:false}],['tx',{farnsworth:13}],['shack',{wpm:26}]]) {
+    mac.p.settings = sanitizeSettings({...mac.p.settings,...speedEdit(mac.p.settings,update,mode)});
+    mirrorSendingSpeed(mac.p);
+  }
+  await mac.station.flush(); await mac.station.flush();
+  mac.earn();
+  await mac.station.flush(); await mac.station.flush();
+  assert.equal(pushes,2);
+  assert.equal(mac.p.settings.wpm,29);
+  assert.equal(mac.p.sending.settings.wpm,20);
+  assert.equal(mac.p.sending.settings.farnsworth,13);
+  assert.equal(mac.p.settings.shackWpm,26);
+  assert.equal(mac.station.status.message,'Progress synced');
 });
 
 test('legacy speed clamping preserves the chosen spacing across polls and restart, then accepts an explicit remote change', async t => {

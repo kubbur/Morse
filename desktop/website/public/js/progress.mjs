@@ -10,6 +10,7 @@ import { emptyFocus, sanitizeFocus, focusPhase, recordFocusRound } from './focus
 import { sanitizeSessions, sessionsFromRounds, recordSessionAnswer, listeningSessions } from './sessions.mjs';
 import { emptyListening, sanitizeListening, activeListening, validListeningTarget, recordListeningRound, guidedListeningPractice } from './by-ear.mjs';
 import { emptySending, sanitizeSending } from './sending.mjs';
+import { practiceSpeeds, splitSpeeds } from './shared-sound.mjs';
 
 import { browserResetPrefix, isResetLearner, learnerCookie, newLearnerPrefix, resetStorageSuffix } from './online-reset.mjs';
 
@@ -73,6 +74,13 @@ export function sanitizeSettings(input = {}) {
     settings.level = stage.maxLength;
   }
   if (Number.isFinite(source.sendWpm)) settings.sendWpm = integer(source.sendWpm, 5, 80, settings.wpm);
+  if (source.shackWpm !== undefined || source.sendFarnsworth !== undefined) {
+    settings.sendFarnsworth = integer(source.sendFarnsworth, 1, 80, settings.farnsworth);
+    settings.sendLinkSpeeds = source.sendLinkSpeeds !== false && settings.sendFarnsworth === (settings.sendWpm ?? settings.wpm);
+    settings.shackWpm = integer(source.shackWpm, 5, 80, settings.wpm);
+    settings.shackFarnsworth = integer(source.shackFarnsworth, 1, 80, settings.farnsworth);
+    settings.shackLinkSpeeds = source.shackLinkSpeeds !== false && settings.shackFarnsworth === settings.shackWpm;
+  }
   return settings;
 }
 
@@ -189,21 +197,23 @@ function sanitizeRound(input, settings, endless, focus, listening) {
   };
 }
 
-// All speed controls, including the radio dial, use the same edit rules.
-export function speedEdit(settings, updates) {
-  const linked = updates.linkSpeeds ?? settings.linkSpeeds;
-  if (linked && (updates.linkSpeeds || updates.wpm != null || updates.farnsworth != null)) {
-    const wpm = integer(updates.wpm ?? updates.farnsworth ?? settings.wpm, 5, 80, settings.wpm);
-    return { ...updates, wpm, sendWpm:wpm, farnsworth:wpm };
+// Snapshot the other two pairs before changing any value inherited from RX.
+export function speedEdit(settings, updates, mode = 'rx') {
+  if (updates.wpm == null && updates.farnsworth == null && updates.linkSpeeds == null) return updates;
+  const speeds = { ...practiceSpeeds(settings, mode), ...updates };
+  if (speeds.linkSpeeds) {
+    speeds.wpm = speeds.farnsworth = integer(updates.wpm ?? updates.farnsworth ?? speeds.wpm, 5, 80, speeds.wpm);
   }
-  return updates.wpm == null ? updates : { ...updates, sendWpm:updates.wpm };
+  const split = splitSpeeds(settings);
+  if (mode === 'tx') return { ...split, sendWpm:speeds.wpm, sendFarnsworth:speeds.farnsworth, sendLinkSpeeds:speeds.linkSpeeds };
+  if (mode === 'shack') return { ...split, shackWpm:speeds.wpm, shackFarnsworth:speeds.farnsworth, shackLinkSpeeds:speeds.linkSpeeds };
+  return { ...split, ...speeds };
 }
 
-// Preserve the legacy TX field on the wire for older clients. All current
-// playback and keying use settings.wpm, and every dial writes both values.
+// Keep the existing sending record readable by previous clients.
 export function mirrorSendingSpeed(profile) {
   profile.sending.settings.wpm = profile.settings.sendWpm ?? profile.settings.wpm;
-  profile.sending.settings.farnsworth = profile.settings.farnsworth;
+  profile.sending.settings.farnsworth = profile.settings.sendFarnsworth ?? profile.settings.farnsworth;
 }
 
 export function newProfile(name = 'Listener') {

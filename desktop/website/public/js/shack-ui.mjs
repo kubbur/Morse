@@ -1,4 +1,5 @@
 import { setupRotary, paintRotary } from './rotary.mjs';
+import { practiceSpeeds } from './shared-sound.mjs';
 import { practiceContact, checkTurn, decodeReply, practiceView } from './qso-practice.mjs';
 import { BandDecoder } from './shack-decoder.mjs';
 import { bundleItems, sanitizeShack, items, equipment, stationValue, highestPrice, resalePrice, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validSignature, MAX_SIGNATURE_MS, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, channelSpeeds, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
@@ -165,7 +166,7 @@ export class ShackUI {
     const speed=this.root.querySelector('#air-speed');
     if (speed) speed.oninput=()=> {this.root.querySelector('#air-speed-output').textContent=speed.value+' WPM';};
     if (speed) speed.onchange=()=> {
-      this.applySound({wpm:speed.valueAsNumber});
+      this.applySound({wpm:speed.valueAsNumber},'shack');
       if (this.sender.native) this.sender.connection.configure(this.sender.settings);
       this.sender.updateActivity(); this.updateReceiver();
     };
@@ -221,7 +222,7 @@ export class ShackUI {
     const dial=q('[data-dial]'), knob=q('.knob'); dial.value=this.f;
     knob.style.setProperty('--rotation',(-135+(this.f-7020)*9)+'deg');
     knob.setAttribute('aria-valuenow',String(this.f));knob.setAttribute('aria-valuetext',frequency(this.f)+' MHz');
-    const speed=q('#air-speed'), preferred=this.p.settings.wpm;
+    const speed=q('#air-speed'), preferred=practiceSpeeds(this.p.settings,'shack').wpm;
     speed.min=group?.min ?? 5; speed.max=group?.max ?? 80; if (!speed.closest('[data-dragging]')) speed.value=this.onAirWpm(preferred);
     paintRotary(speed); q('#air-speed-output').textContent=speed.value+' WPM';
     face('decoded').textContent=this.decoder ? this.decodedText : '';
@@ -327,7 +328,7 @@ export class ShackUI {
     if (event.type==='key' || event.type==='signal') {
       if (this.monitor && this.canListen) {
         if (this.decoder) {
-          const {wpm,farnsworth}=this.onAirSpeeds(this.p.settings);
+          const {wpm,farnsworth}=this.onAirSpeeds(practiceSpeeds(this.p.settings,'shack'));
           const text=this.rxDecoder.read(event,wpm,farnsworth);
           if (text) {
             this.decodedText=text;

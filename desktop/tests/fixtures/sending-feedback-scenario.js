@@ -7,7 +7,7 @@
   get('.trace-plot').replaceChildren();
   document.body.append(capture);
   capture.style.width = '520px';
-  const view = new SendingTraceView(get('.send-trace'), get('.trace-verdict'));
+  const view = new SendingTraceView(get('.send-trace'), get('.trace-verdict'), get('output'));
   view.reducedMotion = { matches:false };
   function paint(target, times, paddle = false, complete = false, passed = false, privateTarget = target) {
     const edges = times.map((at,i) => ({at,down:i % 2 === 0}));
@@ -104,14 +104,26 @@
   expect(getComputedStyle(get('.trace-call'),'::after').content !== 'none', 'Missing static finishing star');
   paint('E E', [], true);
   expect(get('.trace-verdict').hidden && !get('.trace-clean,.trace-perfect,.trace-burst,.send-fireworks'), 'Clear retained a previous reward');
+  const line = get('output');
+  line.textContent = 'E'.repeat(70);
   for (const width of [280, 680]) {
     capture.style.width = width + 'px';
     paint('R',Array.from({length:140},(_,i)=>i*80));
+    expect(line.scrollLeft > 0 && Math.abs(line.scrollWidth - line.clientWidth - line.scrollLeft) <= 1,
+      'Resizing the timing panel lost the latest letter');
+    line.scrollLeft = 0;
     view.draw();
+    expect(line.scrollLeft === 0, 'Redrawing without a new mark interrupted manual scrolling');
     const track = get('.trace-scroll'), trace = capture.querySelector('.send-trace');
     expect(track.scrollWidth > track.clientWidth && track.scrollHeight === track.clientHeight, 'Long messages must pan only horizontally');
     expect(!['auto','scroll'].includes(getComputedStyle(trace).overflowY) && get('.trace-feedback').getBoundingClientRect().bottom <= capture.getBoundingClientRect().bottom,
       'Long sending feedback created a vertical scrollbar or extended below the panel');
   }
+  const missedGap = document.createElement('mark');
+  missedGap.className = 'missed-gap'; missedGap.textContent = 'E ↔ T';
+  line.replaceChildren('E'.repeat(35), missedGap, 'T'.repeat(35));
+  paint('R',Array.from({length:140},(_,i)=>i*80),false,true);
+  const shown = line.getBoundingClientRect(), marked = missedGap.getBoundingClientRect();
+  expect(marked.left >= shown.left && marked.right <= shown.right, 'Graded gap was offscreen');
   window.testComplete = true;
 })().catch(error => { window.testFailure = error.message; });

@@ -118,6 +118,11 @@ export class Exchange {
       }
       // Stable compares its entire saved profile with this acknowledgement.
       // Return the fields it understands while keeping the full save in the database.
+      if (kind === 'private' && result.profile && body.separateSpeeds !== true) {
+        const {settings,sending} = result.profile;
+        for (const field of ['sendFarnsworth','sendLinkSpeeds','shackWpm','shackFarnsworth','shackLinkSpeeds']) delete settings[field];
+        sending.settings.farnsworth = settings.farnsworth;
+      }
       if (kind === 'private' && result.profile && body.profileVersion !== 2) {
         delete result.profile.shack;
         delete result.profile.settings.sendWpm;

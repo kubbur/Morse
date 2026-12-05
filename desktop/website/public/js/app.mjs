@@ -9,7 +9,7 @@ import { drawGear } from './shack-gear.mjs';
 import { syncProfile } from './sync-data.mjs';
 import { MORSE, PROSIGNS, patternFor, LETTERS, DIGITS, PUNCTUATION, KOCH, envelopeAt, gradeAnswer, normalizeText, supportedCharacters } from './morse.mjs';
 import { LESSONS, CONTENT, COURSE_LETTERS, COURSE_LEVELS, legacyCourseLevel, earCourseLevelFor, courseStage, courseLevelFor, alphabetFor, isGrowingCourse, isEndless, courseFocus, practiceKey, candidatesFor, randomPrompt, transmissionText } from './lessons.mjs';
-import { previousSounds } from './shared-sound.mjs';
+import { practiceSpeeds, previousSounds } from './shared-sound.mjs';
 import { speedEdit, mirrorSendingSpeed, STORAGE_KEY, DEFAULT_SETTINGS, COURSE_FOCUS_COPIES, loadState, saveState, importState, sanitizeSettings, sanitizeCallsign, newState, resetListeningProgress, resetSendingProgress, startRound, finishRound, recordFirstReview, recordTypedMistakes, localDay, dayStreak, masteryFor, prepareListeningReplay, nextPracticeStep, BADGES, collectedBadges } from './progress.mjs';
 import { MorseAudio } from './audio.mjs';
 import { createCopySession, recordCopyInput, headCopyResponse, copyResponses, copyFeedback, measuredResponse, responseGoal, sanitizePacing } from './recognition.mjs';
@@ -106,8 +106,10 @@ const learnerStations = new Map();
 let sender = null;
 let choicesKey = '';
 let acceptedSound = false;
-const sharedSoundFields = ['farnsworth','tone','volume','rise','fall','curve'];
-const soundFields = ['wpm','sendWpm','linkSpeeds', ...sharedSoundFields];
+const sharedSoundFields = ['tone','volume','rise','fall','curve'];
+const speedFields = ['wpm','farnsworth','linkSpeeds'];
+const soundFields = [...speedFields, ...sharedSoundFields];
+const speedScope = node => node.closest('[data-speed-scope]')?.dataset.speedScope || 'rx';
 let pairingInvitation = /^#pair=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1] || null;
 let pairingOffer = null;
 let pairingDevicesKey = '';
@@ -817,25 +819,34 @@ function renderHeader() {
 
 function renderControls() {
   const p = profile(), settings = { ...p.settings, recallSeconds:responseGoal(p) };
+  const speeds = { rx:settings, tx:practiceSpeeds(settings,'tx'), shack:practiceSpeeds(settings,'shack') };
+  const dialValue = (node, key) => speedFields.includes(key) ? speeds[speedScope(node)][key] : settings[key];
   const stage = isGrowingCourse(settings) ? courseStage(settings.courseLevel) : null;
   $('lab-course').min = stage?.audioAlphabet ? '2' : '4';
   $$('[data-setting]').forEach(control => {
     const key = control.dataset.setting;
     if (control.closest('.rotary')?.hasAttribute('data-dragging')) return;
-    if (key === 'farnsworth') control.min = settings.linkSpeeds ? '5' : '1';
+    if (key === 'linkSpeeds') {
+      const linked = dialValue(control,key);
+      control.setAttribute('aria-pressed', String(linked));
+      control.title = linked ? 'Unlink speeds' : 'Link speeds';
+      control.querySelector('use').setAttribute('href', linked ? '#i-link' : '#i-unlink');
+      return;
+    }
+    if (key === 'farnsworth') control.min = dialValue(control,'linkSpeeds') ? '5' : '1';
     if (key === 'kochCount') control.max = KOCH.length;
     if (control.type === 'checkbox') control.checked = settings[key];
-    else if (document.activeElement !== control || control.type === 'range') control.value = settings[key];
+    else if (document.activeElement !== control || control.type === 'range') control.value = dialValue(control,key);
     if (control.type === 'range') {
       paintRotary(control);
       control.setAttribute('aria-valuetext', `${control.value}${['wpm', 'sendWpm', 'farnsworth'].includes(key) ? ' words per minute' : key === 'tone' ? ' hertz' : ['rise', 'fall'].includes(key) ? ' milliseconds' : key === 'volume' ? ' percent' : key === 'recallSeconds' ? ' seconds per character' : ''}`);
     }
   });
-  $$('[data-value]').forEach(output => { output.textContent = settings[output.dataset.value]; });
-  $('send-speed-hint').textContent = settings.linkSpeeds
+  $$('[data-value]').forEach(output => { output.textContent = dialValue(output,output.dataset.value); });
+  $('send-speed-hint').textContent = speeds.tx.linkSpeeds
     ? 'Both dials move together. Unlink them for longer gaps between letters and words.'
-    : settings.farnsworth > settings.wpm
-    ? `Standard spacing at ${settings.wpm} WPM is in use. Your spacing setting is ${settings.farnsworth} WPM.`
+    : speeds.tx.farnsworth > speeds.tx.wpm
+    ? `Standard spacing at ${speeds.tx.wpm} WPM is in use. Your spacing setting is ${speeds.tx.farnsworth} WPM.`
     : 'Lower the spacing speed for longer gaps between letters and words.';
   $('summary-wpm').textContent = `${settings.wpm} WPM`;
   $('summary-farnsworth').textContent = settings.farnsworth >= settings.wpm ? 'Standard spacing' : `${settings.farnsworth} Farnsworth`;
@@ -875,7 +886,7 @@ function renderControls() {
     const ms = { crisp: 2, balanced: 5, soft: 10 }[button.dataset.envelope];
     button.setAttribute('aria-pressed', String(settings.rise === ms && settings.fall === ms && settings.curve === 'smooth'));
   });
-  const duration = 1.2 / settings.wpm;
+  const duration = 1.2 / speeds[speedScope($('global-wpm'))].wpm;
   const points = Array.from({ length: 161 }, (_, i) => {
     const x = 20 + i / 160 * 380;
     const y = 125 - envelopeAt(i / 160 * duration, duration, settings.rise, settings.fall, settings.curve) * 100;
@@ -1244,15 +1255,18 @@ function renderJourney() {
   for (const row of p.sending.sessionHistory?.fragments || []) {
     sendDays[localDay(new Date(row.start))] = sendDays[localDay(new Date(row.end))] = 1;
   }
-  const streak = dayStreak(send ? { days: sendDays } : stats);
-  const cards = send ? [
+  const listeningStreak = dayStreak(stats), sendingStreak = dayStreak({days:sendDays});
+  const streak = send ? sendingStreak : listeningStreak;
+  const streakText = days => days + (days === 1 ? ' day' : ' days');
+  const txCards = [
     ['CLEAN SIGNALS SENT', p.sending.clean.toLocaleString(), `${p.sending.attempts.toLocaleString()} sending attempts`],
     ['FIRST-ATTEMPT ACCURACY', first.total ? Math.round(100 * first.clean / first.total) + '%' : '—', `${first.clean} of ${first.total} exercises clean on the first attempt since tracking began`],
-    ['SENDING STREAK', streak + (streak === 1 ? ' day' : ' days'), 'Consecutive days of sending practice'],
-  ] : [
+    ['SENDING STREAK', streakText(sendingStreak), 'Consecutive days of sending practice'],
+  ];
+  const rxCards = [
     ['SIGNALS COPIED', stats.solved.toLocaleString(), `${stats.total.toLocaleString()} rounds of listening`],
     ['FIRST-LISTEN ACCURACY', stats.total ? Math.round(100 * stats.clean / stats.total) + '%' : '—', 'Correct, first try, without help'],
-    ['LISTENING STREAK', streak + (streak === 1 ? ' day' : ' days'), `${stats.bestStreak} clean copies in your best run`],
+    ['LISTENING STREAK', streakText(listeningStreak), `${stats.bestStreak} clean copies in your best run`],
   ];
   const weakSend = Object.entries(p.sending.sounds).filter(([, row]) => row.recent.includes(false))
     .sort(([, a], [, b]) => a.recent.filter(Boolean).length / a.recent.length - b.recent.filter(Boolean).length / b.recent.length);
@@ -1262,7 +1276,12 @@ function renderJourney() {
   if (progressReturn === 'shack' && !unlocked) progressReturn = 'practice';
   back.dataset.view = progressReturn;
   back.textContent = '← Back to ' + ({practice:'RX',send:'TX',shack:'The Shack',lab:'Settings'}[progressReturn] || 'RX');
-  $('stats-grid').innerHTML = cards.map(([label, value, caption]) => `<article class="card stat-card"><span class="eyebrow">${label}</span><strong>${value}</strong><p>${caption}</p></article>`).join('') + `<button type="button" class="card stat-card shack-xp" data-view="shack" ${unlocked ? '' : 'disabled'}><span class="eyebrow">AVAILABLE COINS</span><strong>${governingXP(p).toLocaleString()} coins</strong><span>${unlocked ? 'Open The Shack →' : lockMessage}</span></button>`;
+  const [cards, alternate] = send ? [txCards, rxCards] : [rxCards, txCards];
+  $('stats-grid').innerHTML = cards.map((card, i) => {
+    const [label, value, caption] = card.map((text, j) =>
+      `<span class="stat-pair" data-alternate="${escape(alternate[i][j])}"><span>${escape(text)}</span></span>`);
+    return `<article class="card stat-card"><span class="eyebrow">${label}</span><strong>${value}</strong><p>${caption}</p></article>`;
+  }).join('') + `<button type="button" class="card stat-card shack-xp" data-view="shack" ${unlocked ? '' : 'disabled'}><span class="eyebrow">AVAILABLE COINS</span><strong>${governingXP(p).toLocaleString()} coins</strong><span>${unlocked ? 'Open The Shack →' : lockMessage}</span></button>`;
   const activity = send ? sendingDays : stats.days;
   const verb = send ? 'sent' : 'copied';
   $('week-unit').textContent = send ? 'Sent signals' : 'Copied signals';
@@ -1820,7 +1839,8 @@ function playOrPause() {
 
 function preview() {
   if (playing && playingKind === 'preview') { stopPlayback(); return; }
-  playSound('PARIS', { ...profile().settings }, 'preview');
+  const settings = profile().settings;
+  playSound('PARIS', { ...settings, ...practiceSpeeds(settings,speedScope($('global-wpm'))) }, 'preview');
 }
 
 function openDialog(name) {
@@ -1892,7 +1912,7 @@ function changeView(next) {
   if (next === 'practice' && !showLessonGuidance()) focusAnswer({ select: profile().round?.completed });
 }
 
-function changeSettings(updates) {
+function changeSettings(updates, mode = 'rx') {
   stopPlayback();
   const p = profile();
   if ($('activity-dialog').open && $('listen-activity').value === 'custom' && p.settings.lesson === 'starter' && updates.content === 'groups') {
@@ -1903,7 +1923,9 @@ function changeSettings(updates) {
   if (Object.hasOwn(updates, 'courseLevel') || Object.hasOwn(updates, 'courseCount')) updates = { ...updates, track: 'course' };
   const oldKey = practiceKey(p.settings);
   const previousSettings = p.settings;
-  updates = speedEdit(p.settings, updates);
+  const soundOnly = Object.keys(updates).every(key=>soundFields.includes(key));
+  const before = sender?.busy && !sender.playing ? sender.settings : null;
+  updates = speedEdit(p.settings, updates, mode);
   const previous = p.round?.target || '';
   const courseChanged = Object.hasOwn(updates, 'courseCount') && Number(updates.courseCount) !== p.settings.courseCount;
   // Moving the quick copy slider sets a manual goal. Keep that goal when the
@@ -1913,12 +1935,11 @@ function changeSettings(updates) {
   const audioAlphabet = isGrowingCourse(p.settings) && courseStage(p.settings.courseLevel).audioAlphabet;
   p.settings = sanitizeSettings({ ...p.settings, ...updates, ...(courseChanged ? { courseLevel: audioAlphabet ? earCourseLevelFor(Number(updates.courseCount)) : courseLevelFor(Number(updates.courseCount), 1) } : {}) });
   mirrorSendingSpeed(p);
-  const oldSendSpeed = previousSettings.wpm;
-  if (sender?.busy && !sender.playing && (p.sending.settings.wpm !== oldSendSpeed ||
+  if (before && (sender.settings.wpm !== before.wpm || sender.settings.farnsworth !== before.farnsworth ||
       sharedSoundFields.some(key => p.settings[key] !== previousSettings[key]))) {
     sender.pauseInput('Sound settings changed. Send the answer again.');
   }
-  if (view !== 'practice' && Object.keys(updates).every(key=>soundFields.includes(key))) {
+  if (view !== 'practice' && soundOnly) {
     persist(); renderControls(); sender?.render(); return;
   }
   const hadFocus = !!p.focus?.active;
@@ -2045,6 +2066,18 @@ $('lab-level').innerHTML = Array.from({ length: 10 }, (_, i) => `<option value="
 }
 
 document.addEventListener('click', event => {
+  const modeButton = event.target.closest('[data-speed-mode]');
+  if (modeButton) {
+    if (playingKind === 'preview') stopPlayback();
+    $('practice-sound').dataset.speedScope = modeButton.dataset.speedMode;
+    for (const button of $$('[data-speed-mode]')) button.setAttribute('aria-pressed',String(button === modeButton));
+    return renderControls();
+  }
+  const link = event.target.closest('.speed-link');
+  if (link) {
+    const mode = speedScope(link);
+    return changeSettings({linkSpeeds: !practiceSpeeds(profile().settings,mode).linkSpeeds},mode);
+  }
   const viewButton = event.target.closest('button[data-view]');
   if (viewButton) changeView(viewButton.dataset.view);
   if (event.target.closest('#shack-station')) return;
@@ -2083,13 +2116,17 @@ document.addEventListener('input', event => {
   if (!control) return;
   const key = control.dataset.setting;
   if (control.type === 'range' && soundFields.includes(key)) {
+    const mode = speedScope(control);
     const preview = (name, value, unit) => {
-      for (const output of document.querySelectorAll(`[data-value="${name}"]`)) output.textContent = value;
+      for (const output of document.querySelectorAll(`[data-value="${name}"]`)) {
+        if (!speedFields.includes(name) || speedScope(output) === mode) output.textContent = value;
+      }
       paintRotary(control);
       control.setAttribute('aria-valuetext', `${value} ${unit}`);
     };
-    if (profile().settings.linkSpeeds && (key === 'wpm' || key === 'farnsworth')) {
+    if ((key === 'wpm' || key === 'farnsworth') && practiceSpeeds(profile().settings,mode).linkSpeeds) {
       for (const range of $$('input[data-setting="wpm"],input[data-setting="farnsworth"]')) {
+        if (speedScope(range) !== mode) continue;
         range.value = control.value;
         paintRotary(range);
         range.setAttribute('aria-valuetext', control.value + ' words per minute');
@@ -2127,7 +2164,7 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const control = event.target.closest('input[type="range"][data-setting]');
-  if (control && soundFields.includes(control.dataset.setting)) changeSettings({[control.dataset.setting]: Number(control.value)});
+  if (control && soundFields.includes(control.dataset.setting)) changeSettings({[control.dataset.setting]: Number(control.value)},speedScope(control));
 });
 
 $('lab-custom').addEventListener('change', event => {

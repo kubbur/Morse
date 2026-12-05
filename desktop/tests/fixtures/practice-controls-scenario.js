@@ -9,12 +9,35 @@
     if(by('guidance-dialog').open)by('guidance-dialog').close();await delay(20);
   };
   const rect=node=>node.getBoundingClientRect();
+  function checkSpeedLink(id) {
+    const button=by(id+'-link-speeds'), icon=rect(button);
+    const a=button.previousElementSibling, b=button.nextElementSibling;
+    const left=rect(a), right=rect(b);
+    check(icon.width>=44 && icon.height>=44 && Math.abs(icon.left+icon.right-left.right-right.left)<2 &&
+      Math.abs(icon.top+icon.bottom-left.top-left.bottom)<2, id+' link is not centered between the speed cards');
+    check(rect(a.querySelector('.rotary')).right<icon.left && rect(b.querySelector('.rotary')).left>icon.right,
+      id+' link covers a speed dial');
+  }
   const pointer=(node,type,x,y,id)=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,button:0,pointerType:'touch',pointerId:id,clientX:x,clientY:y}));
   Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});
   Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});
   window.dispatchEvent(new Event('focus'));
   await nav('practice');
+  checkSpeedLink('rx');
   await nav('journey');
+  await document.fonts.ready;
+  const progressLayout=()=>[...document.querySelectorAll('.progress-overview, #stats-grid > *, #stats-grid article > *, .progress-practice-actions button')].map(node=>{
+    const {left,top,width,height}=rect(node);
+    return [left,top,width,height];
+  });
+  const listening=JSON.stringify(progressLayout());
+  for (const mode of ['send','listen']) {
+    by('progress-'+mode).click();
+    await delay(30);
+    check(by('progress-'+mode).getAttribute('aria-pressed')==='true','Progress mode did not switch to '+mode);
+    if (innerWidth===568 && mode==='send') check(by('stats-grid').textContent.includes('511 of 808'),'Missing tracked first attempts in TX progress');
+    check(JSON.stringify(progressLayout())===listening,'Progress cards or practice buttons moved on switching to '+mode);
+  }
   check(!by('practice-weak').disabled,'Needs a weak sound for the focus exercise');
   by('practice-weak').click();await delay(40);
   check(by('guidance-dialog').open,'Missing focus introduction');
@@ -50,6 +73,7 @@
   check(rect(q('.rx-dials')).top>=rect(by('practice-workspace')).bottom-1,'RX knobs above exercise');
   await nav('send');
   const txFrame=rect(by('sender'));
+  checkSpeedLink('send');
   check(!xp.hidden && ['left','top','width'].every(key=>Math.abs(txFrame[key]-rxFrame[key])<2),'Practice frames differ');
   check(getComputedStyle(by('send-stage-title')).fontSize===rxSize && Math.abs(rect(by('send-stage-title')).left-rxInset)<2,'Practice title size or inset differs');
   by('tx-course-picker').click();check(by('tx-courses-dialog').open && !by('activity-dialog').open,'TX opened RX activity picker');
@@ -79,6 +103,17 @@
   escape.click();by('tx-courses-dialog').close();await delay(30);
   check(document.documentElement.dataset.theme==='dark' && by('send-level').value==='154','Exiting Black lost the TX exercise');
   await nav('lab');change(by('send-source'),'keyboard');
+  checkSpeedLink('global');
+  const sound=by('practice-sound');
+  for (const [mode,wpm] of [['rx',26],['tx',start],['shack',16]]) {
+    const button=sound.querySelector('[data-speed-mode="'+mode+'"]');
+    button.click();
+    check(button.getAttribute('aria-pressed')==='true' && rect(button).height>=44 &&
+      rect(button).right<=rect(sound).right && rect(button).left>=rect(sound).left,mode+' speed selector does not fit');
+    change(by('global-wpm'),wpm);
+  }
+  check(by('rx-speed').value==='26' && range.valueAsNumber===start && profile().settings.shackWpm===16,
+    'Editing one mode changed a different speed');
   if(!by('show-paddle-buttons').checked)by('show-paddle-buttons').click();
   await nav('send');change(by('send-level'),'110');
   if(!by('tx-skip-playback').checked)by('tx-skip-playback').click();

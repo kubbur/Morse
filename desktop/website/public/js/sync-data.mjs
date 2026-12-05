@@ -1,5 +1,6 @@
 import { mergeShack } from './shack-model.mjs';
 import { sanitizeState } from './progress.mjs';
+import { splitSpeeds } from './shared-sound.mjs';
 import { rankGoal } from './endless.mjs';
 import { sanitizePacing } from './recognition.mjs';
 import { emptyFocus } from './focus-level.mjs';
@@ -84,6 +85,10 @@ export function spacingOnDevice(profile, preference) {
 export function hasLocalChanges(meta, local) {
   let base = spacingOnDevice(playbackOnDevice(meta.base, meta.localPlayback), meta.spacingPreference);
   base = sendingSpeedOnDevice(base, meta.localSendWpm);
+  if (meta.localSpeeds && base.settings.shackWpm === undefined) {
+    base = { ...base, settings:{...base.settings,...meta.localSpeeds},
+      sending:{...base.sending,settings:{...base.sending.settings,farnsworth:meta.localSpeeds.sendFarnsworth}} };
+  }
   // Old sites acknowledge both speeds but omit the switch. Don't keep
   // resending an unchanged profile just because they cannot store the flag.
   if (!Object.hasOwn(base.settings,'linkSpeeds') && Object.hasOwn(local.settings,'linkSpeeds')) {
@@ -118,6 +123,14 @@ export function sendingSpeedOnDevice(profile, wpm) {
 export function mergeProgress(baseInput, localInput, remoteInput) {
   const base = syncProfile(baseInput), local = syncProfile(localInput), remote = syncProfile(remoteInput);
   const result = clone(remote);
+  // Compare the original shared speed with each mode separately. Otherwise
+  // two devices making their first RX and TX edits can undo each other.
+  if (local.settings.shackWpm !== undefined || remote.settings.shackWpm !== undefined) {
+    const initial = splitSpeeds(base.settings);
+    Object.assign(base.settings, initial);
+    if (local.settings.shackWpm === undefined) Object.assign(local.settings, initial);
+    if (remote.settings.shackWpm === undefined) Object.assign(result.settings, splitSpeeds(local.settings));
+  }
   if (local.shackIntroSeen || remote.shackIntroSeen) result.shackIntroSeen=true;
   if (local.shack || remote.shack) result.shack = mergeShack(local.shack, remote.shack);
   result.sending = mergeSending(base.sending, local.sending, remote.sending);

@@ -96,7 +96,13 @@ try {
   await page.locator('.main-nav [data-view="send"]').click();
   assert.equal(await page.locator('#send-connect').isVisible(),false);
   assert.ok(await page.locator('#send-setup-title').isVisible());
-  assert.deepEqual(await page.locator('#send-setup input').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-link-speeds','send-wpm','send-farnsworth','send-pitch','send-volume']);
+  assert.deepEqual(await page.locator('#send-setup input').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-wpm','send-farnsworth','send-pitch','send-volume']);
+  const link=page.locator('#send-setup').getByRole('button',{name:'Link speeds',exact:true});
+  assert.equal(await link.getAttribute('aria-pressed'),'true');
+  await link.click();
+  assert.equal(await link.getAttribute('aria-pressed'),'false');
+  await link.press('Enter');
+  assert.equal(await link.getAttribute('aria-pressed'),'true');
   await page.locator('#send-pitch').focus(); await page.keyboard.press('ArrowRight');
   assert.equal((await saved(page)).settings.tone,beforeRestart.settings.tone+50);
   await page.locator('.main-nav [data-view="practice"]').click();

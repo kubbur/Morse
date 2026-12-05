@@ -98,7 +98,7 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       ['browser','practice-update-scenario.js',1080,820],
       ['browser','practice-update-scenario.js',390,844],
       ['browser','practice-update-scenario.js',320,568],
-      ...[[1080,820],[390,844],[320,568]].map(size=>['browser','practice-controls-scenario.js',...size]),
+      ...[[1080,820],[568,740],[390,844],[320,568]].map(size=>['browser','practice-controls-scenario.js',...size]),
       ['mac-dev','practice-controls-scenario.js',1200,900],
       ['browser','shack-audio-scenario.js'],
       ['mac-website','shack-scenario.js'],
@@ -118,7 +118,13 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       if (scenario==='sending-controls-scenario.js') state.profiles[0].stats.xp=4990;
       if (['practice-update-scenario.js','practice-controls-scenario.js'].includes(scenario)) {
         const p=state.profiles[0];p.stats.xp=170000;p.callsign='TEST1';p.leaderboard=false;p.guidance.welcomed=true;
-        if (scenario==='practice-controls-scenario.js') observeReview(p.review,{target:'E',guess:'T',responses:[250]},Date.now());
+        if (scenario==='practice-controls-scenario.js') {
+          observeReview(p.review,{target:'E',guess:'T',responses:[250]},Date.now());
+          if (width===568) {
+            Object.assign(p.stats,{total:317,solved:314,clean:285,bestStreak:31});
+            Object.assign(p.sending,{attempts:1607,clean:805,activity:{[crypto.randomUUID()]:{first:808,clean:511,days:[]}}});
+          }
+        }
         p.shack=sanitizeShack({converted:p.stats.xp}); const gear=width>700?['kubbur-paddle','elecraft-kh1','2-0']:['0-0','1-0','2-0'];
         purchase(p.shack,gear,1);gear.forEach((id,slot)=>equip(p.shack,id,slot,2));
       }

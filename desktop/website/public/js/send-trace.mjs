@@ -116,9 +116,10 @@ const node = (tag, className, text) => {
 };
 
 export class SendingTraceView {
-  constructor(root, verdict) {
+  constructor(root, verdict, decoded) {
     this.root = root;
     this.verdict = verdict;
+    this.decoded = decoded;
     this.scroll = root.querySelector('.trace-scroll');
     this.plot = root.querySelector('.trace-plot');
     this.marks = node('div', 'trace-marks');
@@ -345,6 +346,18 @@ export class SendingTraceView {
     if (!cursor) this.scroll.scrollLeft = 0;
     else if (stamp !== this.stamp && (end < this.scroll.scrollLeft || end > this.scroll.scrollLeft + visible - padding))
       this.scroll.scrollLeft = Math.max(0, end - visible + 2 * padding);
+    // The verdict can narrow the text row after the last release. Follow the
+    // newest letter on input, but allow scrolling back between updates.
+    const line = this.decoded, lineWidth = line.clientWidth;
+    if (stamp !== this.stamp || lineWidth !== this.lineWidth || this.complete !== this.drawnComplete) {
+      const gap = line.querySelector('.missed-gap');
+      if (gap) {
+        const rect = gap.getBoundingClientRect();
+        line.scrollLeft += rect.left - line.getBoundingClientRect().left + (rect.width - lineWidth) / 2;
+      } else line.scrollLeft = line.scrollWidth;
+    }
+    this.lineWidth = lineWidth;
+    this.drawnComplete = this.complete;
     this.stamp = stamp;
     this.root.querySelector('.trace-target-key').hidden = !expected.length;
     this.root.querySelector('.trace-caption').textContent = expected.length && !data.keyerTimed && !this.complete ? 'Release at the line' : '';

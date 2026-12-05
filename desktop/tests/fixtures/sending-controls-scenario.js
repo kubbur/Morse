@@ -40,6 +40,12 @@
   el('sound-choices').firstElementChild.click();
   change('send-source', 'vband');
   check(el('keyboard-paddle-options').hidden, 'USB offered keyboard assignments');
+  change('send-source', 'straight'); tab('send');
+  const link = el('send-link-speeds');
+  link.focus();
+  check(!key('keydown',' ','Space',{},link), 'Straight key intercepted Space on the speed link');
+  key('keyup',' ','Space',{},link);
+  tab('lab');
   change('send-source', 'keyboard');
   check(!el('keyboard-paddle-options').hidden && el('paddle-dot-key').value === 'Z' && el('paddle-dash-key').value === 'X', 'Default keys');
   const savedNotice = el('paddle-keys-saved');
@@ -183,6 +189,26 @@
     window.dispatchEvent(new Event('focus'));
     el('native-background').click();
     check(!testShackRadio.listening,'Background mode stayed active after opting out');
+
+    // A long, unguided paddle answer must pan the letters as well as the plot.
+    const decoded = el('send-decoded'), row = decoded.parentElement;
+    const atEnd = () => decoded.scrollWidth > decoded.clientWidth &&
+      Math.abs(decoded.scrollWidth - decoded.clientWidth - decoded.scrollLeft) <= 1;
+    testPaddleElement(0, 24000);
+    for (let i = 0; i < 80; i++) {
+      const start = 24100 + i * 160;
+      testPaddleElement(1, start); testPaddleElement(2, start + 40);
+    }
+    check(decoded.textContent === 'E'.repeat(80), 'Long paddle message was truncated');
+    await wait(atEnd, 'Decoded text did not follow the latest letter');
+    check(el('send-hit').hidden && decoded.clientWidth === row.clientWidth, 'Hidden verdict left half the readout blank');
+    decoded.scrollLeft = 0;
+    testPaddleElement(1, 36900); testPaddleElement(2, 37020);
+    await wait(() => decoded.textContent.endsWith('T') && atEnd(), 'New input did not resume text scrolling');
+    testPaddleElement(0, 40020);
+    await wait(() => !el('send-hit').hidden && atEnd(), 'Grading hid the end of the decoded message');
+    tap('e','KeyL');
+    check(!decoded.textContent && decoded.scrollLeft === 0, 'Clearing the review left the readout scrolled');
   }
   window.testComplete = true;
 })().catch(error => { window.testFailure = error.message; });

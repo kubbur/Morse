@@ -1,4 +1,5 @@
 import { bindMidi } from './midi-paddles.mjs';
+import { practiceSpeeds } from './shared-sound.mjs';
 import { SendingCoursePicker } from './sending-course-picker.mjs';
 import { MorseAudio } from './audio.mjs';
 import { timing, timeline, rampGain } from './morse.mjs';
@@ -94,7 +95,7 @@ export class SendingUI {
   constructor({ getProfile, persist, active, activitySource = () => ({}), inputSettingsOpen = () => false, soundChoice = () => false, onEarn = () => {} }) {
     Object.assign(this, { getProfile, persist, active, activitySource, inputSettingsOpen, soundChoice, onEarn });
     this.audio = new MorseAudio(); this.tone = new KeyTone();
-    this.trace = new SendingTraceView($('send-trace'), $('send-hit'));
+    this.trace = new SendingTraceView($('send-trace'), $('send-hit'), $('send-decoded'));
     this.edges = []; this.source = loadInput(); $('send-source').value = this.source; this.contacts = { dit: false, dah: false };
     this.keyboardPaddles = loadKeyboardPaddles();
     this.heldCodes = new Map();
@@ -354,6 +355,7 @@ export class SendingUI {
   get settings() {
     const profile = this.getProfile();
     const settings = { ...DEFAULT_SENDING_SETTINGS, ...profile.sending.settings, ...profile.settings };
+    Object.assign(settings, practiceSpeeds(settings, this.keyTarget ? 'shack' : 'tx'));
     return this.keyTarget?.speeds ? { ...settings, ...this.keyTarget.speeds(settings) } : settings;
   }
   get tolerance() { return timingTolerance(this.stage, this.settings.difficulty); }
@@ -984,7 +986,7 @@ export class SendingUI {
         event.ctrlKey || event.altKey || event.metaKey || event.isComposing ||
         editing || event.target?.isContentEditable) return;
     let action;
-    if (this.keyTarget && event.code === 'Space' && target?.closest?.('button, a[href]')) return;
+    if (event.code === 'Space' && target?.closest?.(this.keyTarget ? 'button, a[href]' : '.speed-link')) return;
     if (!this.keyTarget && char === 'e' && !this.playing && (this.result?.valid || this.pending || this.reviewTrace)) action = 'continue';
     else if (this.source === 'straight' && (event.code === 'Space' || char === ' ')) action = 'straight';
     else if (this.source === 'keyboard' && char === this.keyboardPaddles.dit) action = 'dit';

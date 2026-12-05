@@ -1,6 +1,7 @@
 import { syncProfile, mergeProgress, syncChanged, playbackOnDevice, spacingOnDevice, sendingSpeedOnDevice, hasLocalChanges } from './sync-data.mjs';
 import { parseProgressJson } from './import-validation.mjs';
 import { mergeSendingSessions } from './sessions.mjs';
+import { splitSpeeds } from './shared-sound.mjs';
 
 import { resetStorageSuffix } from './online-reset.mjs';
 
@@ -14,6 +15,8 @@ function rememberReceipt(meta, submitted, received) {
   else delete meta.spacingPreference;
   if (received.settings.sendWpm === undefined && submitted.settings.sendWpm !== undefined) meta.localSendWpm = submitted.settings.sendWpm;
   else delete meta.localSendWpm;
+  if (received.settings.shackWpm === undefined && submitted.settings.shackWpm !== undefined) meta.localSpeeds = splitSpeeds(submitted.settings);
+  else delete meta.localSpeeds;
   meta.legacySendingSessions = !!submitted.sending.sessionHistory && !received.sending?.sessionHistory;
   meta.legacyShack = !!submitted.shack && !received.shack;
   meta.legacySendActivity = !!submitted.sending.activity && !received.sending?.activity;
@@ -141,6 +144,7 @@ export class DeviceSync {
     }
     if (spaced === remote) delete meta.spacingPreference;
     if (remote.settings.sendWpm !== undefined) delete meta.localSendWpm;
+    if (remote.settings.shackWpm !== undefined) delete meta.localSpeeds;
     if (replace && !preferred.sending.activity && local.sending.activity && meta.legacySendActivity) {
       merged = { ...merged, sending: { ...merged.sending, activity: local.sending.activity } };
     }

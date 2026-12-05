@@ -6,6 +6,7 @@ import { syncProfile, mergeProgress } from '../public/js/sync-data.mjs';
 import { mergeShack } from '../public/js/shack-model.mjs';
 import { resetLearnerProgress, resetListeningProgress, resetSendingProgress } from '../public/js/progress.mjs';
 import { pairedProgress } from '../public/js/initial-merge.mjs';
+import { splitSpeeds } from '../public/js/shared-sound.mjs';
 
 export class PrivateStore extends SyncStore {
   constructor(path, options) {
@@ -237,13 +238,16 @@ export class PrivateStore extends SyncStore {
     if (action==='identity' || action==='leaderboard') throw new SyncError(404,'This action is separate from private sync.');
     // Joining replaces the unpaired device's current save with its submitted
     // snapshot. Stable can only submit the portion it received.
-    if (action === 'join' && body.profileVersion !== 2 && body.profile?.settings) {
+    if (action === 'join' && (body.profileVersion !== 2 || body.separateSpeeds !== true) && body.profile?.settings) {
       const device = this.device(token);
       if (device) {
         const saved = JSON.parse(this.save(device).profile);
         const profile = {...body.profile, settings:{...body.profile.settings}};
-        if (saved.settings.sendWpm !== undefined) profile.settings.sendWpm = saved.settings.sendWpm;
-        if (saved.shack) profile.shack = mergeShack(saved.shack, profile.shack);
+        if (body.separateSpeeds !== true && saved.settings.shackWpm !== undefined) Object.assign(profile.settings,splitSpeeds(saved.settings));
+        if (body.profileVersion !== 2) {
+          if (saved.settings.sendWpm !== undefined) profile.settings.sendWpm = saved.settings.sendWpm;
+          if (saved.shack) profile.shack = mergeShack(saved.shack, profile.shack);
+        }
         body = {...body, profile};
       }
     }
