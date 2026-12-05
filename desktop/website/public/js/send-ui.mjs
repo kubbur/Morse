@@ -15,7 +15,7 @@ import { sendingTrace, SendingTraceView } from './send-trace.mjs';
 
 const $ = id => document.getElementById(id);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const completed = s => Object.values(s.records).filter(r => r.mastered).length;
+const completed = s => Object.entries(s.records).filter(([id,r]) => Number(id)>0 && r.mastered).length;
 const paddleBasics = [
   'Tap the dot contact once to send E. The keyer sets the length; holding the contact repeats dots.',
   'Tap the dash contact once to send T. The keyer makes the dash three times as long as a dot.',
@@ -38,6 +38,17 @@ function scheduleRamp(param, at, duration, amplitude, curve, release) {
 }
 
 export class KeyTone {
+  async warm() {
+    if (this.down || this.context?.state==='running') return;
+    try {
+      const Context=globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (!Context) return;
+      try { if (navigator.audioSession?.type) navigator.audioSession.type='playback'; } catch {}
+      this.context ||= new Context({latencyHint:'interactive'});
+      await this.context.resume();
+      if (!this.down) this.set(false);
+    } catch { /* Retry at the first key press. */ }
+  }
   async set(down, settings = {}) {
     this.down = down; clearTimeout(this.idle);
     if (!down) {
@@ -88,6 +99,7 @@ export class SendingUI {
     this.wake = new ScreenWake({ onState: state => { this.wakeState = state; this.renderInput(); } });
     this.native = globalThis.morseMac;
     this.shackGeneration=0;
+    window.addEventListener('morse-background-change',()=>{this.updateActivity();this.updateMute();});
     try { this.shackKeys=localStorage.getItem('morse.shack.backgroundKeys')==='1'; } catch { /* Device preference. */ }
     const backgroundKeys=$('shack-background-keys');
     backgroundKeys.addEventListener('change',async()=>{
@@ -138,8 +150,9 @@ export class SendingUI {
       }
       if (group.childElementCount) select.append(group);
     }
-    $('send-course-plan').replaceChildren(...SENDING_CHAPTERS.map(c => {
-      const row = make('div', 'send-plan-row'); row.append(make('strong', '', `${c.start}–${c.end} · ${c.name}`), make('p', 'muted small-copy', c.description)); return row;
+    $('send-course-plan').replaceChildren(...SENDING_CHAPTERS.filter(c=>lessonsInChapter(c).length).map(c => {
+      const path=lessonsInChapter(c);
+      const row = make('div', 'send-plan-row'); row.append(make('strong', '', `${sendingLevelLabel(path[0])}–${sendingLevelLabel(path.at(-1))} · ${c.name}`), make('p', 'muted small-copy', c.description)); return row;
     }));
     select.addEventListener('change', () => this.selectLevel(Number(select.value)));
     $('send-course-count').textContent = `${SENDING_LEVELS}-level course plan`;
@@ -336,7 +349,7 @@ export class SendingUI {
   get settings() {
     const profile = this.getProfile();
     const settings = { ...DEFAULT_SENDING_SETTINGS, ...profile.sending.settings, ...profile.settings };
-    const preferred = settings.sendWpm ?? settings.wpm;
+    const preferred = settings.wpm;
     const wpm = this.keyTarget?.limitWpm?.(preferred) ?? preferred;
     return { ...settings, wpm };
   }
@@ -348,13 +361,19 @@ export class SendingUI {
     if (!this.keyTarget?.dialog?.open) return !!document.querySelector('dialog[open]');
     return [...document.querySelectorAll('dialog[open]')].some(dialog=>dialog!==this.keyTarget.dialog);
   }
-  get backgroundInput() { return !!this.native?.setShackRadio && this.shackListening && this.keyTarget?.live && (this.source==='paddle' || this.source!=='midi' && this.shackKeys); }
+  get backgroundInput() {
+    if (!this.native?.setShackRadio) return false;
+    if (this.source==='paddle') return !!$('native-background')?.checked && !$('native-write')?.checked &&
+      !this.connection?.status?.typing && this.active() && (!this.keyTarget || !!this.keyTarget.live);
+    return !!(this.shackListening && this.keyTarget?.live && this.source!=='midi' && this.shackKeys);
+  }
   get inputAvailable() { return !this.pageHidden && (this.backgroundInput || !this.suspended && !document.hidden); }
   usable() { return this.active() && this.inputAvailable && !this.blockingDialog() && !this.playing; }
 
   setShackRadio(listening) {
     if (!this.native?.setShackRadio) return;
     this.shackListening=listening;
+    listening=!!(listening || this.backgroundInput && this.source==='paddle');
     const keys=this.backgroundInput && this.source!=='paddle' ? {source:this.source,dit:this.keyboardPaddles.dit,dah:this.keyboardPaddles.dah} : null;
     const state=JSON.stringify([listening,keys]);
     if (this.shackState===state) return;
@@ -419,7 +438,7 @@ export class SendingUI {
     meter.firstElementChild.style.width = `${100 * mastery.good / mastery.required}%`;
     const letters = letterGapWindow(timing(wpm,farnsworth),this.tolerance);
     const lastLetterMs = Math.min(Math.floor(letters.max + 1e-6), Math.ceil(letters.wordBoundary - 1e-6) - 1);
-    $('send-progress-rule').textContent = `${stage.required} clean transmissions in the last ${stage.window} attempts${stage.distinct > 1 ? `, covering ${stage.distinct} different exercises` : ''}${stage.focusCopies ? `, including ${stage.focusCopies} clean singles of ${stage.focus}` : ''}. ${this.source === 'straight' ? 'Timing' : 'Spacing'} score ${stage.qualityGoal}% or higher with at least 80% in range. Aim for ${Math.round(letters.target)} ms between letters. Gaps of ${Math.ceil(letters.min-1e-6)}–${lastLetterMs} ms count as clean letter spacing. ${this.source === 'straight' ? 'Other marks and gaps' : 'Word gaps'} allow ±${Math.round(this.tolerance * 100)}%. No response deadline.`;
+    $('send-progress-rule').textContent = this.settings.difficulty === 'easy' ? `Send the correct characters. Timing is for feedback only. Aim for ${Math.round(letters.target)} ms between letters.` : `${stage.required} clean transmissions in the last ${stage.window} attempts${stage.distinct > 1 ? `, covering ${stage.distinct} different exercises` : ''}${stage.focusCopies ? `, including ${stage.focusCopies} clean singles of ${stage.focus}` : ''}. ${this.source === 'straight' ? 'Timing' : 'Spacing'} score ${stage.qualityGoal}% or higher with at least 80% in range. Aim for ${Math.round(letters.target)} ms between letters. Gaps of ${Math.ceil(letters.min-1e-6)}–${lastLetterMs} ms count as clean letter spacing. ${this.source === 'straight' ? 'Other marks and gaps' : 'Word gaps'} allow ±${Math.round(this.tolerance * 100)}%. No response deadline.`;
     this.renderExercise(); this.renderInput(); this.renderJourney(); this.updateActivity();
   }
 
@@ -443,7 +462,7 @@ export class SendingUI {
     $('send-instruction').textContent = instruction;
     const waitingForSound = this.usesPaddleSidetone && this.sidetone.supported && this.sidetone.confirmed !== false;
     $('send-target-label').textContent = pending ? 'LEVEL COMPLETE' : graded ? 'ATTEMPT COMPLETE' : this.playing ? 'LISTENING' : !this.heard ? 'LISTEN FIRST' : this.listenHeld ? 'RELEASE THE PADDLE' : waitingForSound && !this.result ? 'WAIT FOR PADDLE' : stage.kind === 'reply' ? 'SEND YOUR REPLY' : 'SEND';
-    $('send-target').textContent = pending ? `Level ${stage.level} complete` : hidden && !graded ? this.playing ? 'Listening…' : this.heard ? stage.kind === 'reply' ? 'Send your reply' : 'Send it back' : 'Listen first' : this.item.target;
+    $('send-target').textContent = pending ? `Level ${sendingLevelLabel(stage.level)} complete` : hidden && !graded ? this.playing ? 'Listening…' : this.heard ? stage.kind === 'reply' ? 'Send your reply' : 'Send it back' : 'Listen first' : this.item.target;
     $('send-target').classList.toggle('long-target', !!pending || this.item.target.length > 5 || hidden);
     const listenLabel = stage.kind === 'reply' ? 'Hear message' : 'Hear signal';
     $('send-listen').querySelector('span').textContent = pending ? 'Next level' : graded ? this.result.passed ? 'Hear next signal' : 'Replay signal' : this.playing ? 'Playing…' : listenLabel;
@@ -526,13 +545,15 @@ export class SendingUI {
     this.updateMute();
   }
   updateActivity() {
+    if (this.native?.setShackRadio) this.setShackRadio(!!this.shackListening);
     const active = this.active() || (!this.native && this.inputSettingsOpen());
+    if (this.active() && !this.usesPaddleSidetone && this.inputAvailable && navigator.userActivation?.isActive) void this.tone.warm();
     this.connection.setActive(active && this.inputAvailable && this.usesPaddleSidetone);
     this.updateWake();
   }
 
   updateMute() {
-    const mute = this.usesPaddleSidetone && this.active() && !this.suspended && !document.hidden && !this.pageHidden && (!this.keyTarget && (!this.heard || this.playing && !this.audioFinished || this.listenHeld || !!this.result?.valid || this.pending != null) || this.blockingDialog());
+    const mute = this.usesPaddleSidetone && this.active() && this.inputAvailable && (!this.keyTarget && (!this.heard || this.playing && !this.audioFinished || this.listenHeld || !!this.result?.valid || this.pending != null) || this.blockingDialog());
     return this.sidetone.setMuted(!!mute);
   }
 
@@ -570,7 +591,7 @@ export class SendingUI {
     $('send-feedback').textContent = feedback || (this.skipReference ? 'Key the displayed target.' : 'Hear the signal, then key your answer.');
     this.renderExercise();
     if (!reset) this.render();
-    if (autoListen && !this.skipReference && this.usable()) this.afterTargetPaint(() => this.listen({ feedback }));
+    if (autoListen && !this.skipReference && this.usable()) this.afterTargetPaint(() => this.listen({ feedback, review:this.reviewTrace }));
     else this.updateMute();
   }
 
@@ -582,6 +603,7 @@ export class SendingUI {
   }
 
   abort(message = '', { preservePaddles = false, keepGraded = false } = {}) {
+    this.reviewTrace = null;
     this.keyTarget?.reset();
     clearTimeout(this.checkTimer); clearTimeout(this.holdTimer);
     this.checkTimer = this.holdTimer = null;
@@ -665,10 +687,11 @@ export class SendingUI {
     } else $(this.source === 'keyboard' ? 'send-dit' : 'send-key').focus({ preventScroll:true });
   }
 
-  async listen({ feedback = '' } = {}) {
+  async listen({ feedback = '', review = null } = {}) {
     if (!this.usable() || this.stage.silent) return;
     this.listenHeld ||= !!this.inputHeld();
     this.abort('', { preservePaddles: true });
+    this.reviewTrace = review;
     const item = this.item, stage = this.stage;
     this.heard = false;
     this.playing = true; const generation = ++this.playGeneration;
@@ -713,7 +736,7 @@ export class SendingUI {
     if (down === this.down) return;
     if (this.originAt == null) {
       if (!down) return;
-      this.originAt = at;
+      this.reviewTrace = null; this.originAt = at;
       $('send-capture').removeAttribute('data-result');
       $('send-metrics').hidden = true;
       $('send-feedback').textContent = 'Sending…';
@@ -764,6 +787,11 @@ export class SendingUI {
 
   paintTrace() {
     if (!this.item) return;
+    if (this.reviewTrace && !this.edges.length) {
+      this.trace.set(this.reviewTrace.data, true, this.reviewTrace.passed);
+      $('send-decoded').textContent = this.reviewTrace.decoded;
+      return;
+    }
     const complete = !!this.result?.valid;
     const showTarget = this.stage.guided || this.revealed || complete;
     this.trace.set(this.traceFor(showTarget ? this.item.target : ''), complete, this.result?.passed === true);
@@ -948,33 +976,30 @@ export class SendingUI {
       const mark = make('mark', 'missed-gap', tokens[left] + ' ↔ ' + tokens[right]);
       $('send-decoded').replaceChildren(tokens.slice(0,left).join(''), mark, tokens.slice(right + 1).join(''));
     }
-    const detail = $('send-gap-detail');
-    detail.replaceChildren();
-    if (grade.missedGap) {
-      const tokens = sendingTokens(this.item.target).map(t => t.value);
-      const { left, right } = grade.missedGap;
-      detail.append(tokens.slice(0,left).join(''), make('mark','missed-gap', tokens[left] + ' ↔ ' + tokens[right]), tokens.slice(right+1).join(''), ' · ' + grade.issue);
-    }
-    $('send-feedback').textContent = grade.passed ? this.assisted ? 'Correct. Assisted practice; try the next exercise without the pattern.' : `Correct · ${grade.keyerTimed ? grade.assessed.length ? `spacing ${grade.quality}%` : 'keyer timed' : `timing ${grade.quality}%`} · +${award.xp} coins` : grade.issue;
-    if (award.credit) $('send-feedback').textContent += ' ' + award.credit;
-    $('send-metrics').hidden = false;
-    const score = type => { const rows = grade.parts?.filter(p => type === 'marks' ? !p.type.includes('gap') : p.type.includes('gap') && (!grade.keyerTimed || p.type !== 'element gap')) || []; return rows.length ? `${Math.round(100 * rows.reduce((sum, p) => sum + p.score, 0) / rows.length)}%` : '—'; };
-    $('send-metrics').replaceChildren(make('span', '', `Marks ${score('marks')}${this.source === 'straight' ? '' : ' · keyer timed'}`), make('span', '', `Spacing ${score('gaps')}`));
+    $('send-gap-detail').replaceChildren();
+    $('send-feedback').textContent = grade.passed
+      ? this.assisted ? 'Assisted practice · Try without the pattern' : `Correct · ${grade.keyerTimed && !grade.assessed.length ? 'keyer timed' : (grade.keyerTimed ? 'spacing ' : 'timing ') + grade.quality + '%'} · +${award.xp} coins`
+      : grade.missedGap ? `${grade.missedGap.before} ↔ ${grade.missedGap.after} · Gap too ${grade.missedGap.actual > grade.missedGap.expected ? 'long' : 'short'}`
+      : grade.correct ? 'Check timing · Try again.' : 'Check the pattern · Try again.';
+    $('send-metrics').hidden = true;
     if (award.levelUp || award.badges.length) {
       const milestone = award.levelUp && sendingBadges(s).find(c => c.end === this.stage.level);
       const titles = award.badges.map(b => b.title);
       if (milestone) titles.push(`${milestone.name} complete`);
-      const levelTitle = this.stage.level === SENDING_LEVELS ? 'Sending course complete' : `Sending level ${this.stage.level} complete`;
+      const levelTitle = award.levelUp && !award.nextLevel ? 'Sending course complete' : `Sending level ${sendingLevelLabel(this.stage.level)} complete`;
       this.rewards.show({ kind: titles.length ? 'badge' : 'level', title: titles.join(' · ') || levelTitle,
         detail: award.levelUp ? (award.nextLevel ? `Up next · ${sendingStage(award.nextLevel).title}` : levelTitle) : award.badges[0].description,
         icon: award.badges[0]?.icon || 'check', badges: titles });
     }
     this.render();
     if (this.settings.continueMode === 'timed') {
-      const feedback = $('send-feedback').textContent + (grade.passed ? '' : ' Try again.');
+      const feedback = $('send-feedback').textContent;
+      const review = grade.passed && this.stage.guided ? null : {data:this.traceFor(this.item.target), passed:grade.passed, decoded:grade.correct ? this.item.target : grade.decoded};
       if (grade.passed) this.next({autoListen:true, feedback});
       else if (this.skipReference) { this.abort(feedback); this.heard = true; this.updateMute(); }
-      else this.afterTargetPaint(() => this.listen({feedback}));
+      else this.afterTargetPaint(() => this.listen({feedback,review}));
+      this.reviewTrace = review;
+      this.paintTrace();
     }
   }
 }

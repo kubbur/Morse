@@ -17,7 +17,7 @@
   get('timing-dialog').querySelector('[data-close]').click(); await tick();
   expect(get('settings-timing').contains(get('lab-timing-mode')),'Timing control returns to Settings');
   const keys=[...document.querySelectorAll('[data-setting]')].map(n=>n.dataset.setting);
-  expect(keys.filter((k,i)=>keys.indexOf(k)!==i).every(k=>['wpm','farnsworth'].includes(k)),'Duplicate settings controls');
+  expect(keys.filter((k,i)=>keys.indexOf(k)!==i).every(k=>['wpm','farnsworth','tone','volume'].includes(k)),'Duplicate settings controls');
   expect(get('view-lab').contains(get('send-source')) && get('view-lab').contains(get('send-keyer')), 'Input settings placement');
   expect(!get('view-lab').contains(get('send-setup')) && !get('view-lab').querySelector('[data-view="practice"]'),'Settings still shows quick controls or forced return');
   expect(get('view-lab').textContent.includes('Listening preferences') && !get('view-lab').contains(get('lab-lesson')),'Listening preferences and activity separation');
@@ -88,12 +88,12 @@
   tab('practice');
   expect(get('view-send').contains(quick) && get('summary-tone').textContent==='1150 Hz','Listening did not use the sending controls');
   const oldListenSpeed = current().settings.wpm;
-  expect(get('summary-wpm').textContent===oldListenSpeed+' WPM' && oldListenSpeed !== 32,'Sending speed changed listening playback');
+  expect(get('summary-wpm').textContent===oldListenSpeed+' WPM' && oldListenSpeed === 32,'Sending speed did not reach RX');
   tab('lab'); change('lab-listen-wpm',36); change('lab-curve','exponential'); change('lab-rise',8); change('lab-fall',11);
-  expect(current().settings.curve==='exponential' && current().sending.settings.wpm===32,'Shared settings were not saved');
-  if(mac) await wait(()=>{const n=testSound();return n?.pitch===1150 && n.volume===64 && n.curve===2 && n.rise===8 && n.fall===11 && n.wpm===32 && n.farnsworth===32;},'Helper missed shared settings');
+  expect(current().settings.curve==='exponential' && current().sending.settings.wpm===36,'Shared settings were not saved');
+  if(mac) await wait(()=>{const n=testSound();return n?.pitch===1150 && n.volume===64 && n.curve===2 && n.rise===8 && n.fall===11 && n.wpm===36 && n.farnsworth===36;},'Helper missed shared settings');
   get('reset-audio').click();
-  expect(current().settings.tone===1150 && current().settings.wpm===36 && current().sending.settings.wpm===32 && current().settings.curve==='smooth','Independent speeds after resetting the envelope');
+  expect(current().settings.tone===1150 && current().settings.wpm===36 && current().sending.settings.wpm===36 && current().settings.curve==='smooth','Shared speed after resetting the envelope');
   tab('journey');
   if(fixture.mode==='mac-local') expect(get('leaderboard-message').textContent==='Offline practice' && !testRequests.includes('scores/leaderboard'),'Live leaderboard claimed locally');
   else {
@@ -256,7 +256,7 @@
   key(true,6000);key(false,6120);
   await wait(()=>get('send-feedback').textContent.includes('Try again.'),'Missed exercise retry');
   await wait(()=>heard.length===3 && heard[2]===heard[1],'Automatic replay');
-  expect(captureCleared(),'Retry retained the missed answer');
+  await wait(()=>get('send-trace').querySelector('.trace-sent.trace-inspect') && get('send-trace').querySelector('.trace-target'),'Retry needs visual feedback until the next key');
   stable('after a retry');
   if (fixture.mode==='browser') {
     function sendEE(start) { key(true,start); key(false,start+40); key(true,start+160); key(false,start+200); }
@@ -268,7 +268,7 @@
     stable('during the completion fireworks');
     await wait(()=>heard.length===4 && captureCleared(),'Replay recovered and cleared the last answer');
     sendEE(10000);
-    await wait(()=>current().sending.level===5 && heard.length===5,'Timed mode starts the next level');
+    await wait(()=>current().sending.level===229 && heard.length===4 && get('send-target').textContent==='EE','Timed mode starts silent pair recall without playback');
     expect(!get('send-next') && !current().sending.pendingLevel && !get('send-decoded').textContent,'Completed level boundary');
   }
   change('send-level',8); await tick();

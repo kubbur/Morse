@@ -172,7 +172,8 @@ test('Progress routes target real practice views; Workbench contains only owned 
   const ui={p:newProfile(),slot:0,s:sanitizeShack({converted:5000}),f:7025,xp:()=>5000,badges:()=>[],band:{state:'off',activity:{}}};
   const fresh=bench(ui);assert.doesNotMatch(fresh,/data-act="(?:buy|bundle|convert|sell)"/);assert.doesNotMatch(fresh,/data-portrait/);
   purchase(ui.s,['0-0'],10);assert.match(bench(ui),/data-portrait="0-0"/);
-  assert.match(shop(ui),/data-act="buy"/);assert.doesNotMatch(air(ui),/Hold to key|Call CQ|data-key=/i);
+  assert.match(shop(ui),/data-act="buy"/);assert.doesNotMatch(air(ui),/Hold to key|data-key=/i);
+  assert.match(air(ui),/data-act="qso-call"/);
   assert.match(logbook(ui),/QSL wall/);
 });
 

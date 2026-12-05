@@ -4,6 +4,7 @@ import { join, isAbsolute, resolve } from 'node:path';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { APP_ORIGIN, PADDLE_GUIDE_URL, appDocument, allowedRequest, allowedPermission, channelForBuild, websiteProfileDirectory, progressExport } from './policy.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
+import { items } from '../website/public/js/shack-model.mjs';
 import { bundledTrainer } from './bundled-trainer.mjs';
 import { PaddleService } from './paddle-service.mjs';
 import { ShackBackground } from './shack-background.mjs';
@@ -137,8 +138,10 @@ function createWindow() {
     paddle?.command('interrupt');
     exchange?.closeBand();
   };
+  const references=new Set([PADDLE_GUIDE_URL,...items.flatMap(item=>[item.url,item.printablesUrl])
+    .filter(link=>link?.startsWith('https://')).map(link=>new URL(link).href)]);
   contents.setWindowOpenHandler(({url}) => {
-    if (appDocument(contents.getURL()) && url === PADDLE_GUIDE_URL) void shell.openExternal(url).catch(() => {});
+    if (appDocument(contents.getURL()) && references.has(url)) void shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
   });
   for (const name of ['will-navigate', 'will-redirect']) contents.on(name, (event, url) => { if (!appDocument(url)) event.preventDefault(); });
@@ -250,7 +253,7 @@ else {
             shackBackground.available=!!row.session;
             shackBackground.refresh();
           }
-          publish('paddle-event',row);
+          if (row.type!=='element' || !(shackBackground.locked || shackBackground.sleeping)) publish('paddle-event',row);
         }
       },isolated);
       paddle.start();

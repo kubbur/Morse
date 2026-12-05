@@ -1,4 +1,4 @@
-import { slots, tiers, items, equipment, assembled, receiving, stationTier, highestPrice, wallet, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { bundleItems, slots, tiers, items, equipment, assembled, receiving, stationTier, highestPrice, wallet, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
 import { hissControls } from './shack-radio.mjs';
 import { operatorBadges, validAchievements } from './operator-achievements.mjs';
 import { COURSE_LEVELS } from './lessons.mjs';
@@ -46,6 +46,16 @@ function hissDialog(ui) {
     }).join('')}
   </dialog>`;
 }
+function connectedGear(ui,slot) {
+  const item=equipment(ui.s.equipped[slot]?.id);
+  if (!item) return '';
+  const antenna=slot===2;
+  const cord=antenna?'M45 2 C45 28 90 6 90 38':'M8 2 C8 42 78 2 78 38';
+  return `<div class="station-part ${antenna?'station-aerial':'station-key'}">
+    <button class="gear-details" data-act="details" data-id="${item.id}" title="${esc(item.name)}">${portrait(item)}<span>${esc(item.name)}</span></button>
+    <svg class="patch-cord" viewBox="0 0 100 40" aria-hidden="true"><path d="${cord}" stroke="#080f10" stroke-width="5"/><path d="${cord}" stroke="#687872" stroke-width="2"/>
+    <circle cx="${antenna?90:8}" cy="${antenna?38:2}" r="4" fill="#d7b97e" stroke="#25352c" stroke-width="2"/></svg></div>`;
+}
 function radioConsole(ui) {
   const rig=equipment(ui.s.equipped[1]?.id);
   if (!rig) {
@@ -53,11 +63,11 @@ function radioConsole(ui) {
     return `<section class="empty radio-empty"><h2>No radio equipped</h2><p>${owned ? 'Equip a radio from your inventory to go on air.' : 'Buy a radio in the Shop, then equip it in the Workbench.'}</p>
       ${owned ? button('Open Workbench','tab','data-id="bench"','quiet') : button('Shop radios','shop-radios','','quiet')}</section>`;
   }
-  return `<div class="radio-console"><section class="instrument" data-rig="${rig.level}" aria-label="CW transceiver">
+  return `<div class="radio-console">${connectedGear(ui,2)}<section class="instrument" data-rig="${rig.level}" aria-label="CW transceiver">
     <div class="facehead"><span class="label">∿ &nbsp; ${rig.name}</span><span class="tiny">1 kHz / step</span></div>
     <div class="face"><div class="lcd"><div class="lcd-top"><span class="lcd-state" data-face="mode">RX</span><span data-face="pace"></span></div>
     <div class="freqline"><strong class="frequency" data-face="frequency"></strong><span class="mhz">MHz</span></div>
-    <output class="lcd-decoded" aria-label="Your transmitted Morse"><span data-face="decoded"></span></output><div class="lcd-foot"><span data-face="room"></span><span class="relay-delay" title="Round-trip time to the live CW relay"><span data-face="delay"></span><span class="meter" aria-hidden="true">${'<i></i>'.repeat(11)}</span></span></div></div>
+    <output class="lcd-decoded" aria-label="Decoded Morse"><span data-face="decoded"></span></output><div class="lcd-foot"><span data-face="room"></span><span class="relay-delay" title="Round-trip time to the live CW relay"><span data-face="delay"></span><span class="meter" aria-hidden="true">${'<i></i>'.repeat(11)}</span></span></div></div>
     <div class="knobgroup"><div class="knob" role="slider" tabindex="0" aria-label="Tuning knob in kilohertz" aria-valuemin="7020" aria-valuemax="7050"></div>
     <div class="tuneops">${button('−','step','data-step="-1" aria-label="Tune down 1 kHz"','mini')}${button('+','step','data-step="1" aria-label="Tune up 1 kHz"','mini')}</div></div></div>
     <div class="scale"><input type="range" data-dial aria-label="Tune frequency in kilohertz" min="7020" max="7050" step="1" value="${ui.f}">
@@ -67,15 +77,17 @@ function radioConsole(ui) {
     <div class="tuneops">${button('−','pitch-step','data-step="-50" aria-label="Lower CW pitch by 50 Hz"','mini')}${button('+','pitch-step','data-step="50" aria-label="Raise CW pitch by 50 Hz"','mini')}</div></div>
     <div class="pitch-control"><div><label class="label" for="air-speed">Key speed</label><output id="air-speed-output" for="air-speed"></output></div>
     <input type="range" data-rotary id="air-speed" min="5" max="80" step="1" aria-label="On air sending speed"></div></div>
-    <div class="transmit">${receiving(ui.s)?'':button(Object.keys(ui.s.orders).length?'Equip your station':'Get starter equipment','tab',`data-id="${Object.keys(ui.s.orders).length?'bench':'shop'}"`,'btn')}${button('Input settings','settings','aria-haspopup="dialog"','textbtn')}${button('Radio hiss','hiss',`aria-pressed="${ui.hiss === true}"`,'hiss-toggle')}<button type="button" class="hiss-adjust" data-act="hiss-settings" aria-label="Adjust radio hiss" title="Adjust radio hiss" aria-haspopup="dialog" aria-controls="hiss-dialog"><svg class="svg" aria-hidden="true"><use href="#i-sliders"></use></svg></button></div>
+    <div class="transmit">${receiving(ui.s)?'':button(Object.keys(ui.s.orders).length?'Equip your station':'Get starter equipment','tab',`data-id="${Object.keys(ui.s.orders).length?'bench':'shop'}"`,'btn')}${button('Input','settings','aria-label="Input settings" aria-haspopup="dialog"','textbtn')}${button('Decoder','decoder',`aria-pressed="${ui.decoder!==false}"`,'hiss-toggle')}${button('Hiss','hiss',`aria-label="Radio hiss" aria-pressed="${ui.hiss === true}"`,'hiss-toggle')}<button type="button" class="hiss-adjust" data-act="hiss-settings" aria-label="Adjust radio hiss" title="Adjust radio hiss" aria-haspopup="dialog" aria-controls="hiss-dialog"><svg class="svg" aria-hidden="true"><use href="#i-sliders"></use></svg></button></div>
     ${hissDialog(ui)}
-    </section>${paddleControls}<p class="radio-note" data-face="note" role="status"></p>
-    <div class="air-gear">${[0,2].map(slot=>{const item=equipment(ui.s.equipped[slot]?.id); return item ? `<button class="gear-details" data-act="details" data-id="${item.id}">${portrait(item)}<span>${esc(item.name)}</span></button>` : '';}).join('')}</div></div>`;
+    </section><div class="rig-foot">${connectedGear(ui,0)}<p class="radio-note" data-face="note" role="status"></p></div>${paddleControls}</div>`;
 }
 export function air(ui) {
   return `<div class="radio-layout">${radioConsole(ui)}
     <aside class="card band"><div class="head"><h2>Band activity</h2><small class="tiny">Operators</small></div><div data-band>${activity(ui)}</div></aside></div>
-    <div class="secondary-grid"><section class="card beacon-card"><span class="label">Beacon hunt</span><h2>Find Reykjavík</h2>
+    <div class="secondary-grid"><section class="card qso-invite"><span class="label">QSO practice</span><h2>Work a station</h2>
+    <p class="panel-copy">Rehearse a complete contact with a simulated operator, then take it on air.</p>
+    <div class="actions">${button('Call CQ','qso-call')}${button('Answer CQ','qso-answer')}</div></section>
+    <section class="card beacon-card"><span class="label">Beacon hunt</span><h2>Find Reykjavík</h2>
     <p class="panel-copy">Tune between 7.040–7.049 MHz. Copy RVK’s three-digit code to earn its QSL.</p>${button('Open hunt','hunt','','textbtn')}</section>
     <section class="card qsl-teaser"><div><span class="label">QSL wall</span><h2>${Object.keys(ui.s.cards).length?'Your QSL cards':'Your first contact'}</h2>
     <p class="panel-copy">${Object.keys(ui.s.cards).length?'Replay a signature as it was keyed.':'Key CQ on a frequency and listen for a reply.'}</p>
@@ -109,8 +121,8 @@ export function shop(ui) {
       <div class="shelf-checkout">${owned ? `<span class="ownership">${equipped?'Equipped':'Owned'}</span>` :
         button(`Buy · ${payment(price)}`,'buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</div></article>`;
   }).join('');
-  const t=tiers.findIndex((_,level)=>items.some(i=>i.level===level && i.price>highestPrice(s,i.slot)));
-  const bundle=t<0?[]:items.filter(i=>!i.spec && i.level===t && !s.orders[i.id] && i.price>highestPrice(s,i.slot));
+  const t=tiers.findIndex((_,level)=>bundleItems(s,level).length);
+  const bundle=t<0?[]:bundleItems(s,t);
   const price=bundle.reduce((sum,i)=>sum+cost(s,i),0);
   const badges=ui.badges(ui.p);
   const pitch=[

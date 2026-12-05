@@ -24,14 +24,20 @@ jobs:
       version: ${{ steps.build.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - id: build
         run: |
           python3 - <<'PY'
-          import json, os
+          import json, os, subprocess
           version = json.load(open("package.json"))["version"]
           if os.environ["GITHUB_REF"] == "refs/heads/dev":
               major, minor, patch = version.split(".")
-              version = f"{major}.{minor}.{int(patch) + 1}-dev.{os.environ['GITHUB_RUN_NUMBER']}"
+              series = f"{major}.{minor}.{int(patch)+1}-dev."
+              prefix = "morse-v" + series
+              tags = subprocess.check_output(["git","tag","--list",prefix+"*"],text=True).splitlines()
+              numbers = [int(t[len(prefix):]) for t in tags if t[len(prefix):].isdigit()]
+              version = series + str(max(numbers,default=0)+1)
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"version={version}", file=output)
           PY

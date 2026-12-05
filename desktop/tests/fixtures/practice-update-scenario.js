@@ -29,12 +29,12 @@
   scrollTo(0,0);
   const radio=q('.instrument').getBoundingClientRect(), pads=q('.shack-paddles').getBoundingClientRect(), band=q('.band').getBoundingClientRect();
   if(innerWidth<=700){
-    check(getComputedStyle(q('.air-gear')).display==='none','Phone shows decorative station gear');
+    check(q('.station-aerial') && q('.station-key'),'Phone has no connected gear');
     check(pads.height>=44 && radio.top>=0 && pads.top>=radio.bottom-1 && pads.bottom<=innerHeight && band.top>=pads.bottom-1,
       'Radio and playable paddles must fit together at '+innerWidth+'×'+innerHeight+'. Radio '+radio.top+'–'+radio.bottom+', paddles '+pads.top+'–'+pads.bottom+', band '+band.top);
   } else {
-    check(q('.air-gear [data-id=kubbur-paddle]') && q('.air-gear [data-id="2-0"]'),'Missing equipped desk gear');
-    q('.air-gear [data-id=kubbur-paddle]').click();
+    check(q('.station-key [data-id=kubbur-paddle]') && q('.station-aerial [data-id="2-0"]'),'Missing equipped desk gear');
+    q('.station-key [data-id=kubbur-paddle]').click();
     check(by('equipment-dialog').open && by('equipment-dialog').textContent.includes('In-game capabilities'),'Desk gear details');
     by('equipment-dialog').close();
   }

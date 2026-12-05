@@ -63,7 +63,7 @@ test('sending badges credit saved practice, announce each new milestone once and
 });
 
 test('sending preserves the 218 published levels and adds recall and new lessons, a full alphabet and all ten digits before symbols and replies', () => {
-  assert.equal(SENDING_LEVELS, 323);
+  assert.equal(SENDING_LEVELS, 339);
   assert.deepEqual(SENDING_CHAPTERS.flatMap(c => Array.from({ length: c.end - c.start + 1 }, (_, i) => c.start + i)), Array.from({ length: SENDING_LEVELS }, (_, i) => i + 1));
   assert.equal(sendingStage(1).focus + sendingStage(2).focus + Array.from({ length: 24 }, (_, i) => sendingStage(9 + i * 4).focus).join(''), SENDING_LETTERS);
   assert.equal(Array.from({ length: 10 }, (_, i) => sendingStage(113 + i * 4).focus).join(''), SENDING_DIGITS);
@@ -115,24 +115,29 @@ test('R cannot jump from three singles to RER and gets ten clean singles before 
   for (let i = 0; i < 3; i++) pass(s);
   assert.equal(sendingMastery(s).ready, false); assert.equal(s.pendingLevel, null);
   for (let i = 0; i < 3; i++) pass(s);
-  for (const length of [1,2,3]) {
-    assert.equal(advanceSending(s),true); const stage=sendingStage(s.level);
-    assert.ok(stage.silent && stage.items.every(i=>i.target.length===length));
-    while (!s.records[s.level]?.mastered) pass(s);
-  }
   const beforeReview=s.sounds.R.good;
   assert.equal(advanceSending(s), true); assert.equal(s.level, 30);
   for (let i = 0; i < 4; i++) { assert.equal(sendingExercise(s).target, 'R'); pass(s); }
   assert.equal(sendingMastery(s).ready, false);
   assert.equal(sendingMastery(s).focusGood, 4);
   assert.equal(sendingExercise(s, '', () => 0).target, 'M'); pass(s, 'M'); pass(s, 'U');
-  assert.equal(advanceSending(s), true); assert.equal(s.level, 31);
   assert.equal(s.sounds.R.good, beforeReview+4);
+  assert.equal(advanceSending(s),true);
+  assert.ok(sendingStage(s.level).silent);
+  assert.deepEqual(sendingStage(s.level).items.map(i=>i.target),['R']);
+  pass(s);
+  assert.equal(advanceSending(s), true); assert.equal(s.level, 31);
   assert.deepEqual(sendingStage(s.level).items.map(i => i.target), ['RE', 'ER', 'RT', 'TR']);
   for (const target of ['RE', 'ER', 'RT', 'TR']) pass(s, target);
   assert.equal(advanceSending(s), true); assert.equal(s.level, 32);
   assert.ok(sendingStage(s.level).items.every(i => sendingTokens(i.target).length === 2));
   assert.equal(sendingStage(s.level).items.some(i => i.target === 'RER'), false);
+  for (const length of [2,3]) {
+    while (!s.records[s.level]?.mastered) pass(s);
+    assert.equal(advanceSending(s),true);
+    const stage=sendingStage(s.level);
+    assert.ok(stage.silent && stage.items.every(i=>i.target.length===length));
+  }
 });
 
 test('familiar singles, assisted sends and wrong patterns cannot replace new-character review', () => {
@@ -213,9 +218,9 @@ test('legacy offline progress and new focus-copy counters merge once across the 
   assert.equal(reset.sending.level, 1); assert.deepEqual(reset.sending.records, {}); assert.equal(reset.stats.xp, 500);
 });
 
-test('fresh profiles listen at 30 WPM and send at 15 WPM while saved keyer choices remain available', () => {
+test('fresh profiles share 30 WPM across listening and sending while saved keyer choices remain available', () => {
   const p = newProfile();
-  assert.equal(p.settings.wpm, 30); assert.equal(p.settings.sendWpm, 15);
+  assert.equal(p.settings.wpm, 30); assert.equal(p.settings.sendWpm, 30);
   assert.equal(p.sending.settings.wpm, p.settings.sendWpm);
   assert.equal(p.sending.settings.farnsworth, p.settings.farnsworth); assert.equal(p.settings.farnsworth, 15);
   assert.equal(p.sending.settings.keyer, 'a');
@@ -277,9 +282,9 @@ test('old interrupted sending promotions recover once while selected reviews, in
   assert.equal(sanitizeSending({ ...emptySending(), pendingLevel: 2 }).pendingLevel, null);
   const earlierReview = { ...old, records: { ...old.records, 2: { ...old.records[1], mastered: true } } };
   assert.equal(sanitizeSending(earlierReview).pendingLevel, null);
-  const last = emptySending(); last.level = 227;
-  while (!last.records[227]?.mastered) pass(last);
-  assert.equal(last.pendingLevel,null); assert.equal(advanceSending(last),false); assert.equal(last.level,227);
+  const last = emptySending(); last.level = SENDING_LEVELS;
+  while (!last.records[SENDING_LEVELS]?.mastered) pass(last);
+  assert.equal(last.pendingLevel,null); assert.equal(advanceSending(last),false); assert.equal(last.level,SENDING_LEVELS);
 });
 
 test('pending sending advancement and its consumption synchronize without recreating a promotion or duplicating score', () => {

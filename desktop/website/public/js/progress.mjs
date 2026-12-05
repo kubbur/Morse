@@ -187,7 +187,8 @@ function sanitizeRound(input, settings, endless, focus, listening) {
   };
 }
 
-// Older profiles used one speed. Preserve it until the learner chooses separate speeds.
+// Preserve the legacy TX field on the wire for older clients. All current
+// playback and keying use settings.wpm, and every dial writes both values.
 export function mirrorSendingSpeed(profile) {
   profile.sending.settings.wpm = profile.settings.sendWpm ?? profile.settings.wpm;
   profile.sending.settings.farnsworth = profile.settings.farnsworth;
@@ -195,7 +196,7 @@ export function mirrorSendingSpeed(profile) {
 
 export function newProfile(name = 'Listener') {
   const profile = { soundVersion: 1, id: newLearnerPrefix + id(), name: safeText(name) || 'Listener', callsign: '', leaderboard: false, credits: {}, settings: { ...DEFAULT_SETTINGS }, stats: emptyStats(), sessionId: '', round: null, focus: emptyFocus(), listening: emptyListening(), guidance: emptyGuidance(), pacing: sanitizePacing(), headPacing: sanitizePacing(), review: emptyReview(), endless: emptyEndless(), sending: emptySending() };
-  profile.settings.sendWpm = 15;
+  profile.settings.sendWpm = profile.settings.wpm;
   mirrorSendingSpeed(profile);
   return profile;
 }

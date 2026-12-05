@@ -14,8 +14,8 @@ function copy(p, target, ms = 150) {
   return finishRound(p, { solved: true });
 }
 
-test('all 406 stages have playable, bounded prompts containing only taught characters and procedural signals', () => {
-  assert.equal(COURSE_LEVELS, 406);
+test('all 422 stages have playable, bounded prompts containing only taught characters and procedural signals', () => {
+  assert.equal(COURSE_LEVELS, 422);
   const keys = new Set();
   for (let level = 1; level <= COURSE_LEVELS; level++) {
     const settings = settingsAt(level), stage = courseStage(level), alphabet = alphabetFor(settings);

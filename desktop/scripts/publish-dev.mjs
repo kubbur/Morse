@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { root } from './stage.mjs';
@@ -34,7 +34,10 @@ try {
     gh('run','download',runId,'--repo',repo,'--name','Morse-mac-' + arch,'--dir',dir);
     const report = JSON.parse(await readFile(join(dir,'darwin-build.json'),'utf8'));
     assert.match(report.version, /^\d+\.\d+\.\d+-dev\.[1-9]\d*$/);
-    assert.equal(report.version.split('-dev.')[1], String(run.run_number));
+    if (report.workflowRun) {
+      assert.equal(report.workflowRun,runId);
+      assert.equal(report.commit,sha);
+    } else assert.equal(report.version.split('-dev.')[1], String(run.run_number));
     version ??= report.version;
     assert.equal(report.version, version);
     const name = 'Morse-' + version + '-mac-' + arch + '.zip';
@@ -44,6 +47,12 @@ try {
     await rename(join(dir,name),file);
     assert.equal(await digest(file),build.sha256);
     files.push(file, join(work,'appcast-mac-' + arch + '.xml'));
+    if (arch==='arm64') {
+      const source=join(dir,'Morse-'+version+'-source.zip');
+      const sums=await readFile(join(dir,'SHA256SUMS.txt'),'utf8');
+      assert.ok(sums.split('\n').includes((await digest(source))+'  '+basename(source)),'Incorrect source checksum');
+      files.push(source);
+    }
   }
   const webName = 'Morse-' + version + '-web.zip';
   const {artifacts} = JSON.parse(gh('api', api + '/actions/runs/' + runId + '/artifacts?per_page=100'));
@@ -75,6 +84,10 @@ try {
   }
   execFileSync(process.execPath,[join(root,'scripts/appcast.mjs'),'--keychain','--dev-version',version,work],{stdio:'inherit'});
 
+  const checksums=join(work,'SHA256SUMS.txt');
+  const lines=await Promise.all(files.map(async file=>await digest(file)+'  '+basename(file)));
+  await writeFile(checksums,lines.join('\n')+'\n');
+  files.push(checksums);
   const tag = 'morse-v' + version;
   const tagRef = spawnSync('gh',['api',api + '/git/ref/tags/' + tag,'--jq','.object.sha'],{encoding:'utf8'});
   if (!tagRef.status) assert.equal(tagRef.stdout.trim(),sha,'Existing Dev tag points to another commit');

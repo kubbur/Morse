@@ -53,8 +53,8 @@
   click('[data-act="progress"]');check(view('journey') && q('#progress-return').textContent.includes('The Shack'),'Missing return from Progress');
   click('#progress-return');check(view('shack') && q('.shack-nav [aria-current]').dataset.id==='log','Return lost the logbook');
   tab('shop');click('[data-act="bundle"]');
-  check(q('.wallet strong').textContent===(8333).toLocaleString()+' coins','Checkout did not debit 5,000 coins');
-  click('[data-act="progress"]');check(q('.shack-xp strong').textContent===(8333).toLocaleString()+' coins','Progress balance');
+  check(q('.wallet strong').textContent===(8666).toLocaleString()+' coins','Checkout did not debit 4,667 coins');
+  click('[data-act="progress"]');check(q('.shack-xp strong').textContent===(8666).toLocaleString()+' coins','Progress balance');
   click('#my-operator-profile');check(q('#operator-profile-dialog').open && q('.operator-xp').textContent.includes((13333).toLocaleString()),'Lifetime coins on My profile');
   check(q('.operator-milestones').textContent.includes('QSL cards') && q('.operator-awards h3').textContent.includes('earned'),'Missing operator achievements');
   click('[data-close="operator-profile-dialog"]');click('#progress-return');
@@ -62,9 +62,9 @@
   check(learner().stats.xp===13333,'Checkout changed lifetime coins');
   tab('air');check(q('.radio-empty') && !q('.instrument'),'Buying a radio equipped it automatically');
   click('.radio-empty [data-id="bench"]');check(qa('[data-inventory] [data-gear]').length===3 && !q('[data-act="buy"]'),'Purchased gear did not enter inventory');
-  drag('0-0','.mount[data-slot="0"]');drag('1-0','.mount[data-slot="1"]');click('[data-act="equip"][data-id="2-0"]');
+  drag('kubbur-paddle','.mount[data-slot="0"]');drag('1-0','.mount[data-slot="1"]');click('[data-act="equip"][data-id="2-0"]');
   tab('shop');click('[data-act="category"][data-slot="0"]');click('[data-act="buy"][data-id="0-1"]');tab('bench');drag('0-1','.mount[data-slot="0"]');
-  check(q('[data-inventory] [data-gear="0-0"]'),'Swapped key was lost');
+  check(q('[data-inventory] [data-gear="kubbur-paddle"]'),'Swapped key was lost');
   drag('0-1','[data-inventory]');check(!q('.mount[data-slot="0"] [data-gear]'),'Unequip did not empty the mount');
   tab('air');
   check(q('[data-face="mode"]').textContent==='RX' && q('[data-face="note"]').textContent.includes('equip a Morse key'),'Radio and antenna must receive without a key');
@@ -79,7 +79,7 @@
     check(line.right<=before.right+1 && line.right>before.left,'Most recent character is hidden');
     text.textContent='';
   }
-  let speed=q('#air-speed'); const trainingSpeed=q('#send-wpm'), lessonSettings=learner().sending.settings, listenWpm=learner().settings.wpm, preferred=lessonSettings.wpm;
+  let speed=q('#air-speed'); const trainingSpeed=q('#send-wpm'), lessonSettings=learner().sending.settings, listenWpm=learner().settings.wpm; let preferred=listenWpm;
   click('[data-act="settings"]');check(q('#shack-input-dialog').open && q('#shack-input-body #send-source')===choice,'Existing input controls in popup');
   check(!q('#shack-input-body #send-wpm') && q('.instrument #air-speed')===speed,'Sending speed belongs on the radio');
   check(!q('#send-continue-mode').getClientRects().length && !q('#send-pause').getClientRects().length,'Lesson controls visible in the Shack');
@@ -87,12 +87,12 @@
   speed.value='10';speed.dispatchEvent(new Event('input',{bubbles:true}));
   check(q('#air-speed-output').textContent==='10 WPM','WPM readout while dragging');
   speed.dispatchEvent(new Event('change',{bubbles:true}));
-  check(learner().settings.wpm===listenWpm && learner().sending.settings.wpm===preferred,'Slow channel changed training speed');
+  preferred=10; check(learner().settings.wpm===preferred && learner().sending.settings.wpm===preferred,'Dial did not update training speed');
   click('[data-close="shack-input-dialog"]');await wait(()=>q('#view-lab #send-source')===choice,'Input settings did not return home');
   check(q('#send-setup #send-wpm')===trainingSpeed && Number(trainingSpeed.value)===preferred && trainingSpeed.max==='80','Send lost its preferred speed');
   go('lab');check(q('#send-continue-mode').getClientRects().length && q('#send-pause-control').hidden===(lessonSettings.continueMode!=='timed') && learner().sending.settings.pauseSeconds===lessonSettings.pauseSeconds,'Lesson settings after closing the Shack popup');
   go('journey');click('.shack-xp');
-  tab('bench');click('[data-act="equip"][data-id="0-0"]');tab('air');
+  tab('bench');click('[data-act="equip"][data-id="kubbur-paddle"]');tab('air');
   check(q('[data-face="frequency"]').textContent==='7.026' && q('[data-face="room"]').textContent==='Slow CW calling frequency','Default slow calling frequency');
   for (const f of [7024,7025,7027,7028,7026]) {
     dialTo(f);
@@ -181,7 +181,7 @@
     check(savedNotice.textContent==='Saved','A second save did not restart the confirmation');
     await wait(()=>!savedNotice.textContent && getComputedStyle(saveKeys.firstElementChild).opacity==='1','Save keys label did not return');
     await closeInputs();
-    const dit=q('.instrument + .shack-paddles [data-shack-paddle="dit"]'),dah=q('.instrument + .shack-paddles [data-shack-paddle="dah"]');
+    const dit=q('.instrument ~ .shack-paddles [data-shack-paddle="dit"]'),dah=q('.instrument ~ .shack-paddles [data-shack-paddle="dah"]');
     const radio=q('.instrument').getBoundingClientRect(), touchRect=dit.parentElement.getBoundingClientRect(), band=q('.band').getBoundingClientRect();
     check(touchRect.height>=44 && radio.bottom<=touchRect.top && touchRect.bottom<=band.top,'Phone paddles must sit below the equipped radio and above Band activity');
     for (const button of [dit,dah]) {
@@ -228,6 +228,9 @@
     await wait(()=>testSound()?.wpm===10,'Native paddle did not receive the slow-channel speed');
     await wait(()=>testPaddleMuted()===false,'Paddle remained muted in the Shack');
     check(testShackRadio.listening && testShackRadio.keys===null,'Physical paddle unexpectedly armed background keyboard');
+    check(!q('#native-background').checked,'Background sending should be opt-in');
+    q('#native-background').click();
+    check(q('#native-write').disabled,'Typing must be disabled while sending to the trainer');
     background(true,true);
     testPaddleElement(0,0);testPaddleElement(1,100);
   } else key('keydown','Space',' ');
@@ -305,19 +308,30 @@
     }
     click('[data-act="settings"]');
     speed=q('#air-speed'); check(Number(speed.min)===min && Number(speed.max)===max && Number(speed.value)===Math.max(min,Math.min(max,preferred)),'Slider limits or default at '+calling);
-    speed.value=selected; speed.dispatchEvent(new Event('input',{bubbles:true})); speed.dispatchEvent(new Event('change',{bubbles:true}));
+    preferred=selected; speed.value=selected; speed.dispatchEvent(new Event('input',{bubbles:true})); speed.dispatchEvent(new Event('change',{bubbles:true}));
     await closeSpeed();
     if (mac) await wait(()=>testSound()?.wpm===selected,'Native paddle speed on '+calling);
   }
-  for (const [calling,selected] of [[7026,10],[7031,19],[7036,37]]) {
+  for (const [calling,selected] of [[7026,12],[7031,25],[7036,37]]) {
     callOn(calling); click('[data-act="settings"]');
-    speed=q('#air-speed');check(Number(speed.value)===selected,'Calling frequency lost its working-channel speed at '+calling);
+    speed=q('#air-speed');check(Number(speed.value)===selected,'Global speed did not clamp at '+calling);
     await closeSpeed();
   }
   dialTo(7039); click('[data-act="settings"]');
   speed=q('#air-speed');check(speed.min==='5' && speed.max==='80' && Number(speed.value)===preferred,'Speed leaked onto an unrestricted frequency');
-  check(learner().settings.wpm===listenWpm && learner().sending.settings.wpm===preferred,'Changing groups changed the lesson speeds');
+  check(learner().settings.wpm===37 && learner().sending.settings.wpm===37,'Tuning overwrote the global speed');
   await closeSpeed(); callOn(7031);
+  check(q('[data-act="decoder"]').getAttribute('aria-pressed')==='true','Decoder missing on the club radio');
+  click('[data-act="decoder"]');callOn(7036);
+  check(q('[data-act="decoder"]').getAttribute('aria-pressed')==='false','Retuning lost decoder switch');
+  click('[data-act="decoder"]');
+  click('[data-act="qso-call"]');
+  await wait(()=>!testBandMembers.size,'QSO practice stayed connected to a live station');
+  check(q('.qso-trainer strong').textContent==='QRL?' && !q('.instrument'),'Practice should begin by checking the frequency');
+  click('[data-act="qso-check"]');
+  check(q('.qso-trainer strong').textContent==='QRL?','An empty answer advanced practice');
+  click('[data-act="qso-hint"]');check(!q('.qso-trainer strong'),'Memory mode exposed the answer');
+  tab('air');callOn(7031);
   tab('bench');click('[data-act="equip"][data-id="1-0"]');tab('air');
   check(q('.instrument').dataset.rig==='0' && q('[data-face="note"]').textContent.includes((13333).toLocaleString()+' coins to transmit'),'Downgrade must change face and frequencies');
   click('[data-act="progress"]');click('.progress-practice-actions [data-view="send"]');check(view('send'),'Practice sending route');

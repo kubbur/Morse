@@ -26,10 +26,15 @@ export const items = tiers.flatMap(([tier, prices, names], level) =>
   names.map((name, slot) => ({ id: `${slot}-${level}`, slot, level, tier, price: prices[slot], originalPrice: originalTiers[level][1][slot], name })));
 const models = [
   ['kubbur-paddle',0,0,'kubbur.digital 3D-printed paddle','Two printed levers operate tactile switches and a 3.5 mm jack.','https://github.com/kubbur/Morse/tree/main/docs/assembly#latest-paddle-kit','https://www.printables.com/model/1940160-morse-paddle-v11-dual-lever-cw-key'],
-  ['bencher-by1',0,2,'Bencher BY-1','Twin-lever iambic paddle with a black base.','https://vibroplex.com/contents/en-us/p199.html'],
+  ['bencher-by1',0,2,'Bencher BY-1','Twin-lever iambic paddle with a black base.','https://www.vibroplex.com/contents/en-us/d67.html'],
   ['vibroplex-original',0,3,'Vibroplex Original bug','Semi-automatic mechanical key. The weighted pendulum repeats dots. The operator times each dash by hand.','https://www.vibroplex.com/contents/en-us/p36_Original_Standard.html'],
   ['qrplabs-qmx',1,2,'QRP Labs QMX','Five-band QRP transceiver kit with keyed CW. Band coverage depends on the kit version.','https://qrp-labs.com/qmx'],
   ['elecraft-kh1',1,3,'Elecraft KH1','Handheld CW transceiver for 40, 30, 20, 17 and 15 metres.','https://elecraft.com/products/kh1-transceiver'],
+  ['xiegu-x6200',1,3,'Xiegu X6200','Portable HF and 6 m SDR with an integrated battery and a colour spectrum display.','https://www.radioddity.com/products/xiegu-x6200'],
+  ['elecraft-kx2',1,3,'Elecraft KX2','Pocket-size HF transceiver for portable CW operation.','https://elecraft.com/pages/kx2-fully-portable-transceiver-manuals'],
+  ['yaesu-ft891',1,3,'Yaesu FT-891','Compact 100 W HF and 6 m mobile rig with an electronic keyer.','https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FT-891_Advance_Manual_ENG_1806-F.pdf'],
+  ['icom-ic705',1,4,'Icom IC-705','Portable all-mode transceiver with a touchscreen and battery operation.','https://www.icomjapan.com/lineup/products/IC-705/'],
+  ['icom-ic7300',1,4,'Icom IC-7300','HF and 6 m base rig with direct sampling and a real-time spectrum scope.','https://www.icomjapan.com/lineup/products/146/'],
   ['band-hopper-iv',2,1,'SOTABEAMS Band Hopper IV','Portable linked dipole for 80, 40, 30 and 20 metres.','https://www.sotabeams.co.uk/band-hopper-iv-four-band-20m-30m-40m-80m-portable-dipole-antenna-system/'],
 ];
 for (const [id,slot,level,name,spec,url,printablesUrl] of models) {
@@ -201,6 +206,10 @@ export function mergeShack(a,b,{combineAccounts=false}={}) {
     merged.converted=Math.max(merged.converted,replay().peakSpent);
   }
   return sanitizeShack(merged);
+}
+export function bundleItems(s,level) {
+  return items.filter(i=>i.level===level && (level===0 && i.slot===0 ? i.id==='kubbur-paddle' : !i.spec)
+    && !s.orders[i.id] && i.price>highestPrice(s,i.slot));
 }
 export function highestPrice(s,slot) {
   return Math.max(0,...items.filter(i => i.slot === slot && s.orders[i.id]).map(i => i.price));

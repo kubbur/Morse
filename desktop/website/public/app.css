@@ -867,3 +867,37 @@ body {padding-top:var(--header-height)}
 #shack-unlocked{max-width:min(92vw,460px)}
 #shack-unlocked p{margin:12px 0 18px;line-height:1.5}
 #shack-unlocked button{display:flex;justify-content:center;align-items:center;width:100%;min-height:44px}
+
+.trace-scroll{scrollbar-width:none}
+.trace-scroll::-webkit-scrollbar{display:none}
+.trace-inspect{pointer-events:auto;cursor:help}
+.trace-space{position:absolute;top:calc(var(--rail) - 9px);height:18px;border-radius:3px}
+.trace-space[data-hit=miss]{background:color-mix(in srgb,var(--orange,#ed976d) 23%,transparent);border-bottom:3px solid var(--orange,#ed976d)}
+.trace-inspect:hover{outline:1px solid var(--text)}
+#send-gap-detail:empty{display:none}
+.global-sound{grid-column:1/-1}
+@media(min-width:800px){.rx-dials{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:799px){.global-sound .quick-sound-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.badge-card[data-metal=copper]{--alloy:#ef9965}
+.badge-card[data-metal=steel]{--alloy:#b5cdda}
+.badge-card[data-metal=gold]{--alloy:#ffd36b}
+.badge-card[data-metal=platinum]{--alloy:#94f1d6}
+.badge-card:not(.earned){--alloy:#768780}
+.badge-card .badge-symbol,[data-kind=badge] .reward-medallion{
+  --shield:polygon(50% 0,96% 15%,92% 69%,76% 85%,50% 100%,24% 85%,8% 69%,4% 15%);
+  position:relative;isolation:isolate;display:grid;place-items:center;clip-path:var(--shield);
+  color:var(--alloy,#ffda7c);border:0;border-radius:0;
+  background:linear-gradient(125deg,currentColor 15%,#fff 30%,currentColor 46%,#49504b 56%,currentColor 75%);
+}
+.badge-card .badge-symbol::before,[data-kind=badge] .reward-medallion::before{
+  content:"";position:absolute;inset:3px;z-index:-1;clip-path:var(--shield);
+  background:repeating-linear-gradient(135deg,#ffffff0c 0 1px,transparent 1px 4px),linear-gradient(90deg,#182520 50%,#0e1816 50%);
+}
+.badge-card .badge-symbol::after,[data-kind=badge] .reward-medallion::after{
+  content:"";position:absolute;bottom:10%;width:44%;height:16%;background:currentColor;clip-path:polygon(0 0,50% 57%,100% 0,100% 36%,50% 100%,0 36%);
+}
+.badge-card .badge-symbol>.icon,[data-kind=badge] .reward-medallion svg{width:47%;height:47%;margin-bottom:10%;filter:drop-shadow(0 1px 2px #000)}
+.badge-card:not(.earned) .badge-symbol{opacity:.62}
+[data-kind=badge] .reward-eyebrow{font-size:clamp(13px,1.6vw,16px);font-weight:800;letter-spacing:.08em}
+[data-kind=badge] .reward-title{font-size:clamp(20px,2.6vw,29px)}

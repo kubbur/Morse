@@ -11,6 +11,8 @@ if (api) {
     <div id="native-cal" hidden><div class="section-heading"><strong>Input calibration</strong><button type="button" class="text-button" id="native-cancel">Close calibration</button></div><p id="native-step" role="status"></p>
       <label><input type="checkbox" id="native-boost"> Boost wired sensing signal</label>
       <div class="calibration-actions"><button type="button" class="button primary" id="native-measure">Measure</button><button type="button" class="button secondary" id="native-auto">Automatic levels</button></div></div>
+    <label id="native-background-row"><input type="checkbox" id="native-background"> Keep practising when I click away</label>
+    <small id="native-background-help">The wired paddle stays connected to TX and On air while another app has focus.</small>
     <label for="native-write"><input type="checkbox" id="native-write" aria-describedby="native-write-help"> Write in the focused app</label>
     <small id="native-write-help">Switch to a text field. After each app switch, release both paddles and start a new letter.</small>
     <small id="native-write-state" role="status"></small><small id="native-feedback" role="status"></small></div>`;
@@ -18,6 +20,12 @@ if (api) {
   const send=async(op,value)=>{ const r=await api.paddle(op,value); $('native-feedback').textContent=r?.error || ''; return r; };
   const instructions=['','Release both paddles. Click Measure and gently move the cable.','Hold either paddle and click Measure.','Hold only the other paddle and click Measure.','Hold both paddles and click Measure.','Calibration saved for this adapter. Release the paddles.','The measurements overlapped. Start calibration again.','Connect the wired adapter before measuring.'];
   let latest, changingTyping=false;
+  const background=$('native-background');
+  try {background.checked=localStorage.getItem('morse.native.background')==='1';} catch {}
+  background.onchange=()=>{
+    try {localStorage.setItem('morse.native.background',background.checked?'1':'0');} catch {}
+    showInput(); window.dispatchEvent(new Event('morse-background-change'));
+  };
   const showInput = () => {
     const source=$('send-source').value, converter=source==='paddle';
     $('native-hardware').hidden=!converter && source!=='vband';
@@ -25,7 +33,9 @@ if (api) {
     if (!converter) $('native-cal').hidden=true;
     const write=$('native-write');
     write.checked=!!latest?.typing;
-    write.disabled=changingTyping || !write.checked && (latest?.source!==source || !latest?.canArm);
+    $('native-background-row').hidden=$('native-background-help').hidden=!converter;
+    background.disabled=changingTyping || write.checked;
+    write.disabled=changingTyping || (converter && background.checked && !write.checked) || !write.checked && (latest?.source!==source || !latest?.canArm);
     $('native-write-state').textContent=latest?.typingIssue || (write.checked ? 'Typing is on. Switch this off to use the paddle in Morse.' : '');
   };
   $('send-source').addEventListener('change',()=>{

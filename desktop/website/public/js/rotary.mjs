@@ -43,6 +43,10 @@ export function setupRotary(root) {
       event.preventDefault();
       range.focus({preventScroll:true});
       if (event.isTrusted) dial.setPointerCapture(event.pointerId);
+      dial.dataset.dragging = '';
+      // A capture can be lost at the edge of a native window.
+      window.addEventListener('pointerup', finish, true);
+      window.addEventListener('blur', finish);
       drag = {id:event.pointerId, x:event.clientX, y:event.clientY, value:range.valueAsNumber, touch:event.pointerType !== 'mouse', horizontal:false};
     };
     dial.onpointermove = event => {
@@ -50,24 +54,24 @@ export function setupRotary(root) {
       const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
       if (drag.touch && !drag.horizontal) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
-        if (Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+        if (Math.abs(dy) > Math.abs(dx)) { finish(event); return; }
         drag.horizontal = true;
       }
       const steps = drag.touch ? Math.trunc(dx / 16) : Math.trunc((dx - dy) / 8);
-      preview(drag.value + steps * Number(range.step));
+      drag.last = Math.min(+range.max,Math.max(+range.min,drag.value + steps * Number(range.step)));
+      preview(drag.last);
     };
-    dial.onpointerup = event => {
-      if (drag?.id !== event.pointerId) return;
-      const changed = range.valueAsNumber !== drag.value;
+    function finish(event) {
+      if (!drag || (event.type !== 'blur' && drag.id !== event.pointerId)) return;
+      const {value,last} = drag;
       drag = null;
-      if (changed) emit('change');
-    };
-    dial.onpointercancel = dial.onlostpointercapture = event => {
-      if (drag?.id !== event.pointerId) return;
-      const start = drag.value;
-      drag = null;
-      preview(start);
-    };
+      delete dial.dataset.dragging;
+      window.removeEventListener('pointerup',finish,true);
+      window.removeEventListener('blur',finish);
+      preview(event.type === 'pointercancel' ? value : last ?? value);
+      if (range.valueAsNumber !== value) emit('change');
+    }
+    dial.onpointerup = dial.onpointercancel = dial.onlostpointercapture = finish;
     range.addEventListener('input', () => paintRotary(range));
     paintRotary(range);
   }

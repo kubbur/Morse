@@ -137,6 +137,18 @@ static double deviceRate(const Route *r) {
     property(r->dev,kAudioDevicePropertyNominalSampleRate,kAudioObjectPropertyScopeGlobal,&hz,sizeof(hz));
     return (isfinite(hz) && hz >= 8000 && hz <= 384000) ? hz : 48000;
 }
+// Query only the active output, off the real-time audio thread. Bluetooth
+// transport and acoustic delay are not included in this host-side estimate.
+static NSString *hostOutputTiming(const Route *r) {
+    UInt32 frames=0, latency=0, safety=0;
+    Float64 rate=0;
+    if (!property(r->dev,kAudioDevicePropertyNominalSampleRate,kAudioObjectPropertyScopeGlobal,&rate,sizeof(rate)) ||
+        !isfinite(rate) || rate<=0 ||
+        !property(r->dev,kAudioDevicePropertyBufferFrameSize,kAudioObjectPropertyScopeGlobal,&frames,sizeof(frames)) ||
+        !property(r->dev,kAudioDevicePropertyLatency,kAudioDevicePropertyScopeOutput,&latency,sizeof(latency)) ||
+        !property(r->dev,kAudioDevicePropertySafetyOffset,kAudioDevicePropertyScopeOutput,&safety,sizeof(safety))) return @"";
+    return [NSString stringWithFormat:@" · Core Audio estimate %.1f ms",1000.0*(frames+latency+safety)/rate];
+}
 typedef struct { double phase[2], gain; bool boosted; } Generator;
 static void tones(Generator *g, float *stereo, UInt32 frames, double hz) {
     double increment[2] = {2*M_PI*toneHz[0]/hz, 2*M_PI*toneHz[1]/hz};
@@ -1212,6 +1224,7 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
             } else retryTone=now+2;
         }
         if (chosen && !s.speaker.unit) audioText=[NSString stringWithFormat:@"Waiting to open %@",chosen.name];
+        if (chosen && s.speaker.unit) audioText=[audioText stringByAppendingString:hostOutputTiming(&toneRoute)];
         [self reportOptions:options text:audioText];
         if (mode==PaddleInputVBand) {
             [self report:s.speaker.unit ? @"ready" : @"waiting"

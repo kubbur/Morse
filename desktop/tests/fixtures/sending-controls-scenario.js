@@ -146,10 +146,18 @@
     check(current().sending.attempts === nativeBefore + 1 && !el('send-decoded').textContent, 'Native command was graded');
     tab('lab'); change('send-continue-mode','timed'); change('send-pause', 3); tab('send');
     el('send-listen').click(); await wait(() => heard.length === 6 && !el('send-listen').disabled, 'Timed native listen');
+    el('native-background').click();
+    check(el('native-write').disabled && testShackRadio.listening && !testShackRadio.keys,'Background trainer must not type into another application');
+    Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>false});
+    window.dispatchEvent(new Event('blur'));
     testPaddleElement(0, 20000); testPaddleElement(1, 20100); testPaddleElement(2, 20140); testPaddleElement(0, 23139);
     check(heard.length === 6 && current().sending.attempts === nativeBefore + 1, 'Native replay before the requested quiet interval');
     testPaddleElement(0, 23140);
-    await wait(() => current().sending.level === 228 && heard.length === 6, 'Native grade did not enter silent recall at the requested watermark');
+    await wait(() => current().sending.level === 228 && heard.length === 6, 'Background native grade did not enter silent recall at the requested watermark');
+    Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});
+    window.dispatchEvent(new Event('focus'));
+    el('native-background').click();
+    check(!testShackRadio.listening,'Background mode stayed active after opting out');
   }
   window.testComplete = true;
 })().catch(error => { window.testFailure = error.message; });

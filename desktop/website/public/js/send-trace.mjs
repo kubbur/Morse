@@ -305,6 +305,26 @@ export class SendingTraceView {
           bar.classList.add('trace-next');
           if (guide) bar.style.setProperty('--press-offset', (guide.end - mark.start) * scale + 'px');
         }
+        if (this.complete && kind==='sent' && mark.end!=null) {
+          const inspect=(el, label, measured, goal)=>{
+            const text=label+' · '+Math.round(measured)+' ms'+(goal ? ' / '+Math.round(goal)+' ms target' : '');
+            el.title=text; el.classList.add('trace-inspect');
+            el.onpointerenter=el.onclick=()=>{this.root.querySelector('.trace-feedback').textContent=text;};
+          };
+          const ref=expected[index];
+          inspect(bar,mark.end-mark.start<2*dit?'Dit':'Dah',mark.end-mark.start,ref && ref.end-ref.start);
+          if (index && ref) {
+            const left=actual[index-1].end, gap=mark.start-left, ideal=ref.start-expected[index-1].end;
+            const boundary=sendingGapType(ideal,data.time);
+            const space=node('i','trace-space');
+            space.style.left=x(left)+'px'; space.style.width=Math.max(1,gap*scale)+'px';
+            if (sendingGapType(gap,data.time)!==boundary || (boundary==='letter'
+              ? !fitsLetterGap(gap,letterGapWindow(data.time,data.tolerance))
+              : (boundary!=='element'||!data.keyerTimed) && Math.abs(gap/ideal-1)>data.tolerance+1e-6)) space.dataset.hit='miss';
+            inspect(space,boundary[0].toUpperCase()+boundary.slice(1)+' gap',gap,ideal);
+            layers.append(space);
+          }
+        }
         layers.append(bar);
       }
     }

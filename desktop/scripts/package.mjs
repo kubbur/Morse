@@ -25,7 +25,7 @@ for (const arch of architectures) {
     appBundleId: identity.id, appCategoryType: 'public.app-category.education',
     appVersion: pkg.version, buildVersion: bundleVersion(pkg.version), electronVersion: pkg.devDependencies.electron,
     overwrite: true, prune: false, asar: true, icon: join(root, 'assets/icon.icns'),
-    extendInfo: { NSMicrophoneUsageDescription: 'Read the two paddle contacts through the wired headset adapter.' },
+    extendInfo: { LSSupportsGameMode: true, NSMicrophoneUsageDescription: 'Read the two paddle contacts through the wired headset adapter.' },
     download: { cacheRoot: process.env.ELECTRON_CACHE || join(root, 'build/downloads') },
   });
   const bundle = platform === 'darwin' ? join(directory, identity.name + '.app') : join(directory, 'Morse');
@@ -74,6 +74,10 @@ for (const arch of architectures) {
   } else results.push({ architecture: arch, executable: `build/packages/Morse-${platform}-${arch}/Morse`, fuses: await getCurrentFuseWire(bundle) });
 }
 const report = { name: identity.name, version: pkg.version, electron: pkg.devDependencies.electron, platform, createdAt: new Date().toISOString(), builds: results };
+if (process.env.GITHUB_ACTIONS==='true') {
+  report.workflowRun=process.env.GITHUB_RUN_ID;
+  report.commit=process.env.GITHUB_SHA;
+}
 const reportDirectory = platform === 'darwin' ? dist : join(root, 'build/test-results');
 await mkdir(reportDirectory, { recursive: true });
 await writeFile(join(reportDirectory, `${platform}-build.json`), JSON.stringify(report, null, 2) + '\n');

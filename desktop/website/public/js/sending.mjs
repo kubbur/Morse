@@ -1,5 +1,5 @@
 import { MORSE, PROSIGNS, timing, timeline } from './morse.mjs';
-import { SENDING_LEVELS, activeSendingStage, nextSendingLevel, sanitizePractice, legacySendingLevel, sendingStage, sendingTokens } from './sending-course.mjs';
+import { SENDING_LEVELS, activeSendingStage, nextSendingLevel, publishedNext, sanitizePractice, legacySendingLevel, sendingStage, sendingTokens } from './sending-course.mjs';
 import { mergeSendingSessions, recordSendingSession } from './sessions.mjs';
 
 const object = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -249,7 +249,7 @@ export function gradeSending(edges, target, settings = DEFAULT_SENDING_SETTINGS,
   const missedGap = (!correct || !timingOK) && worst?.before ? worst : null;
   const where = missedGap ? ` between ${worst.before} and ${worst.after} (characters ${worst.left + 1}–${worst.right + 1})` : '';
   const issue = !correct && !missedGap ? 'The decoded pattern differs. Compare it with the target and try again.' : !timingOK || missedGap ? `${worst.type[0].toUpperCase() + worst.type.slice(1)} ${worst.actual < worst.expected ? 'too short' : 'too long'}${where}. ${Math.round(worst.actual)} ms, aim for ${Math.round(worst.expected)} ms.` : 'Correct pattern and timing.';
-  return { ...result, correct, timingOK, passed: correct && timingOK, quality, precision, parts, assessed, keyerTimed, issue, missedGap, expected, soundResults: expected.map((t, i) => ({ sound: t.value, good: result.groups[i]?.pattern === t.pattern && result.groups[i]?.word === t.word })) };
+  return { ...result, correct, timingOK, passed: correct && (settings.difficulty === 'easy' || timingOK), quality, precision, parts, assessed, keyerTimed, issue, missedGap, expected, soundResults: expected.map((t, i) => ({ sound: t.value, good: result.groups[i]?.pattern === t.pattern && result.groups[i]?.word === t.word })) };
 }
 
 export function sendingMastery(sending, level = activeSendingStage(sending).level) {
@@ -265,7 +265,7 @@ export function sendingMastery(sending, level = activeSendingStage(sending).leve
 function validPromotion(sending, pending) {
   // A saved promotion from the published course still opens its original destination.
   return Number.isInteger(pending) && !!sending.records[sending.level]?.mastered &&
-    (pending === nextSendingLevel(sending.level) || (sending.level < 218 && pending === sending.level + 1));
+    (pending === nextSendingLevel(sending.level) || pending === publishedNext(sending.level) || (sending.level < 218 && pending === sending.level + 1));
 }
 
 export function advanceSending(sending) {

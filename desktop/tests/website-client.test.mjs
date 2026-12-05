@@ -160,7 +160,7 @@ test('an older client can sync and pair without erasing Dev equipment or indepen
     const {profile} = await (await post('private/status', {profileVersion:2}, cookie)).json();
     assert.deepEqual(profile.shack.orders, p.shack.orders);
     assert.equal(profile.settings.wpm, 35);
-    assert.equal(profile.sending.settings.wpm, 15);
+    assert.equal(profile.sending.settings.wpm, 30);
     assert.equal(profile.stats.xp, 5020);
   };
   await check();

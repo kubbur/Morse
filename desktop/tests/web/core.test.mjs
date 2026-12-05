@@ -101,7 +101,7 @@ test('the growing course preserves the starter alphabet and adds only one of all
   assert.equal(practiceKey(DEFAULT_SETTINGS), JSON.stringify(['groups', 'AENT', 1]), 'old starter progress must keep the same key');
 });
 
-test('all 406 course milestones are distinct, include early triples and return to singles for each new letter', () => {
+test('all 422 course milestones are distinct, include early triples and return to singles for each new letter', () => {
   const p = newProfile();
   const keys = new Set();
   for (let number = 1; number <= COURSE_LEVELS; number++) {

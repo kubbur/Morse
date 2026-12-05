@@ -30,7 +30,8 @@ import { watchPracticeUpdates } from './practice-update.mjs';
 import { RewardEffects } from './rewards.mjs';
 import { SendingUI } from './send-ui.mjs';
 import { CallsignLink } from './callsign-link.mjs';
-import { SENDING_LEVELS } from './sending-course.mjs';
+import { rxChapter } from './qso-lessons.mjs';
+import { SENDING_LEVELS, sendingLevelLabel } from './sending-course.mjs';
 
 const $ = id => document.getElementById(id);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -812,11 +813,12 @@ function renderHeader() {
 }
 
 function renderControls() {
-  const p = profile(), settings = { ...p.settings, sendWpm:p.settings.sendWpm ?? p.settings.wpm, recallSeconds:responseGoal(p) };
+  const p = profile(), settings = { ...p.settings, recallSeconds:responseGoal(p) };
   const stage = isGrowingCourse(settings) ? courseStage(settings.courseLevel) : null;
   $('lab-course').min = stage?.audioAlphabet ? '2' : '4';
   $$('[data-setting]').forEach(control => {
     const key = control.dataset.setting;
+    if (control.closest('.rotary')?.hasAttribute('data-dragging')) return;
     if (key === 'kochCount') control.max = KOCH.length;
     if (control.type === 'checkbox') control.checked = settings[key];
     else if (document.activeElement !== control || control.type === 'range') control.value = settings[key];
@@ -826,8 +828,8 @@ function renderControls() {
     }
   });
   $$('[data-value]').forEach(output => { output.textContent = settings[output.dataset.value]; });
-  $('send-speed-hint').textContent = settings.farnsworth > settings.sendWpm
-    ? `Standard spacing at ${settings.sendWpm} WPM is in use. Your spacing setting is ${settings.farnsworth} WPM.`
+  $('send-speed-hint').textContent = settings.farnsworth > settings.wpm
+    ? `Standard spacing at ${settings.wpm} WPM is in use. Your spacing setting is ${settings.farnsworth} WPM.`
     : 'Lower the spacing speed for longer gaps between letters and words.';
   $('summary-wpm').textContent = `${settings.wpm} WPM`;
   $('summary-farnsworth').textContent = settings.farnsworth >= settings.wpm ? 'Standard spacing' : `${settings.farnsworth} Farnsworth`;
@@ -1009,7 +1011,7 @@ function renderPractice() {
   document.querySelector('.receiver').dataset.listening = String(!!listening);
   const mission = isEndless(settings) ? radioMission(p.endless) : null;
   const stage = isGrowingCourse(settings) ? courseStage(settings.courseLevel) : null;
-  $('listen-chapter').textContent = mission ? 'Endless radio' : stage ? 'Guided listening course' : settings.lesson === 'koch' ? 'Koch lessons' : 'Custom listening practice';
+  $('listen-chapter').textContent = mission ? 'Endless radio' : stage ? rxChapter(settings.courseLevel) : settings.lesson === 'koch' ? 'Koch lessons' : 'Custom listening practice';
   $('receiver-heading').textContent = listening ? 'Copy by ear' : focused ? 'Character review' : mission ? mission.label :
     stage ? stage.label : LESSONS.find(lesson => lesson.id === settings.lesson).name + ' · ' + CONTENT[settings.content];
   $('learn-label').textContent = stage?.audioCourse ? 'Reference' : stage?.legacyLevel >= 153 && stage.legacyLevel <= 196 ? 'Learn symbols' : stage?.kind === 'frequencies' ? 'Learn frequencies' : stage?.shortCopies ? 'Lesson reference' : stage?.catalogue ? 'Learn phrases' : 'Learn letters';
@@ -1277,7 +1279,7 @@ function renderJourney() {
   const weak = weakCharacters();
   $('weak-characters').innerHTML = weak.length ? `<div class="weak-chips">${weak.map(([c, s]) => `<button type="button" class="weak-item" data-character="${escape(c)}" aria-label="Listen to ${escape(c)}, ${s.correct} of ${s.seen} recent first attempts correct"><strong>${escape(c.length > 1 ? `<${c}>` : c)}</strong><small>${Math.round(s.correct / s.seen * 100)}%</small><small>${s.correct}/${s.seen} correct</small></button>`).join('')}</div>` : '<p class="empty-note">No recent mistakes recorded.</p>';
   $('practice-weak').disabled = !weak.length;
-  const badgeCard = badge => `<article class="card badge-card${badges.has(badge.id) ? ' earned' : ''}" data-badge="${badge.id}"><span class="badge-symbol">${icon(badge.icon)}</span><div><strong>${badge.title}</strong><p>${badge.description}</p><span class="badge-status">${badges.has(badge.id) ? 'EARNED' : 'NOT EARNED'}</span></div></article>`;
+  const badgeCard = (badge,index,collection) => `<article class="card badge-card${badges.has(badge.id) ? ' earned' : ''}" data-badge="${badge.id}" data-metal="${['copper','steel','gold','platinum'][Math.floor(index*4/collection.length)]}"><span class="badge-symbol">${icon(badge.icon)}</span><div><strong>${badge.title}</strong><p>${badge.description}</p><span class="badge-status">${badges.has(badge.id) ? 'EARNED' : 'NOT EARNED'}</span></div></article>`;
   $('badge-grid').innerHTML = BADGES.map(badgeCard).join('');
   $('send-badge-grid').innerHTML = SEND_BADGES.map(badgeCard).join('');
   const recent = practiceSessions(p).slice(0, 10);
@@ -1370,7 +1372,7 @@ function saveSharing(callsign, enabled, explicit = true) {
 }
 function renderSavedProgress() {
   const p = profile();
-  $('progress-summary').textContent = `Listening: Level ${levelNumber(p.settings)} · Sending: Level ${p.sending.level}/${SENDING_LEVELS} · ${governingXP(p).toLocaleString()} coins`;
+  $('progress-summary').textContent = `Listening: Level ${levelNumber(p.settings)} · Sending: Level ${sendingLevelLabel(p.sending.level)}/${SENDING_LEVELS} · ${governingXP(p).toLocaleString()} coins`;
   if (deviceSync) renderDeviceSync(deviceSync.status);
   const retired = retiredMacLearner();
   $('start-fresh-mac').hidden = !mac;
@@ -1882,8 +1884,7 @@ function changeView(next) {
 }
 
 function changeSettings(updates) {
-  const sendSpeedOnly = Object.keys(updates).length === 1 && Object.hasOwn(updates, 'sendWpm');
-  if (!sendSpeedOnly) stopPlayback();
+  stopPlayback();
   const p = profile();
   if ($('activity-dialog').open && $('listen-activity').value === 'custom' && p.settings.lesson === 'starter' && updates.content === 'groups') {
     updates = { ...updates, lesson:'custom', custom:alphabetFor(p.settings) };
@@ -1893,7 +1894,7 @@ function changeSettings(updates) {
   if (Object.hasOwn(updates, 'courseLevel') || Object.hasOwn(updates, 'courseCount')) updates = { ...updates, track: 'course' };
   const oldKey = practiceKey(p.settings);
   const previousSettings = p.settings;
-  if (Object.hasOwn(updates,'wpm') && p.settings.sendWpm === undefined) updates = {sendWpm:p.settings.wpm, ...updates};
+  if (Object.hasOwn(updates,'wpm')) updates = {...updates, sendWpm:updates.wpm};
   const previous = p.round?.target || '';
   const courseChanged = Object.hasOwn(updates, 'courseCount') && Number(updates.courseCount) !== p.settings.courseCount;
   // Moving the quick copy slider sets a manual goal. Keep that goal when the
@@ -1903,13 +1904,13 @@ function changeSettings(updates) {
   const audioAlphabet = isGrowingCourse(p.settings) && courseStage(p.settings.courseLevel).audioAlphabet;
   p.settings = sanitizeSettings({ ...p.settings, ...updates, ...(courseChanged ? { courseLevel: audioAlphabet ? earCourseLevelFor(Number(updates.courseCount)) : courseLevelFor(Number(updates.courseCount), 1) } : {}) });
   mirrorSendingSpeed(p);
-  const oldSendSpeed = previousSettings.sendWpm ?? previousSettings.wpm;
+  const oldSendSpeed = previousSettings.wpm;
   if (sender?.busy && !sender.playing && (p.sending.settings.wpm !== oldSendSpeed ||
       sharedSoundFields.some(key => p.settings[key] !== previousSettings[key]))) {
     sender.pauseInput('Sound settings changed. Send the answer again.');
   }
-  if (sendSpeedOnly) {
-    persist(); render(); return;
+  if (view !== 'practice' && Object.keys(updates).every(key=>soundFields.includes(key))) {
+    persist(); renderControls(); sender?.render(); return;
   }
   const hadFocus = !!p.focus?.active;
   p.focus = sanitizeFocus(p.focus, p.settings);
@@ -2021,7 +2022,18 @@ $('listen-activity').addEventListener('change', event => {
   else changeSettings({ track: 'course', lesson: ['starter', 'koch'].includes(settings.lesson) ? 'letters' : settings.lesson });
 });
 $('lab-level').innerHTML = Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}">${i + 1} character${i ? 's' : ''}</option>`).join('');
-$('lab-course-level').innerHTML = Array.from({ length: COURSE_LEVELS }, (_, i) => `<option value="${i + 1}">${i + 1} · ${courseStage(i + 1).label} · ${courseStage(i + 1).letterCount} letters${listeningCheckpoint(i + 1) ? ' · By ear follows' : ''}</option>`).join('');
+{
+  const picker = $('lab-course-level');
+  let group;
+  for (let level=1; level<=COURSE_LEVELS; level++) {
+    const chapter=rxChapter(level);
+    if (group?.label!==chapter) {
+      group=document.createElement('optgroup'); group.label=chapter; picker.append(group);
+    }
+    const stage=courseStage(level);
+    group.append(new Option(`${level} · ${stage.label}${listeningCheckpoint(level) ? ' · By ear follows' : ''}`,level));
+  }
+}
 
 document.addEventListener('click', event => {
   const viewButton = event.target.closest('button[data-view]');
@@ -2480,7 +2492,7 @@ const initialView = location.hash.slice(1);
 if (views.includes(initialView)) view = initialView;
 if (view === 'journey' && views.includes(history.state?.progressReturn)) progressReturn = history.state.progressReturn;
 shack = new ShackUI({root:$('shack-station'), profile, xp:p=>storage.scoreTotal(p), persist, sender, go:changeView,
-  openInputs:showShackInputs, openProfile:()=>showOperator(),
+  applySound:changeSettings, openInputs:showShackInputs, openProfile:()=>showOperator(),
   badges:p=>[...collectedBadges(p),...earnedSendBadges(p.sending)],
   exchange:(action,body)=>stationFor(profile().id).exchange('shack/'+action,body),
   award:() => { if (certify(profile())) { persist(); announce('A–Z and 0–9 copied and sent · 300 coins'); } }

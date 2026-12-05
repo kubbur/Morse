@@ -56,6 +56,11 @@
   change(by('tx-picker-level'),'154');by('tx-picker-done').click();
   check(by('send-level').value==='154' && profile().sending.level===154,'TX picker level diverged from main level');
   check(rect(by('send-stage-title')).width>Math.min(160,txFrame.width*.5),'TX level title was squeezed');
+  const volume=by('send-volume'), knob=volume.closest('.rotary'), initial=volume.valueAsNumber;
+  const mouse=(el,type,x)=>el.dispatchEvent(new PointerEvent(type,{pointerId:84,bubbles:true,button:0,pointerType:'mouse',clientX:x,clientY:100}));
+  mouse(knob,'pointerdown',50);mouse(knob,'pointermove',-750);mouse(document.body,'pointerup',-750);
+  check(profile().settings.volume===0 && by('rx-volume').value==='0','Mouse release outside the card lost volume');
+  change(volume,initial);
   const range=by('send-wpm'), dial=range.closest('.rotary'), start=range.valueAsNumber;
   check(rect(dial.nextElementSibling).top>=rect(dial).bottom-1,'Practice step buttons must be beneath the dial');
   function drag(x,y,type='pointerup') {

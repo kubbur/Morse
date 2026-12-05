@@ -1,9 +1,11 @@
+import { qsoLessons } from './qso-lessons.mjs';
 import { LETTERS, KOCH, PROSIGNS, ICELANDIC_LETTERS, clamp } from './morse.mjs';
 import { introductoryRadio, numericApplications, punctuationApplications, signalApplication, radioPath, materialMeanings } from './course-material.mjs';
 
 export const COURSE_LETTERS = 'ETAN' + [...KOCH].filter(c => LETTERS.includes(c) && !'ETAN'.includes(c)).join('');
 export const COURSE_GROUP_LENGTH = 3;
-export const COURSE_LEVELS = 400 + ICELANDIC_LETTERS.length;
+const radioStart = 401 + ICELANDIC_LETTERS.length;
+export const COURSE_LEVELS = radioStart - 1 + qsoLessons.length;
 export const EAR_COURSE_START = 193;
 export const EAR_COURSE_END = 392;
 export const legacyCourseLevel = level => level < 149 ? level : level < EAR_COURSE_START ? level + 4 : level <= EAR_COURSE_END ? null : level <= 396 ? level - 244 : level <= 400 ? level - 200 : level;
@@ -222,6 +224,14 @@ function revisedStage(step) {
 
 export function courseStage(level) {
   const number = Math.round(clamp(level, 1, COURSE_LEVELS, 1));
+  if (number >= radioStart) {
+    const [label,objective,pool] = qsoLessons[number-radioStart];
+    return poolStage(label,pool,pool.map(text=>example(text,fragmentMeaning(text,{prosigns:COURSE_PROSIGNS}) || objective)),{
+      legacyLevel:number, chapter:'QSO practice', objective, catalogue:true, kind:'prosigns',
+      marks:COURSE_MARKS, prosigns:COURSE_PROSIGNS, byEar:number>=radioStart+12,
+      practiceAlphabet:COURSE_LETTERS + COURSE_DIGITS + COURSE_MARKS,
+    });
+  }
   if (number > 400) {
     const i = number - 401, focus = ICELANDIC_LETTERS[i];
     const pool = [...new Set([focus, ...ICELANDIC_LETTERS.slice(Math.max(0,i-2),i), 'E'])];
