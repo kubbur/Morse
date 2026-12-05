@@ -26,9 +26,15 @@ export function practiceContact(call, role='answer', index=Math.floor(Math.rando
   return {role,dx,me,turns,step:0,blind:false};
 }
 
+// Slow Farnsworth replies can take several minutes. Bound solo practice by
+// mark count and mark length, independently of the TX lesson deadline.
+export function decodeReply(edges,settings) {
+  return decodeSending(edges,settings,{maxDurationMs:Infinity});
+}
+
 export function checkTurn(session,edges,settings) {
   const turn=session.turns[session.step];
-  const copy=decodeSending(edges,settings);
+  const copy=decodeReply(edges,settings);
   if (!turn || !matchesSendingTarget(copy,turn[2])) return false;
   session.step++; return true;
 }

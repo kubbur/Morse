@@ -65,8 +65,8 @@
   el('send-reverse').click();
   check(el('paddle-dot-key').value === 'E' && el('send-dah').querySelector('kbd').textContent === 'Ö', 'Reversed key labels');
   el('send-reverse').click();
-  change('send-pause', 5.5); change('send-continue-mode', 'manual');
-  check(el('send-pause-control').hidden && !el('send-manual-hint').hidden && current().sending.settings.pauseSeconds === 5.5, 'Saved manual mode');
+  change('send-pause', 0.5);
+  check(!el('send-pause-control').hidden && !el('send-continue-mode') && current().sending.settings.pauseSeconds === 0.5, 'Combined automatic and E mode');
   tab('send'); change('send-level', 1); change('send-wpm', 30); change('send-farnsworth', 30);
   check(el('send-key-controls').hidden && el('send-paddles').hidden && el('send-input-status').textContent.includes('Dot Ö'), 'Hidden paddle controls');
   el('send-listen').click(); await wait(() => heard.length === 1 && !el('send-listen').disabled, 'Heard E');
@@ -94,7 +94,7 @@
   el('shack-unlocked').querySelector('[data-close]').click();
   const xp = current().sending.earned;
   await waitMs(1300);
-  check(heard.length === 2 && el('send-instruction').textContent.includes('Press E'), 'Manual result did not wait');
+  check(heard.length === 2 && el('send-instruction').textContent.includes('Press E'), 'Result disappeared before two seconds');
   window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus'));
   tap('ö','Semicolon');
   await wait(() => heard.length === 3 && !el('send-listen').disabled, 'Single dit did not continue after focus returned');
@@ -113,18 +113,42 @@
     await wait(() => el('send-trace').querySelectorAll('.trace-sent').length >= 2, 'Pointer release cut off the held keyboard paddle');
     key('keyup','ö','Semicolon');
     await wait(() => el('send-capture').dataset.result === 'retry', 'Mixed pointer and keyboard input');
-    change('send-level', 2);
-    el('send-listen').click(); await wait(() => heard.length === 5 && !el('send-listen').disabled, 'Manual level start');
-    for (let i = 0; i < 3; i++) {
-      tap('e','KeyL'); // configured dash sends T
-      await wait(() => el('send-capture').dataset.result === 'good', 'Manual level answer');
-      if (i === 2) check(current().sending.pendingLevel === 231 && current().sending.level === 2, 'Mastered level advanced before E');
-      const n = heard.length;
-      tap('e','KeyL'); // the same key now continues
-      await wait(() => (i === 2 ? current().sending.level === 231 && heard.length === n : heard.length === n + 1) && !el('send-listen').disabled, 'Manual next signal or silent level');
+    for (const replay of [false,true]) {
+      const heardBefore = heard.length;
+      change('send-level', 2);
+      el('send-listen').click(); await wait(() => heard.length === heardBefore + 1 && !el('send-listen').disabled, 'Manual level start');
+      if (replay) check(el('send-progress-copy').textContent.includes('Replay · 0/3'), 'Replayed level retained its old answers');
+      for (let i = 0; i < 3; i++) {
+        tap('e','KeyL'); // configured dash sends T
+        await wait(() => el('send-capture').dataset.result === 'good', 'Manual level answer');
+        if (i < 2) check(!current().sending.pendingLevel, 'Replayed lesson advanced too soon');
+        if (i === 2) check(current().sending.pendingLevel === 231 && current().sending.level === 2, 'Mastered level advanced before E');
+        const n = heard.length;
+        tap('e','KeyL'); // the same key now continues
+        await wait(() => (i === 2 ? current().sending.level === 231 && heard.length === n : heard.length === n + 1) && !el('send-listen').disabled, 'Manual next signal or silent level');
+      }
+      check(current().sending.level === 231 && !current().sending.pendingLevel, 'Manual next level');
     }
-    check(current().sending.level === 231 && !current().sending.pendingLevel, 'Manual next level');
-    tab('lab'); change('send-continue-mode','timed'); change('send-pause',0.8); tab('send');
+    // The silent T lesson retries without reference playback. The next dit
+    // is a real answer, whereas the E shortcut only dismisses the old graph.
+    const previousAttempts = current().sending.attempts;
+    const wrongDit = async count => {
+      tap('ö','Semicolon');
+      await wait(() => current().sending.attempts === previousAttempts+count &&
+        el('send-decoded').textContent === 'E' && el('send-feedback').textContent.includes('Try again'), 'Wrong silent answer not reviewed');
+    };
+    await wrongDit(1);
+    tap('e','KeyL');
+    check(!el('send-decoded').textContent && !el('send-feedback').textContent.includes('Try again'), 'E did not clear silent review');
+    await wrongDit(2);
+    await waitMs(1100);
+    await wrongDit(3);
+    await waitMs(750);
+    check(el('send-decoded').textContent==='E','Previous timer erased fresh feedback');
+    await wait(()=>!el('send-decoded').textContent && !el('send-trace').querySelector('.trace-sent') &&
+      !el('send-feedback').textContent.includes('Try again'), 'Silent review did not expire');
+    check(current().sending.attempts===previousAttempts+3,'Clearing feedback counted as an answer');
+    tab('lab'); change('send-pause',0.8); tab('send');
     el('send-listen').click(); await wait(() => !el('send-listen').disabled, 'Timed keyboard listen');
     const n = heard.length, prior = current().sending.attempts;
     tap('ö','Semicolon'); await wait(() => el('send-decoded').textContent, 'Start incomplete input'); tab('lab');
@@ -144,7 +168,7 @@
     testPaddleElement(1, 16400); testPaddleElement(2, 16440); testPaddleElement(0, 16520);
     await wait(() => heard.length === 5 && !el('send-listen').disabled, 'One generated dit did not continue');
     check(current().sending.attempts === nativeBefore + 1 && !el('send-decoded').textContent, 'Native command was graded');
-    tab('lab'); change('send-continue-mode','timed'); change('send-pause', 3); tab('send');
+    tab('lab'); change('send-pause', 3); tab('send');
     el('send-listen').click(); await wait(() => heard.length === 6 && !el('send-listen').disabled, 'Timed native listen');
     el('native-background').click();
     check(el('native-write').disabled && testShackRadio.listening && !testShackRadio.keys,'Background trainer must not type into another application');
@@ -153,7 +177,8 @@
     testPaddleElement(0, 20000); testPaddleElement(1, 20100); testPaddleElement(2, 20140); testPaddleElement(0, 23139);
     check(heard.length === 6 && current().sending.attempts === nativeBefore + 1, 'Native replay before the requested quiet interval');
     testPaddleElement(0, 23140);
-    await wait(() => current().sending.level === 228 && heard.length === 6, 'Background native grade did not enter silent recall at the requested watermark');
+    await wait(() => current().sending.pendingLevel === 228 && heard.length === 6, 'Background native grade missed the requested watermark');
+    await wait(() => current().sending.level === 228 && heard.length === 6, 'Background review did not enter silent recall');
     Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});
     window.dispatchEvent(new Event('focus'));
     el('native-background').click();

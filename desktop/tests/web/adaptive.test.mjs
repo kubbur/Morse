@@ -131,7 +131,7 @@ test('accurate slower learners calibrate after four clean answers and can advanc
   assert.equal(nextPracticeStep(p).courseLevel, 2);
   assert.equal(p.settings.recallSeconds, 1.5, 'keep the manual goal');
   assert.equal(p.settings.wpm, 30);
-  assert.equal(p.settings.farnsworth, 15);
+  assert.equal(p.settings.farnsworth, 30);
 });
 
 test('fixed timing never adapts or promotes consistently slow copies', () => {

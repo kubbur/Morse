@@ -133,6 +133,12 @@ export class DeviceSync {
       merged = { ...preferred, sending: { ...preferred.sending, sessionHistory: history } };
       meta.legacySendingSessions = true;
     }
+    if (!Object.hasOwn(remote.settings,'linkSpeeds')) {
+      // A legacy response must not silently relink two deliberately equal dials.
+      const equal = merged.settings.wpm === merged.settings.farnsworth;
+      const linkSpeeds = equal && (replace || local.settings.linkSpeeds);
+      merged = {...merged,settings:{...merged.settings,linkSpeeds}};
+    }
     if (spaced === remote) delete meta.spacingPreference;
     if (remote.settings.sendWpm !== undefined) delete meta.localSendWpm;
     if (replace && !preferred.sending.activity && local.sending.activity && meta.legacySendActivity) {

@@ -17,7 +17,7 @@
   get('timing-dialog').querySelector('[data-close]').click(); await tick();
   expect(get('settings-timing').contains(get('lab-timing-mode')),'Timing control returns to Settings');
   const keys=[...document.querySelectorAll('[data-setting]')].map(n=>n.dataset.setting);
-  expect(keys.filter((k,i)=>keys.indexOf(k)!==i).every(k=>['wpm','farnsworth','tone','volume'].includes(k)),'Duplicate settings controls');
+  expect(keys.filter((k,i)=>keys.indexOf(k)!==i).every(k=>['wpm','farnsworth','linkSpeeds','tone','volume'].includes(k)),'Duplicate settings controls');
   expect(get('view-lab').contains(get('send-source')) && get('view-lab').contains(get('send-keyer')), 'Input settings placement');
   expect(!get('view-lab').contains(get('send-setup')) && !get('view-lab').querySelector('[data-view="practice"]'),'Settings still shows quick controls or forced return');
   expect(get('view-lab').textContent.includes('Listening preferences') && !get('view-lab').contains(get('lab-lesson')),'Listening preferences and activity separation');
@@ -75,8 +75,15 @@
   }
   tab('send'); const quick=get('send-setup'); expect(quick.tagName==='SECTION' && !quick.hidden,'Input and speed stays open');
   expect(!get('send-next') && get('send-decoded').textContent==='' && !get('send-marks'),'Redundant capture controls');
-  expect([...quick.querySelectorAll('input,select')].map(n=>n.id).join(',')==='send-wpm,send-farnsworth,send-pitch,send-volume','Unexpected practice dial');
+  expect([...quick.querySelectorAll('input,select')].map(n=>n.id).join(',')==='send-link-speeds,send-wpm,send-farnsworth,send-pitch,send-volume','Unexpected practice dial');
   expect(get('send-pitch').step==='50' && get('send-pitch').type==='range','Pitch control');
+  if (!get('send-link-speeds').checked) get('send-link-speeds').click();
+  change('send-wpm',27);
+  expect(get('rx-spacing').value==='27' && current().sending.settings.farnsworth===27,'Linked sending speed did not reach RX');
+  change('send-farnsworth',21);
+  expect(get('global-wpm').value==='21' && current().settings.wpm===21,'Spacing dial did not drive linked WPM');
+  get('send-link-speeds').click();
+  expect(!get('global-link-speeds').checked && !get('rx-link-speeds').checked && get('send-farnsworth').min==='1','Unlink controls did not agree');
   change('send-wpm',52);change('send-farnsworth',42);change('send-pitch',1150);change('send-volume',64);
   expect(get('send-farnsworth').max==='80','Fixed spacing range');
   expect(quick.querySelector('[data-value="volume"]').textContent==='64','Volume readout');
@@ -255,8 +262,10 @@
   stable('on automatic advance');
   key(true,6000);key(false,6120);
   await wait(()=>get('send-feedback').textContent.includes('Try again.'),'Missed exercise retry');
-  await wait(()=>heard.length===3 && heard[2]===heard[1],'Automatic replay');
-  await wait(()=>get('send-trace').querySelector('.trace-sent.trace-inspect') && get('send-trace').querySelector('.trace-target'),'Retry needs visual feedback until the next key');
+  await wait(()=>get('send-trace').querySelector('.trace-sent.trace-inspect') && get('send-trace').querySelector('.trace-target'),'Retry needs visual feedback before continuing');
+  const reviewStart=performance.now();
+  await wait(()=>heard.length===3 && heard[2]===heard[1] && captureCleared(),'Automatic retry must clear the previous trace');
+  expect(performance.now()-reviewStart>=1850,'Error review was too short');
   stable('after a retry');
   if (fixture.mode==='browser') {
     function sendEE(start) { key(true,start); key(false,start+40); key(true,start+160); key(false,start+200); }
@@ -266,8 +275,12 @@
     expect(heard.length===3 && current().stats.xp===beforeXP,'A live match advanced playback or awarded coins early');
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) expect(get('send-capture').querySelector('.send-fireworks'),'Final release missed the fireworks');
     stable('during the completion fireworks');
-    await wait(()=>heard.length===4 && captureCleared(),'Replay recovered and cleared the last answer');
+    await wait(()=>get('send-capture').dataset.result==='good','Grade the retry');
+    document.body.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'e',code:'KeyE'}));
+    document.body.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'e',code:'KeyE'}));
+    await wait(()=>heard.length===4 && captureCleared(),'E cleared the answer and advanced');
     sendEE(10000);
+    await wait(()=>current().sending.pendingLevel===229,'Queued silent pair recall');
     await wait(()=>current().sending.level===229 && heard.length===4 && get('send-target').textContent==='EE','Timed mode starts silent pair recall without playback');
     expect(!get('send-next') && !current().sending.pendingLevel && !get('send-decoded').textContent,'Completed level boundary');
   }

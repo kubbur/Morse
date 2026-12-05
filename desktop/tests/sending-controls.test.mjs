@@ -2,9 +2,56 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keyLabel, loadKeyboardPaddles, paddleCharacter, saveKeyboardPaddles } from '../website/public/js/keyboard-paddles.mjs';
 import { SendingUI } from '../website/public/js/send-ui.mjs';
-import { importState, newState } from '../website/public/js/progress.mjs';
+import { importState, newState, sanitizeSettings, speedEdit, mirrorSendingSpeed } from '../website/public/js/progress.mjs';
+import { channelSpeeds, speedGroup } from '../website/public/js/shack-model.mjs';
 import { sanitizeSendingSettings } from '../website/public/js/sending.mjs';
-import { mergeProgress, syncProfile } from '../website/public/js/sync-data.mjs';
+import { hasLocalChanges, mergeProgress, syncProfile } from '../website/public/js/sync-data.mjs';
+
+test('linked speed edits follow both dials, survive sync and preserve old independent spacing', () => {
+  const state = newState(), p = state.profiles[0], base = syncProfile(p);
+  const edit = updates => {
+    p.settings = sanitizeSettings({...p.settings, ...speedEdit(p.settings,updates)});
+    mirrorSendingSpeed(p);
+    return [p.settings.wpm,p.settings.farnsworth,p.sending.settings.wpm,p.sending.settings.farnsworth];
+  };
+  assert.equal(p.settings.linkSpeeds,true);
+  assert.deepEqual(edit({wpm:18}),[18,18,18,18]);
+  assert.deepEqual(edit({farnsworth:27}),[27,27,27,27]);
+  assert.deepEqual(edit({farnsworth:1}),[5,5,5,5]);
+  edit({linkSpeeds:false});
+  assert.equal(importState(JSON.stringify(state)).profiles[0].settings.linkSpeeds,false);
+  const equal = mergeProgress(base,syncProfile(p),base);
+  assert.equal(equal.settings.linkSpeeds,false);
+  const legacy=structuredClone(equal);
+  delete legacy.settings.linkSpeeds;
+  assert.equal(hasLocalChanges({base:legacy},equal),false);
+  assert.deepEqual(edit({wpm:20}),[20,5,20,5]);
+  assert.deepEqual(edit({farnsworth:1}),[20,1,20,1]);
+  assert.deepEqual(edit({linkSpeeds:true}),[20,20,20,20]);
+  assert.equal(sanitizeSettings({wpm:30,farnsworth:15}).linkSpeeds,false);
+  assert.equal(sanitizeSettings({wpm:15,farnsworth:15}).linkSpeeds,true);
+});
+
+test('on-air sending and independent spacing respect both frequency limits without changing the saved speeds', () => {
+  const p = newState().profiles[0];
+  const ui = Object.assign(Object.create(SendingUI.prototype), { getProfile:()=>p });
+  for (const [center,min,max] of [[7026,8,12],[7031,12,25],[7036,25,80]]) {
+    for(let f=center-2; f<=center+2; f++) {
+      const group = speedGroup(f);
+      ui.keyTarget = {speeds:s=>channelSpeeds(group,s.wpm,s.farnsworth,s.linkSpeeds)};
+      for(const [wpm,spacing,actual,spaced] of [[5,1,min,min],[80,1,max,min],[80,80,max,max],[max,max-1,max,max-1],[min,80,min,min]]) {
+        Object.assign(p.settings,{wpm,farnsworth:spacing,linkSpeeds:false});
+        assert.deepEqual([ui.settings.wpm,ui.settings.farnsworth],[actual,spaced]);
+        assert.deepEqual([p.settings.wpm,p.settings.farnsworth],[wpm,spacing]);
+      }
+      Object.assign(p.settings,{wpm:5,farnsworth:5,linkSpeeds:true});
+      assert.deepEqual([ui.settings.wpm,ui.settings.farnsworth],[min,min]);
+    }
+  }
+  assert.deepEqual(channelSpeeds(speedGroup(7040),30,2),{wpm:30,farnsworth:2});
+  ui.keyTarget=null;
+  assert.deepEqual([ui.settings.wpm,ui.settings.farnsworth],[5,5]);
+});
 
 test('the sending pause and mode migrate, export and merge as independent learning preferences', () => {
   const state = newState(), profile = state.profiles[0], base = syncProfile(profile);

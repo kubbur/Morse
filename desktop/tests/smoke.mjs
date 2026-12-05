@@ -96,7 +96,7 @@ try {
   await page.locator('.main-nav [data-view="send"]').click();
   assert.equal(await page.locator('#send-connect').isVisible(),false);
   assert.ok(await page.locator('#send-setup-title').isVisible());
-  assert.deepEqual(await page.locator('#send-setup input').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-wpm','send-farnsworth','send-pitch','send-volume']);
+  assert.deepEqual(await page.locator('#send-setup input').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-link-speeds','send-wpm','send-farnsworth','send-pitch','send-volume']);
   await page.locator('#send-pitch').focus(); await page.keyboard.press('ArrowRight');
   assert.equal((await saved(page)).settings.tone,beforeRestart.settings.tone+50);
   await page.locator('.main-nav [data-view="practice"]').click();
@@ -125,13 +125,13 @@ try {
   await page.locator('#paddle-bindings button').click();
   await page.locator('#show-paddle-buttons').uncheck();
   await page.locator('#send-pause').press('End');
-  await page.locator('#send-continue-mode').selectOption('manual');
+  await page.locator('#send-pause').press('Home');
   await stop(); page=await launch();
   await page.locator('.main-nav [data-view="lab"]').click();
   assert.equal(await page.locator('#paddle-dot-key').inputValue(),'J');
   assert.equal(await page.locator('#paddle-dash-key').inputValue(),'K');
-  assert.equal(await page.locator('#send-continue-mode').inputValue(),'manual');
-  assert.equal(await page.locator('#send-pause').inputValue(),'15');
+  assert.equal(await page.locator('#send-continue-mode').count(),0);
+  assert.equal(await page.locator('#send-pause').inputValue(),'0.5');
   await page.locator('.main-nav [data-view="send"]').click();
   assert.equal(await page.locator('#send-key-controls').isVisible(),false);
   await page.locator('#send-listen').click();

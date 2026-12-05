@@ -791,6 +791,8 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 #send-setup-title {margin:0;font-size:1.1rem}
 #send-plan {border-top:1px solid var(--border);margin-top:16px;padding-top:12px}
 .quick-sound-grid,.rx-dials {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.speed-link {grid-column:1 / span 2;grid-row:2;justify-self:center;display:inline-flex;align-items:center;gap:8px;min-height:36px;font-size:.88rem;cursor:pointer}
+.speed-link input {accent-color:var(--accent);width:18px;height:18px;margin:0}
 .rx-dials {grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--border);margin:0;padding:14px clamp(16px,3vw,30px)}
 :is(.rx-dials,.quick-sound-grid)>.lab-control {display:grid;justify-items:center;align-content:start;gap:7px;padding:10px 4px;border:1px solid var(--border);border-radius:12px}
 :is(.rx-dials,.quick-sound-grid)>.lab-control>div:first-child {display:grid;justify-items:center;gap:1px;margin:0;text-align:center}

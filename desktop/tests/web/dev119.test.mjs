@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { timeline } from '../../website/public/js/morse.mjs';
-import { gradeSending, sanitizeSending, emptySending, advanceSending } from '../../website/public/js/sending.mjs';
+import { decodeSending, gradeSending, sanitizeSending, emptySending, advanceSending } from '../../website/public/js/sending.mjs';
 import { sendingLevelLabel, nextSendingLevel, SENDING_LEVELS, sendingStage, lessonsInChapter, SENDING_CHAPTERS } from '../../website/public/js/sending-course.mjs';
 import { courseStage, COURSE_LEVELS } from '../../website/public/js/course.mjs';
 import { BandDecoder } from '../../website/public/js/shack-decoder.mjs';
+import { BuiltInPaddle } from '../../website/public/js/native-paddle.mjs';
 import { practiceContact, checkTurn, practiceView } from '../../website/public/js/qso-practice.mjs';
 import { bundleItems, sanitizeShack, purchase, equip, installed, canTransmit, items } from '../../website/public/js/shack-model.mjs';
 import { ShackUI } from '../../website/public/js/shack-ui.mjs';
@@ -73,6 +74,95 @@ test('decoder uses the sending clock on every group, supports legacy marks and i
     decoder.clear();
     assert.equal(decoder.read({type:'signal',peer:'c',stream:'old',offset:0,audio:[[1200/wpm,1200/wpm],[3600/wpm,0]]},wpm),'A');
   }
+});
+test('rapid retunes coalesce repeated speeds and ignore obsolete native replies',async()=>{
+  const pending=[];
+  const helper=Object.assign(Object.create(BuiltInPaddle.prototype),{
+    configGeneration:0,ui:{},status:{},stream:{reset(){}},
+    api:{paddle:(op,value)=>new Promise(resolve=>pending.push({op,value,resolve}))}
+  });
+  for (const wpm of [12,12,25,25,25]) helper.configure({wpm,farnsworth:15},true);
+  assert.deepEqual(pending.map(p=>p.value.wpm),[12,25]);
+  pending[1].resolve({sequence:10});await Promise.resolve();
+  assert.equal(helper.configured,false);
+  assert.equal(pending[2].op,'capture-position');
+  pending[2].resolve({sequence:12});await Promise.resolve();
+  pending[0].resolve({sequence:3});await Promise.resolve();
+  assert.equal(helper.configured,true);
+  assert.equal(helper.captureAfter,12);
+});
+test('long solo replies keep all keyed marks past the signature and lesson time limits',()=>{
+  for (const [wpm,farnsworth] of [[15,3],[20,2],[5,1]]) {
+    const settings={wpm,farnsworth}, copy={};
+    const ui=Object.assign(Object.create(ShackUI.prototype),{
+      sender:{settings},edges:[],root:{querySelector:selector=>selector==='[data-copy]' ? copy : null}
+    });
+    const q=practiceContact('EA5/TF3KBR/P','call',0);
+    q.step=2;
+    const reply=q.turns[q.step][2], signal=edges(reply,settings);
+    assert.ok(signal.at(-1).at>115000);
+    for(const e of signal) ui.onKey('practice',{...e,at:3600000+e.at});
+    assert.equal(ui.edges.length,signal.length);
+    assert.equal(copy.textContent,reply);
+    assert.equal(checkTurn(q,ui.edges,settings),true);
+    if (farnsworth===1) assert.equal(decodeSending(signal,settings).valid,false,'TX lesson guard still applies');
+  }
+});
+test('a solo input interruption keeps completed marks, discards a half mark and accepts a new clock',()=>{
+  const settings={wpm:20,farnsworth:10}, copy={};
+  const ui=Object.assign(Object.create(ShackUI.prototype),{
+    sender:{settings},edges:[],root:{querySelector:()=>copy}
+  });
+  ui.onKey('practice',{down:true,at:50000});
+  ui.onKey('practice',{down:false,at:50060});
+  ui.onKey('practice',{down:true,at:50120});
+  ui.pauseReply();
+  assert.equal(ui.edges.length,2);
+  assert.equal(copy.textContent,'E');
+  ui.lastReplyUp=performance.now()-400;
+  ui.onKey('practice',{down:true,at:10});
+  ui.onKey('practice',{down:false,at:190});
+  assert.equal(copy.textContent,'ET');
+});
+test('the local radio uses the same Farnsworth word boundaries as TX practice',()=>{
+  for (const [wpm,farnsworth] of [[30,15],[12,8],[25,25],[12,30]]) {
+    const settings={wpm,farnsworth};
+    const ui=Object.assign(Object.create(ShackUI.prototype),{
+      profile:()=>({shack:sanitizeShack()}),sender:{settings},decoder:true,
+      txEdges:[],txText:'',root:{querySelector:()=>null},updateReceiver(){},
+    });
+    for (const edge of edges('CQ CQ',settings)) ui.onKey('air',edge);
+    clearTimeout(ui.decodeTimer);ui.finishTxCharacter();
+    assert.equal(ui.decodedText,'CQ CQ');
+  }
+});
+test('receive-only paddle marks stay local even when the keyer supplies their durations at key-down',()=>{
+  const shack=sanitizeShack({converted:20000});
+  const ids=['0-2','1-0','2-0'];
+  assert.ok(purchase(shack,ids,1));
+  equip(shack,'1-0',1,2); equip(shack,'2-0',2,2);
+  const sent=[], ui=Object.assign(Object.create(ShackUI.prototype),{
+    profile:()=>({shack}), sender:{settings:{wpm:12}}, f:7026, decoder:true,
+    txEdges:[],txText:'',root:{querySelector:()=>null},updateReceiver(){},
+    band:{edge:(...args)=>sent.push(args),cancelKey(){}},
+  });
+  const dit=at=>{
+    ui.onKey('air',{down:true,at,duration:100});
+    ui.onKey('air',{down:false,at:at+100});
+    clearTimeout(ui.decodeTimer);
+    ui.finishTxCharacter();
+  };
+  dit(0);
+  assert.equal(ui.decodedText,'E');
+  assert.deepEqual(sent,[]);
+  equip(shack,'0-2',0,3);
+  ui.f=7031;
+  dit(400);
+  assert.equal(ui.decodedText,'EE');
+  assert.deepEqual(sent,[]);
+  ui.f=7026;
+  dit(800);
+  assert.deepEqual(sent,[[true,800,12,100,12],[false,900]]);
 });
 test('the starter bundle equips a printable paddle and clears the slow station requirement',()=>{
   const s=sanitizeShack({converted:5000}), ids=bundleItems(s,0).map(i=>i.id);

@@ -55,7 +55,11 @@ export const speedGroups = [
   {name:'Fast CW', calling:7036, min:25, max:80, tier:1, preference:'morse.shack.fastWpm'},
 ];
 export const speedGroup = f => Number.isInteger(f) ? speedGroups.find(group=>Math.abs(f-group.calling)<=2) : undefined;
-export const limitWpm = (group,wpm) => Math.min(group.max,Math.max(group.min,wpm));
+export const limitWpm = (group,wpm) => group ? Math.min(group.max,Math.max(group.min,wpm)) : wpm;
+export function channelSpeeds(group, preferred, spacing, linked = false) {
+  const wpm = limitWpm(group, preferred);
+  return { wpm, farnsworth: linked ? wpm : Math.min(wpm, limitWpm(group, spacing ?? preferred)) };
+}
 export const paceLabel = group => (group.max===80 ? group.min+'+' : group.min+'–'+group.max)+' WPM';
 export const frequency = f => (f / 1000).toFixed(3);
 export const validFrequency = f => Number.isInteger(f) && f >= 7020 && f <= 7050;
@@ -66,9 +70,13 @@ const time = n => Number.isSafeInteger(n) && n > 0 && n <= 8640000000000000 ? n 
 const orderTime = receipt => time([2,3].includes(receipt?.version) ? receipt.at : receipt);
 const entries = value => Object.entries(value && typeof value === 'object' ? value : {});
 const call = value => typeof value === 'string' && /^[A-Z0-9/]{2,16}$/.test(value);
-export const validRhythm = a => Array.isArray(a) && a.length >= 1 && a.length <= 160 && a.every(p =>
+const boundedRhythm = (a, maxMs) => Array.isArray(a) && a.length >= 1 && a.length <= 160 && a.every(p =>
   Array.isArray(p) && p.length === 2 && Number.isInteger(p[0]) && p[0] >= 8 && p[0] <= 10000 &&
-  Number.isInteger(p[1]) && p[1] >= 0 && p[1] <= 15000) && a.reduce((n,[d,g])=>n+d+g,0) <= 120000;
+  Number.isInteger(p[1]) && p[1] >= 0 && p[1] <= 15000) && a.reduce((n,[d,g])=>n+d+g,0) <= maxMs;
+export const validRhythm = a => boundedRhythm(a, 120000);
+// The longest callsigns can take more than two minutes at 1 WPM spacing.
+export const MAX_SIGNATURE_MS = 300000;
+export const validSignature = a => boundedRhythm(a, MAX_SIGNATURE_MS);
 // Old saves recorded badge sales without dates. Their proceeds were available in the old wallet.
 // Replay receipts in time order so selling a badge today cannot refund XP spent yesterday.
 // Legacy orders are the first purchase of each model. Later sales reference the
@@ -164,7 +172,7 @@ export function sanitizeShack(raw = {}) {
   if (receipts.size) state.qslReceipts = [...receipts].sort();
   for (const [id, c] of cards.sort((a,b)=>b[1].at-a[1].at || a[0].localeCompare(b[0])).slice(0,80)) {
     state.cards[id] = { at:c.at, from:c.from, f:c.f, beacon:c.beacon === true,
-      ...(validRhythm(c.audio) ? {audio:c.audio} : {}), ...(validRhythm(c.mine) ? {mine:c.mine} : {}) };
+      ...(validSignature(c.audio) ? {audio:c.audio} : {}), ...(validSignature(c.mine) ? {mine:c.mine} : {}) };
   }
   return state;
 }

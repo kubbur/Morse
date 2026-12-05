@@ -1,5 +1,5 @@
 import { MorseAudio } from './audio.mjs';
-import { validRhythm } from './shack-model.mjs';
+import { validRhythm, validSignature } from './shack-model.mjs';
 import { ArrivalTiming, LiveKeySender, LiveKeyReceiver } from './shack-live.mjs';
 
 // A separate token lives only as long as the tuned receiver. Never replay a transmission into another room.
@@ -140,9 +140,9 @@ export class BandRadio {
       else this.timer=setTimeout(()=>this.poll(epoch,station), (data.activity[room.f] || 0)>1 ? 300 : 850);
     } catch { if (epoch===this.epoch) this.offline(station); }
   }
-  edge(down,at,wpm,duration) {
+  edge(down,at,wpm,duration,farnsworth) {
     if (!this.room) return;
-    if (this.transmitter) {this.transmitter.edge(down,at,wpm,duration); return;}
+    if (this.transmitter) {this.transmitter.edge(down,at,wpm,duration,farnsworth); return;}
     if (down) this.legacyDown=at;
     else {
       if (this.legacyDown!=null) this.mark(this.legacyDown,at);
@@ -271,7 +271,7 @@ export class Receiver {
   }
   play(pairs,stream,offset=0) {
     const ctx=this.audio.context;
-    if (!ctx || ctx.state!=='running' || !validRhythm(pairs)) return;
+    if (!ctx || ctx.state!=='running' || !(stream ? validRhythm(pairs) : validSignature(pairs))) return;
     let t=ctx.currentTime+.025;
     if (stream) {
       // Older transmitters send completed marks. Allow for their polling cycle once,

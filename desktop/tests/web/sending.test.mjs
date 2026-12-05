@@ -125,7 +125,7 @@ test('R cannot jump from three singles to RER and gets ten clean singles before 
   assert.equal(advanceSending(s),true);
   assert.ok(sendingStage(s.level).silent);
   assert.deepEqual(sendingStage(s.level).items.map(i=>i.target),['R']);
-  pass(s);
+  for (let i=0; i<3; i++) assert.equal(pass(s).levelUp, i===2);
   assert.equal(advanceSending(s), true); assert.equal(s.level, 31);
   assert.deepEqual(sendingStage(s.level).items.map(i => i.target), ['RE', 'ER', 'RT', 'TR']);
   for (const target of ['RE', 'ER', 'RT', 'TR']) pass(s, target);
@@ -222,7 +222,7 @@ test('fresh profiles share 30 WPM across listening and sending while saved keyer
   const p = newProfile();
   assert.equal(p.settings.wpm, 30); assert.equal(p.settings.sendWpm, 30);
   assert.equal(p.sending.settings.wpm, p.settings.sendWpm);
-  assert.equal(p.sending.settings.farnsworth, p.settings.farnsworth); assert.equal(p.settings.farnsworth, 15);
+  assert.equal(p.sending.settings.farnsworth, p.settings.farnsworth); assert.equal(p.settings.farnsworth, 30); assert.equal(p.settings.linkSpeeds, true);
   assert.equal(p.sending.settings.keyer, 'a');
   assert.deepEqual(sanitizeSendingSettings({ wpm: 5, farnsworth: 60, keyer: 'unsafe' }), { wpm: 5, farnsworth: 60, keyer: 'a', reverse: false, continueMode: 'timed', pauseSeconds: 2 });
   assert.equal(sanitizeSendingSettings({ wpm: 25 }).farnsworth, 25);
@@ -234,6 +234,7 @@ test('fresh profiles share 30 WPM across listening and sending while saved keyer
 test('old sending defaults upgrade once while progress, custom spacing and sync deltas survive', () => {
   const p = newProfile(); pass(p.sending); p.stats.xp = 1234; p.sending.level = 8;
   delete p.soundVersion; delete p.settings.sendWpm; p.sending.version = 1;
+  Object.assign(p.settings,{farnsworth:15,linkSpeeds:false});
   Object.assign(p.sending.settings, {wpm:30, farnsworth:15});
   const expected = structuredClone(p.sending); expected.version = 3; expected.settings.farnsworth = 30;
   const restored = sanitizeState({ version: 1, activeId: p.id, profiles: [p] }).profiles[0];

@@ -1,5 +1,5 @@
 import { MORSE, PROSIGNS, clamp, supportedCharacters, normalizeText, gradeAnswer } from './morse.mjs';
-import { LESSONS, CONTENT, COURSE_LETTERS, COURSE_GROUP_LENGTH, COURSE_LEVELS, EAR_COURSE_START, EAR_COURSE_END, expandedCourseLevel, courseStage, courseLevelFor, alphabetFor, isGrowingCourse, isEndless, courseFocus, candidatesFor, practiceKey } from './lessons.mjs';
+import { LESSONS, CONTENT, COURSE_LETTERS, COURSE_GROUP_LENGTH, COURSE_LEVELS, EAR_COURSE_START, EAR_COURSE_END, expandedCourseLevel, courseStage, courseLevelFor, alphabetFor, isGrowingCourse, isEndless, courseFocus, candidatesFor, practiceKey, validMasteryTag } from './lessons.mjs';
 import { isSaluteId } from './celebrations.mjs';
 import { parseProgressJson } from './import-validation.mjs';
 import { emptyGuidance, sanitizeGuidance, sanitizeRecovery } from './guidance.mjs';
@@ -16,7 +16,7 @@ import { browserResetPrefix, isResetLearner, learnerCookie, newLearnerPrefix, re
 export const STORAGE_KEY = 'morse.progress.v1' + resetStorageSuffix;
 export const DEFAULT_SETTINGS = Object.freeze({
   level: 1, courseVersion: 3, earReturnLevel: 0, lesson: 'starter', content: 'groups', courseLevel: 1, courseCount: 4, kochCount: 2, custom: 'ETAN',
-  wpm: 30, farnsworth: 15, tone: 600, volume: 55, rise: 5, fall: 5,
+  wpm: 30, farnsworth: 30, linkSpeeds: true, tone: 600, volume: 55, rise: 5, fall: 5,
   curve: 'smooth', adaptive: true, timingMode: 'adaptive', goal: 1000, goalVersion: 2, recallSeconds: 1.5, showMorse: true,
   copyMode: 'flexible', visualSupport: 'auto', track: 'course',
 });
@@ -49,7 +49,9 @@ export function sanitizeSettings(input = {}) {
   settings.kochCount = integer(source.kochCount, 2, 41, 2);
   settings.custom = supportedCharacters(typeof source.custom === 'string' ? source.custom : 'ETAN').slice(0, 50) || 'ETAN';
   settings.wpm = integer(source.wpm, 5, 80, 30);
-  settings.farnsworth = integer(source.farnsworth, 1, 80, 15);
+  settings.farnsworth = integer(source.farnsworth, 1, 80, settings.wpm);
+  // Preserve existing Farnsworth practice. Equal speeds can also be deliberately unlinked.
+  settings.linkSpeeds = source.linkSpeeds !== false && settings.farnsworth === settings.wpm;
   settings.tone = 50 * Math.round(integer(source.tone, 200, 2000, 600) / 50);
   settings.volume = integer(source.volume, 0, 100, 55);
   settings.rise = integer(source.rise, 1, 30, 5);
@@ -99,7 +101,7 @@ function sanitizeStats(input) {
       const parts = JSON.parse(key);
       if (!Array.isArray(parts) || parts.length > 5) continue;
       if (parts.at(-1) === 'head') parts.pop();
-      if (![3, 4].includes(parts.length) || parts.length === 4 && !['mixed', 'endless'].includes(parts[3]) && (typeof parts[3] !== 'string' || !/^(?:course:(?:9[4-9]|1\d\d|200|40[1-6])|ear:(?:19[3-9]|2\d\d|3[0-8]\d|39[0-2]))$/.test(parts[3])) || !Object.hasOwn(CONTENT, parts[0]) ||
+      if (![3, 4].includes(parts.length) || parts.length === 4 && !validMasteryTag(parts[3]) || !Object.hasOwn(CONTENT, parts[0]) ||
           typeof parts[1] !== 'string' || parts[1].length > 50 || !Number.isInteger(parts[2]) || parts[2] < 1 || parts[2] > 100) continue;
       const value = safeObject(entry);
       // Old records held one worst-response time per group. Expanding that
@@ -187,6 +189,16 @@ function sanitizeRound(input, settings, endless, focus, listening) {
   };
 }
 
+// All speed controls, including the radio dial, use the same edit rules.
+export function speedEdit(settings, updates) {
+  const linked = updates.linkSpeeds ?? settings.linkSpeeds;
+  if (linked && (updates.linkSpeeds || updates.wpm != null || updates.farnsworth != null)) {
+    const wpm = integer(updates.wpm ?? updates.farnsworth ?? settings.wpm, 5, 80, settings.wpm);
+    return { ...updates, wpm, sendWpm:wpm, farnsworth:wpm };
+  }
+  return updates.wpm == null ? updates : { ...updates, sendWpm:updates.wpm };
+}
+
 // Preserve the legacy TX field on the wire for older clients. All current
 // playback and keying use settings.wpm, and every dial writes both values.
 export function mirrorSendingSpeed(profile) {
@@ -229,7 +241,14 @@ export function resetLearnerProgress(learner) {
 }
 
 export function resetSendingProgress(learner) {
-  return { ...structuredClone(learner), sending: { ...sanitizeSending(learner.sending), level: 1, pendingLevel: null, records: {} } };
+  const sending = sanitizeSending(learner.sending);
+  delete sending.replay;
+  // Keep the saved callsign list and personalisation, but resume guided TX.
+  if (sending.practice) {
+    delete sending.practice.course;
+    if (!Object.keys(sending.practice).length) delete sending.practice;
+  }
+  return { ...structuredClone(learner), sending: { ...sending, level: 1, pendingLevel: null, records: {} } };
 }
 
 export function newState() {
@@ -270,6 +289,13 @@ export function sanitizeState(input) {
     if (focus.active) listening.active = null;
     if (isEndless(settings) && !endless.unlocked) Object.assign(settings, sanitizeSettings({ ...settings, track: 'course' }));
     const profile = { id: profileId, name: safeText(source?.name) || `Listener ${index + 1}`, callsign: sanitizeCallsign(source.callsign), leaderboard: source.leaderboard === true && !!sanitizeCallsign(source.callsign), settings, stats, sessionId: stats.sessions.some(row => row.id === source.sessionId) ? source.sessionId : '', focus, listening, round: sanitizeRound(source?.round, settings, endless, focus, listening), guidance: sanitizeGuidance(source.guidance, settings, stats.total), pacing: sanitizePacing(source.pacing, settings.recallSeconds), headPacing: sanitizePacing(source.headPacing, settings.recallSeconds), review: sanitizeReview(source.review), endless };
+    if (source.rxReplay && isGrowingCourse(settings)) {
+      const key = practiceKey(settings);
+      if (source.rxReplay.key === key && stats.mastery[key]?.mastered) {
+        const record = sanitizeStats({mastery:{[key]:source.rxReplay.record}}).mastery[key];
+        if (record) profile.rxReplay = {key,record};
+      }
+    }
     // Cumulative contributions have a private device stream ID. Imported
     // totals predating this format remain an unattributed legacy balance.
     profile.credits=Object.fromEntries(Object.entries(safeObject(source.credits)).filter(([key,n])=>
@@ -365,8 +391,17 @@ export function dayStreak(stats, now = new Date()) {
   return count;
 }
 
+// A completed lesson keeps its checkmark. Re-entering it starts a new
+// assessment using only copies made on this pass through the lesson.
+export function prepareListeningReplay(profile) {
+  const key = practiceKey(profile.settings);
+  if (!isGrowingCourse(profile.settings) || !profile.stats.mastery[key]?.mastered) delete profile.rxReplay;
+  else if (profile.rxReplay?.key !== key) profile.rxReplay = {key,record:{unit:'letters',history:[]}};
+}
+
 export function masteryFor(profile, level = profile.settings.level) {
-  const record = profile.stats.mastery[practiceKey(profile.settings, level)] || { history: [], mastered: false };
+  const key = practiceKey(profile.settings, level);
+  const record = profile.rxReplay?.key === key ? profile.rxReplay.record : profile.stats.mastery[key] || { history: [], mastered: false };
   const limit = responseGoal(profile) * 1000;
   const history = (record.recognition || []).map(ms => ms !== null && ms <= limit);
   const good = history.filter(Boolean).length;
@@ -396,7 +431,10 @@ export function nextPracticeStep(profile) {
   if (profile.round?.focus || profile.focus?.active || profile.round?.byEar || profile.listening?.active) return null;
   if (!profile.round?.solved || !profile.round.quick || !masteryFor(profile).mastered) return null;
   if (isGrowingCourse(settings)) {
-    if (settings.courseLevel >= COURSE_LEVELS) return { track: 'endless', courseLevel: 400, courseCount: 26, level: 100, addedCharacter: '' };
+    if (settings.courseLevel >= COURSE_LEVELS) {
+      if (!courseCompleted(profile.stats)) return null;
+      return { track: 'endless', courseLevel: 400, courseCount: 26, level: 100, addedCharacter: '' };
+    }
     const courseLevel = settings.courseLevel === EAR_COURSE_END && settings.earReturnLevel ? settings.earReturnLevel : settings.courseLevel + 1;
     const stage = courseStage(courseLevel);
     return { courseLevel, level: stage.maxLength, courseCount: stage.letterCount, addedCharacter: stage.newSound ? stage.focus : stage.letterCount > settings.courseCount ? COURSE_LETTERS[stage.letterCount - 1] : '' };
@@ -496,29 +534,33 @@ export function finishRound(profile, { solved = false, now = new Date() } = {}) 
       const correct = firstResponses !== null && letter.correct && !mistake;
       return { character: letter.expected, correct, ms: correct && typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null };
     });
-    mastery.unit = 'letters';
-    mastery.samples = (mastery.samples ?? mastery.recognition?.length ?? 0) + letters.length;
-    mastery.characterSamples ||= {};
-    mastery.history = [...mastery.history, ...letters.map(letter => letter.correct)].slice(-20);
-    mastery.recognition = [...(mastery.recognition || []), ...letters.map(letter => letter.ms)].slice(-20);
-    mastery.characterRecognition ||= {};
-    letters.forEach(({ character, ms }) => {
-      if (character) {
-        mastery.characterSamples[character] = (mastery.characterSamples[character] ?? mastery.characterRecognition[character]?.length ?? 0) + 1;
-        mastery.characterRecognition[character] = [...(mastery.characterRecognition[character] || []), ms].slice(-COURSE_FOCUS_COPIES);
+    const updateEvidence = record => {
+      record.unit = 'letters';
+      record.samples = (record.samples ?? record.recognition?.length ?? 0) + letters.length;
+      record.characterSamples ||= {};
+      record.history = [...record.history, ...letters.map(letter => letter.correct)].slice(-20);
+      record.recognition = [...(record.recognition || []), ...letters.map(letter => letter.ms)].slice(-20);
+      record.characterRecognition ||= {};
+      letters.forEach(({ character, ms }) => {
+        if (character) {
+          record.characterSamples[character] = (record.characterSamples[character] ?? record.characterRecognition[character]?.length ?? 0) + 1;
+          record.characterRecognition[character] = [...(record.characterRecognition[character] || []), ms].slice(-COURSE_FOCUS_COPIES);
+        }
+      });
+      const signals = isGrowingCourse(profile.settings) ? courseStage(profile.settings.courseLevel).prosigns || [] : [];
+      if (signals.length) {
+        const aligned = letters.filter(letter => letter.character);
+        for (const unit of soundUnits(round.target, signals).filter(unit => unit.sound.length > 1)) {
+          const samples = aligned.slice(unit.start, unit.end);
+          const ms = samples.length === unit.end - unit.start && samples.every(entry => entry.correct && entry.ms !== null) ? Math.max(...samples.map(entry => entry.ms)) : null;
+          record.characterSamples[unit.sound] = (record.characterSamples[unit.sound] ?? record.characterRecognition[unit.sound]?.length ?? 0) + 1;
+          record.characterRecognition[unit.sound] = [...(record.characterRecognition[unit.sound] || []), ms].slice(-COURSE_FOCUS_COPIES);
+        }
       }
-    });
-    const signals = isGrowingCourse(profile.settings) ? courseStage(profile.settings.courseLevel).prosigns || [] : [];
-    if (signals.length) {
-      const aligned = letters.filter(letter => letter.character);
-      for (const unit of soundUnits(round.target, signals).filter(unit => unit.sound.length > 1)) {
-        const samples = aligned.slice(unit.start, unit.end);
-        const ms = samples.length === unit.end - unit.start && samples.every(entry => entry.correct && entry.ms !== null) ? Math.max(...samples.map(entry => entry.ms)) : null;
-        mastery.characterSamples[unit.sound] = (mastery.characterSamples[unit.sound] ?? mastery.characterRecognition[unit.sound]?.length ?? 0) + 1;
-        mastery.characterRecognition[unit.sound] = [...(mastery.characterRecognition[unit.sound] || []), ms].slice(-COURSE_FOCUS_COPIES);
-      }
-    }
-    if (quick && isGrowingCourse(profile.settings) && courseStage(profile.settings.courseLevel).minCopies) mastery.cleanPrompts = [...new Set([...(mastery.cleanPrompts || []), round.target])].slice(-5);
+      if (quick && isGrowingCourse(profile.settings) && courseStage(profile.settings.courseLevel).minCopies) record.cleanPrompts = [...new Set([...(record.cleanPrompts || []), round.target])].slice(-5);
+    };
+    updateEvidence(mastery);
+    if (profile.rxReplay?.key === round.key) updateEvidence(profile.rxReplay.record);
     promoted = !isEndless(profile.settings) && !mastery.mastered && masteryFor(profile).mastered && quick;
     if (promoted) mastery.mastered = true;
   }

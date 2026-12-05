@@ -31,6 +31,7 @@ const callbacks = [], commands = [], requests = [];
 window.testBandEvents=[];
 window.testBandMembers=new Set();
 window.testTransmissions=[];
+window.testSoundSpeeds=[];
 let roomNumber=0;
 const hardware = { type:'status', source:'off', phase:'waiting', output:'auto', outputs:[], outputReady:false, session:1, epoch:1,
   wpm:33, spacing:20, pitch:725, volume:38, rise:3, fall:9, curve:2, hasTone:true, hasVolume:true, sharedSound:false };
@@ -121,6 +122,7 @@ if (config.mode.startsWith('mac')) {
       if(op==='input') hardware.source=value;
       if(op==='arm' || op==='disarm') hardware.typing=op==='arm';
       if(op==='sound') {
+        testSoundSpeeds.push(value.wpm);
         const clockChanged=hardware.outputReady && lastSound && ['wpm','farnsworth','keyer'].some(key=>lastSound[key]!==value[key]);
         lastSound=value; Object.assign(hardware,{wpm:value.wpm,spacing:value.farnsworth,pitch:value.pitch,
           volume:value.volume,rise:value.rise,fall:value.fall,curve:value.curve,sharedSound:true});

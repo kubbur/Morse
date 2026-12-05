@@ -84,6 +84,12 @@ export function spacingOnDevice(profile, preference) {
 export function hasLocalChanges(meta, local) {
   let base = spacingOnDevice(playbackOnDevice(meta.base, meta.localPlayback), meta.spacingPreference);
   base = sendingSpeedOnDevice(base, meta.localSendWpm);
+  // Old sites acknowledge both speeds but omit the switch. Don't keep
+  // resending an unchanged profile just because they cannot store the flag.
+  if (!Object.hasOwn(base.settings,'linkSpeeds') && Object.hasOwn(local.settings,'linkSpeeds')) {
+    const {linkSpeeds, ...settings} = local.settings;
+    local = { ...local, settings };
+  }
   // Older sites retain the timestamped results but omit the session summaries.
   // The same result is sent once. Keep the full sessions on this installation.
   if (!base.sending.sessionHistory && local.sending.sessionHistory && meta.legacySendingSessions) {
@@ -115,6 +121,8 @@ export function mergeProgress(baseInput, localInput, remoteInput) {
   if (local.shackIntroSeen || remote.shackIntroSeen) result.shackIntroSeen=true;
   if (local.shack || remote.shack) result.shack = mergeShack(local.shack, remote.shack);
   result.sending = mergeSending(base.sending, local.sending, remote.sending);
+  // A replay is one active run. Combining windows could complete it on a different device.
+  if (!same(base.rxReplay,local.rxReplay)) result.rxReplay = local.rxReplay;
   for (const key of ['callsign', 'leaderboard']) if (!same(base[key], local[key])) result[key] = local[key];
   for (const key of keys(base.settings, local.settings)) {
     if (key === 'sendWpm' && local.settings.sendWpm === undefined) continue;

@@ -82,7 +82,7 @@
   let speed=q('#air-speed'); const trainingSpeed=q('#send-wpm'), lessonSettings=learner().sending.settings, listenWpm=learner().settings.wpm; let preferred=listenWpm;
   click('[data-act="settings"]');check(q('#shack-input-dialog').open && q('#shack-input-body #send-source')===choice,'Existing input controls in popup');
   check(!q('#shack-input-body #send-wpm') && q('.instrument #air-speed')===speed,'Sending speed belongs on the radio');
-  check(!q('#send-continue-mode').getClientRects().length && !q('#send-pause').getClientRects().length,'Lesson controls visible in the Shack');
+  check(!q('#send-continue-mode') && !q('#send-pause').getClientRects().length,'Lesson controls visible in the Shack');
   check(speed.min==='8' && speed.max==='12' && Number(speed.value)===Math.min(12,Math.max(8,preferred)),'Slow channel slider limits');
   speed.value='10';speed.dispatchEvent(new Event('input',{bubbles:true}));
   check(q('#air-speed-output').textContent==='10 WPM','WPM readout while dragging');
@@ -90,7 +90,30 @@
   preferred=10; check(learner().settings.wpm===preferred && learner().sending.settings.wpm===preferred,'Dial did not update training speed');
   click('[data-close="shack-input-dialog"]');await wait(()=>q('#view-lab #send-source')===choice,'Input settings did not return home');
   check(q('#send-setup #send-wpm')===trainingSpeed && Number(trainingSpeed.value)===preferred && trainingSpeed.max==='80','Send lost its preferred speed');
-  go('lab');check(q('#send-continue-mode').getClientRects().length && q('#send-pause-control').hidden===(lessonSettings.continueMode!=='timed') && learner().sending.settings.pauseSeconds===lessonSettings.pauseSeconds,'Lesson settings after closing the Shack popup');
+  // No key in the Workbench. The physical paddle must follow the radio and
+  // decode locally, without sending even one mark to the virtual band.
+  if (mac) {
+    const lcd=()=>q('[data-face="decoded"]').textContent;
+    const sent=testTransmissions.length, previous=testRequests.length;
+    for (const [f,wpm] of [[7036,25],[7035,25],[7031,12],[7026,10]]) {
+      const previousSpeed=testSound().wpm, commands=testSoundSpeeds.length;
+      dialTo(f);
+      await wait(()=>testSound()?.wpm===wpm && testSound()?.farnsworth===wpm && testPaddleMuted()===false,'Receive-only Mac paddle did not retune at '+f);
+      const changes=testSoundSpeeds.slice(commands);
+      check(changes.join() === (previousSpeed===wpm ? '' : String(wpm)),'Unexpected Mac speed commands at '+f+': '+changes);
+      check(Number(q('#air-speed').value)===wpm && learner().settings.wpm===preferred,'Retune changed global WPM or dial is stale at '+f);
+      check(!lcd(),'Previous frequency text leaked through');
+      const unit=1200/wpm;
+      testPaddleElement(0,0);testPaddleElement(1,100);testPaddleElement(2,100+unit);
+      testPaddleElement(1,100+2*unit);testPaddleElement(2,100+5*unit);testPaddleElement(0,100+8*unit);
+      await wait(()=>lcd()==='A','Receive-only Mac paddle did not decode A at '+f);
+      check(q('[data-face="mode"]').textContent==='RX','Local decoding showed TX at '+f);
+    }
+    check(testTransmissions.length===sent && !testRequests.slice(previous).some(a=>a==='shack/edges'||a==='shack/send'),'Receive-only paddle reached the band');
+    testBandEvents.push({type:'key',edge:'down',f:7026,peer:'TEST2',stream:'incoming',offset:0,wpm:10,duration:360});
+    await wait(()=>lcd()==='T','Incoming signal did not decode without a key');
+  }
+  go('lab');check(!q('#send-continue-mode') && !q('#send-pause-control').hidden && learner().sending.settings.pauseSeconds===lessonSettings.pauseSeconds,'Lesson settings after closing the Shack popup');
   go('journey');click('.shack-xp');
   tab('bench');click('[data-act="equip"][data-id="kubbur-paddle"]');tab('air');
   check(q('[data-face="frequency"]').textContent==='7.026' && q('[data-face="room"]').textContent==='Slow CW calling frequency','Default slow calling frequency');
@@ -158,9 +181,9 @@
     Receiver.prototype.unlock=originalUnlock;
     const sendDit=q('#send-key-controls #send-dit');
     const marks=[], original=BandRadio.prototype.edge;
-    BandRadio.prototype.edge=function(down,at,wpm,duration) {
+    BandRadio.prototype.edge=function(down,at,wpm,duration,farnsworth) {
       if (down) marks.push({wpm,duration});
-      return original.call(this,down,at,wpm,duration);
+      return original.call(this,down,at,wpm,duration,farnsworth);
     };
     const setSource=value=>{choice.value=value;choice.dispatchEvent(new Event('change',{bubbles:true}));};
     const closeInputs=async()=>{
@@ -212,6 +235,14 @@
     await new Promise(resolve=>setTimeout(resolve,5*unit));
     check(marks.slice(begin).map(m=>Math.round(m.duration/unit)).join(' ')==='3 1 3' && !dah.hasAttribute('data-held'),'Extra or missing marks in K');
     await wait(()=>q('[data-face="decoded"]').textContent.endsWith('K'),'The starter radio did not decode the outgoing K');
+    // Change speed between touches without switching tabs or replacing the keyer.
+    for (const wpm of [12,10]) {
+      const dial=q('#air-speed');
+      dial.value=wpm; dial.dispatchEvent(new Event('change',{bubbles:true}));
+      touch(dit,'pointerdown',12);touch(dit,'pointerup',12);
+      check(marks.at(-1).wpm===wpm && Math.abs(marks.at(-1).duration-1200/wpm)<.01,'Stale touch duration at '+wpm);
+      await new Promise(resolve=>setTimeout(resolve,420));
+    }
     touch(dah,'pointerdown',10); touch(dit,'pointerdown',11);
     slide(dot.left+dot.width/2); touch(dit,'pointerup',11);
     check(dit.hasAttribute('data-held') && !dah.hasAttribute('data-held'),'Lifting the second finger released the first');
@@ -282,9 +313,16 @@
     await wait(()=>testShackRadio.listening && testShackRadio.keys===null,'Hardware paddle restore');
   }
   callOn(7031);
-  if(mac){testPaddleElement(0,700);testPaddleElement(1,800);}else key('keydown','Space',' ');
+  if(mac){
+    await wait(()=>testSound()?.wpm===12,'Underpowered station did not apply medium speed immediately');
+    testPaddleElement(0,700);testPaddleElement(1,800);
+  }else key('keydown','Space',' ');
   check(q('[data-face="mode"]').textContent==='RX','Locked frequency transmitted');
-  if(mac){testPaddleElement(2,880);testPaddleElement(0,1000);}else key('keyup','Space',' ');
+  if(mac){
+    testPaddleElement(2,900);testPaddleElement(0,1000);
+    await wait(()=>q('[data-face="decoded"]').textContent==='E','Underpowered station dropped local decoding');
+    check(!testTransmissions.some(tx=>tx.f===7031),'Underpowered station transmitted');
+  }else key('keyup','Space',' ');
   tab('shop');click('[data-act="bundle"]');
   check(!q('#nav-shack').hidden && q('.wallet strong').textContent==='0 coins','Spending all coins relocked the Shack');
   tab('bench');
@@ -313,7 +351,9 @@
     if (mac) await wait(()=>testSound()?.wpm===selected,'Native paddle speed on '+calling);
   }
   for (const [calling,selected] of [[7026,12],[7031,25],[7036,37]]) {
-    callOn(calling); click('[data-act="settings"]');
+    callOn(calling);
+    if(mac) await wait(()=>testSound()?.wpm===selected,'Equipped Mac keyer did not retune at '+calling);
+    click('[data-act="settings"]');
     speed=q('#air-speed');check(Number(speed.value)===selected,'Global speed did not clamp at '+calling);
     await closeSpeed();
   }
@@ -321,6 +361,21 @@
   speed=q('#air-speed');check(speed.min==='5' && speed.max==='80' && Number(speed.value)===preferred,'Speed leaked onto an unrestricted frequency');
   check(learner().settings.wpm===37 && learner().sending.settings.wpm===37,'Tuning overwrote the global speed');
   await closeSpeed(); callOn(7031);
+  if (mac) {
+    const note=()=>q('[data-face="note"]').textContent;
+    await wait(()=>note().includes('Ready to send') && testSound().wpm===25,'Medium channel not ready');
+    testPaddleReconnect();
+    check(note().includes('Connect your paddle adapter'),'Disconnected paddle still shown ready');
+    testPaddleReady();
+    check(note().includes('Ready to send'),'Reconnected paddle still shown disconnected');
+    click('#open-progress');
+    document.dispatchEvent(new Event('visibilitychange'));
+    check(!testShackRadio.listening,'Saved progress did not suspend reception');
+    click('[data-close="progress-dialog"]');
+    await wait(()=>testShackRadio.listening && testSound().wpm===25 && testPaddleMuted()===false,'Saved progress lost the tuned keyer');
+    testPaddleElement(0,0);testPaddleElement(1,100);testPaddleElement(2,148);testPaddleElement(0,350);
+    await wait(()=>q('[data-face="decoded"]').textContent==='E','Paddle did not resume after Saved progress');
+  }
   check(q('[data-act="decoder"]').getAttribute('aria-pressed')==='true','Decoder missing on the club radio');
   click('[data-act="decoder"]');callOn(7036);
   check(q('[data-act="decoder"]').getAttribute('aria-pressed')==='false','Retuning lost decoder switch');
@@ -331,6 +386,20 @@
   click('[data-act="qso-check"]');
   check(q('.qso-trainer strong').textContent==='QRL?','An empty answer advanced practice');
   click('[data-act="qso-hint"]');check(!q('.qso-trainer strong'),'Memory mode exposed the answer');
+  if (mac) {
+    const {timeline}=await import('./js/morse.mjs');
+    await wait(()=>testSound().wpm===preferred && testPaddleMuted()===false,'Solo keyer not ready');
+    testPaddleElement(0,0);
+    for (const t of timeline('QRL?',learner().settings).tones) {
+      const at=100+Math.round(t.start*1000);
+      testPaddleElement(1,at);testPaddleElement(2,at+Math.round(t.duration*1000));
+    }
+    check(q('[data-copy]').textContent==='QRL?','Solo paddle copy');
+    click('[data-act="settings"]');await closeSpeed();
+    check(q('[data-copy]').textContent==='QRL?','Settings erased the reply');
+    click('[data-act="qso-check"]');
+    check(q('.qso-trainer .label').textContent.includes('2 /') && q('[data-copy]').textContent==='Ready to send','Shown reply could not be graded after closing settings');
+  }
   tab('air');callOn(7031);
   tab('bench');click('[data-act="equip"][data-id="1-0"]');tab('air');
   check(q('.instrument').dataset.rig==='0' && q('[data-face="note"]').textContent.includes((13333).toLocaleString()+' coins to transmit'),'Downgrade must change face and frequencies');

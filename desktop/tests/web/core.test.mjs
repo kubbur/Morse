@@ -330,7 +330,7 @@ test('browser save restores the learner, in-progress answer, settings and master
   assert.equal(restored.profiles[1].round.lastGuess, 'ETNN');
   assert.equal(restored.profiles[1].round.attempts, 1);
   assert.equal(restored.profiles[1].settings.wpm, 30);
-  assert.equal(restored.profiles[1].settings.farnsworth, 15);
+  assert.equal(restored.profiles[1].settings.farnsworth, 30);
   assert.equal(restored.profiles[1].settings.showMorse, false);
   assert.equal(restored.profiles[0].stats.total, 0);
 });

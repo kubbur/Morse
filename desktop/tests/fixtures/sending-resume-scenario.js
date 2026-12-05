@@ -46,7 +46,7 @@
   await wait(() => el('sound-choices').textContent.includes('Use Paddle'), 'Saved sound choices');
   el('sound-choices').firstElementChild.click();
   change('send-source', 'paddle');
-  change('send-continue-mode', 'manual');
+  change('send-pause',0.5);
   testPaddleReady();
   tab('send');
   change('send-level', 1);
@@ -123,7 +123,7 @@
   focus(false); focus(true);
   check(el('send-target-label').textContent === 'ATTEMPT COMPLETE' && attempts() === before + 1 && plays === 3, 'Returning changed the graded result');
 
-  tab('lab'); change('send-continue-mode', 'timed'); change('send-pause', 2); tab('send');
+  tab('lab'); change('send-pause', 2); tab('send');
   change('send-level', 1); change('send-farnsworth', 20);
   el('send-listen').click();
   await wait(() => plays === 4, 'Timed prompt started');
@@ -132,7 +132,10 @@
   testPaddleElement(0, 10159);
   check(attempts() === before + 1 && plays === 4, 'Timed answer advanced early at 20 WPM');
   testPaddleElement(0, 10160);
-  await wait(() => attempts() === before + 2 && plays === 5, '20 WPM did not advance at the selected two-second pause');
+  await wait(() => attempts() === before + 2 && plays === 4, '20 WPM did not grade at the selected two-second pause');
+  await new Promise(resolve => setTimeout(resolve,1300));
+  check(plays===4 && el('send-decoded').textContent, 'Graded answer disappeared too soon');
+  await wait(() => plays === 5 && !el('send-decoded').textContent, 'Automatic review did not clear and continue');
   finishPlayback();
   await wait(ready,'Next timed prompt finished');
   let clock = 20000;

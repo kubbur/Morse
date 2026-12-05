@@ -10,7 +10,7 @@ import { syncProfile } from './sync-data.mjs';
 import { MORSE, PROSIGNS, patternFor, LETTERS, DIGITS, PUNCTUATION, KOCH, envelopeAt, gradeAnswer, normalizeText, supportedCharacters } from './morse.mjs';
 import { LESSONS, CONTENT, COURSE_LETTERS, COURSE_LEVELS, legacyCourseLevel, earCourseLevelFor, courseStage, courseLevelFor, alphabetFor, isGrowingCourse, isEndless, courseFocus, practiceKey, candidatesFor, randomPrompt, transmissionText } from './lessons.mjs';
 import { previousSounds } from './shared-sound.mjs';
-import { mirrorSendingSpeed, STORAGE_KEY, DEFAULT_SETTINGS, COURSE_FOCUS_COPIES, loadState, saveState, importState, sanitizeSettings, sanitizeCallsign, newState, resetListeningProgress, resetSendingProgress, startRound, finishRound, recordFirstReview, recordTypedMistakes, localDay, dayStreak, masteryFor, nextPracticeStep, BADGES, collectedBadges } from './progress.mjs';
+import { speedEdit, mirrorSendingSpeed, STORAGE_KEY, DEFAULT_SETTINGS, COURSE_FOCUS_COPIES, loadState, saveState, importState, sanitizeSettings, sanitizeCallsign, newState, resetListeningProgress, resetSendingProgress, startRound, finishRound, recordFirstReview, recordTypedMistakes, localDay, dayStreak, masteryFor, prepareListeningReplay, nextPracticeStep, BADGES, collectedBadges } from './progress.mjs';
 import { MorseAudio } from './audio.mjs';
 import { createCopySession, recordCopyInput, headCopyResponse, copyResponses, copyFeedback, measuredResponse, responseGoal, sanitizePacing } from './recognition.mjs';
 import { chooseSalute, saluteForId } from './celebrations.mjs';
@@ -107,7 +107,7 @@ let sender = null;
 let choicesKey = '';
 let acceptedSound = false;
 const sharedSoundFields = ['farnsworth','tone','volume','rise','fall','curve'];
-const soundFields = ['wpm','sendWpm', ...sharedSoundFields];
+const soundFields = ['wpm','sendWpm','linkSpeeds', ...sharedSoundFields];
 let pairingInvitation = /^#pair=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1] || null;
 let pairingOffer = null;
 let pairingDevicesKey = '';
@@ -489,15 +489,18 @@ function ensureRound(previous = '', learner = profile()) {
     if (checkpoint && (checkpoint.passed || checkpoint.misses >= 2)) leaveListening(p);
     const listening = activeListening(p);
     if (isEndless(p.settings) && p.endless.finished) nextRadioStep(p.endless);
+    prepareListeningReplay(p);
     const mastery = masteryFor(p);
-    const introduction = !p.focus.active && !listening && !(isGrowingCourse(p.settings) && courseStage(p.settings.courseLevel).audioCourse) && (p.settings.level === 1 || isGrowingCourse(p.settings) && courseStage(p.settings.courseLevel).newSound) && courseFocus(p.settings) && !mastery.total;
+    const introduction = !p.rxReplay && !p.focus.active && !listening && !(isGrowingCourse(p.settings) && courseStage(p.settings.courseLevel).audioCourse) && (p.settings.level === 1 || isGrowingCourse(p.settings) && courseStage(p.settings.courseLevel).newSound) && courseFocus(p.settings) && !mastery.total;
     startRound(p, listening ? listeningPrompt(p, previous) : p.focus.active ? focusPrompt(p.focus.active, previous) : isEndless(p.settings) ? radioMission(p.endless).text : introduction ? courseFocus(p.settings) : randomPrompt(p.settings, p.stats.characters, previous, Math.random, mastery.targetSound, { review: p.review }), { focus: !!p.focus.active, byEar: !!listening });
     if (introduction) Object.assign(p.round, { introduction: true, assisted: true });
   }
 }
 
 function nextStepCopy(step) {
-  if (step?.track === 'endless') return 'Course complete · endless radio is next';
+  if (step?.track === 'endless') return 'Final lesson complete · endless radio is next';
+  if (!step && isGrowingCourse(profile().settings) && profile().settings.courseLevel === COURSE_LEVELS && !profile().endless.unlocked)
+    return 'Finish level 400 to unlock endless radio.';
   if (listeningComesNext(step)) return `Up next: By ear · six letters, then level ${step.courseLevel}`;
   return step?.addedCharacter ? `Next character: ${step.addedCharacter}` : step ? `Up next: level ${step.courseLevel ?? step.level} · ${step.courseLevel ? courseStage(step.courseLevel).label.toLowerCase() : `${step.level} characters`}` : 'Practice complete.';
 }
@@ -819,6 +822,7 @@ function renderControls() {
   $$('[data-setting]').forEach(control => {
     const key = control.dataset.setting;
     if (control.closest('.rotary')?.hasAttribute('data-dragging')) return;
+    if (key === 'farnsworth') control.min = settings.linkSpeeds ? '5' : '1';
     if (key === 'kochCount') control.max = KOCH.length;
     if (control.type === 'checkbox') control.checked = settings[key];
     else if (document.activeElement !== control || control.type === 'range') control.value = settings[key];
@@ -828,7 +832,9 @@ function renderControls() {
     }
   });
   $$('[data-value]').forEach(output => { output.textContent = settings[output.dataset.value]; });
-  $('send-speed-hint').textContent = settings.farnsworth > settings.wpm
+  $('send-speed-hint').textContent = settings.linkSpeeds
+    ? 'Both dials move together. Unlink them for longer gaps between letters and words.'
+    : settings.farnsworth > settings.wpm
     ? `Standard spacing at ${settings.wpm} WPM is in use. Your spacing setting is ${settings.farnsworth} WPM.`
     : 'Lower the spacing speed for longer gaps between letters and words.';
   $('summary-wpm').textContent = `${settings.wpm} WPM`;
@@ -1143,9 +1149,11 @@ function renderPath() {
   if (mastery.windowReady && mastery.focusReady && !mastery.copiesReady) masteryCopy = `${mastery.cleanCopies}/${mastery.requiredCopies} different quick, clean copies`;
   if (mastery.windowReady && mastery.focusReady && !mastery.coverageReady) masteryCopy = `${mastery.requiredSounds.length - mastery.missingSounds.length}/${mastery.requiredSounds.length} review sounds · next ${mastery.missingSounds[0]}`;
   if (mastery.windowReady && !mastery.focusReady) masteryCopy = `${mastery.focusCharacter} · ${mastery.focusGood}/${COURSE_FOCUS_COPIES} quick copies to move on`;
-  if (mastery.mastered) masteryCopy = next?.addedCharacter ? `Mastered. ${next.addedCharacter} is next.` : level === maximum ? growing ? `All ${COURSE_LEVELS} levels mastered.` : 'Level 10 mastered' : next ? `Mastered. Level ${next.courseLevel ?? next.level} is next.` : p.round?.quick ? 'Mastered. Try another lesson.' : 'One quick copy to move on.';
+  if (mastery.mastered && growing && level === maximum) {
+    masteryCopy = p.endless.unlocked ? 'Final lesson mastered.' : 'Final lesson mastered. Finish level 400 to unlock endless radio.';
+  } else if (mastery.mastered) masteryCopy = next?.addedCharacter ? `Mastered. ${next.addedCharacter} is next.` : level === maximum ? 'Level 10 mastered' : next ? `Mastered. Level ${next.courseLevel ?? next.level} is next.` : p.round?.quick ? 'Mastered. Try another lesson.' : 'One quick copy to move on.';
   if (mastery.mastered && listeningComesNext(next)) masteryCopy = `Mastered. Six letters by ear, then level ${next.courseLevel}.`;
-  $('mastery-copy').textContent = masteryCopy;
+  $('mastery-copy').textContent = p.rxReplay && !mastery.mastered ? `Replay · ${masteryCopy}` : masteryCopy;
   $('mastery-copy').title = `Each dot is one letter guess. Mastery needs 18 quick, correct letters in the last 20, and a quick, clean final answer.${mastery.focusCharacter ? ` The latest ${COURSE_FOCUS_COPIES} copies of ${mastery.focusCharacter} at this length must also be quick and correct.` : ''}${mastery.requiredSounds.length ? ` Review sounds: ${mastery.requiredSounds.join(', ')}. Each needs a quick, correct copy in this level.` : ''}`;
   $('mastery-info').setAttribute('aria-label', `${masteryCopy}. How you level up.`);
   $('mastery-info').title = 'How you level up: timing and current requirements';
@@ -1350,7 +1358,7 @@ $('shack-input-dialog').addEventListener('close',()=>{
 });
 for (const id of ['shack-input-dialog','operator-profile-dialog','equipment-dialog']) {
   $(id).addEventListener('close',()=>{
-    if (view==='shack' && !$(id).open) {shack.updateReceiver();shack.scheduleBeacon();shack.focus();}
+    if (view==='shack' && !document.querySelector('dialog[open]')) shack.focus();
   });
 }
 for (const activity of ['listen', 'send']) $('progress-' + activity).addEventListener('click', () => {
@@ -1528,7 +1536,7 @@ function renderDeviceSync(status) {
   if (!linked) clearRecoveryCode();
   let description;
   if (linkUnavailable) description = 'Morse will check again when the website is available.';
-  else if (linked && status.localPlaybackOnly) description = 'Your sending pause and “Wait for E” preference are currently saved on this device.';
+  else if (linked && status.localPlaybackOnly) description = 'Your pause before grading is saved on this device.';
   else if (linked) description = 'Only progress that has reached the website can be recovered.';
   else if (service.accounts) description = 'Sign in to recover progress, or register to start syncing this learner.';
   else if (mac) description = 'On the website, open Saved progress, enable private sync, then choose Pair another device. Paste the link here and approve the matching code on the website.';
@@ -1829,6 +1837,7 @@ function openDialog(name) {
     if (!service.accounts) void deviceSync?.observeListing().then(() => { if ($(name).open) renderSavedProgress(); }).catch(() => {});
   }
   $(name).showModal();
+  if (shack?.active) shack.updateReceiver();
   if (callsignLink) renderCallsignNotice();
 }
 
@@ -1894,7 +1903,7 @@ function changeSettings(updates) {
   if (Object.hasOwn(updates, 'courseLevel') || Object.hasOwn(updates, 'courseCount')) updates = { ...updates, track: 'course' };
   const oldKey = practiceKey(p.settings);
   const previousSettings = p.settings;
-  if (Object.hasOwn(updates,'wpm')) updates = {...updates, sendWpm:updates.wpm};
+  updates = speedEdit(p.settings, updates);
   const previous = p.round?.target || '';
   const courseChanged = Object.hasOwn(updates, 'courseCount') && Number(updates.courseCount) !== p.settings.courseCount;
   // Moving the quick copy slider sets a manual goal. Keep that goal when the
@@ -2079,6 +2088,14 @@ document.addEventListener('input', event => {
       paintRotary(control);
       control.setAttribute('aria-valuetext', `${value} ${unit}`);
     };
+    if (profile().settings.linkSpeeds && (key === 'wpm' || key === 'farnsworth')) {
+      for (const range of $$('input[data-setting="wpm"],input[data-setting="farnsworth"]')) {
+        range.value = control.value;
+        paintRotary(range);
+        range.setAttribute('aria-valuetext', control.value + ' words per minute');
+      }
+      preview(key === 'wpm' ? 'farnsworth' : 'wpm', control.value, 'words per minute');
+    }
     preview(key,control.value,({wpm:'words per minute',sendWpm:'words per minute',farnsworth:'words per minute',tone:'hertz',volume:'percent'})[key] || 'milliseconds');
     return;
   }
@@ -2455,6 +2472,13 @@ $$('dialog').forEach(dialog => {
     else finishDialog(dialog);
   });
   dialog.addEventListener('close', () => {
+    // A band refresh during any modal can suspend both the receiver and keyer.
+    // Resume on the last close, even if the band stays completely quiet.
+    if (shack?.active && !document.querySelector('dialog[open]')) {
+      shack.updateReceiver();
+      shack.scheduleBeacon();
+    }
+    if (view === 'send') sender?.scheduleReview();
     if (pendingShackIntro) queueMicrotask(showShackIntro);
     const handled = handledDialogCloses.get(dialog) || 0;
     if (handled) {

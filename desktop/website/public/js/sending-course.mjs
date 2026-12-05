@@ -45,6 +45,7 @@ for (let i=0;i<24;i++) {
 path.push(...publishedPath.slice(publishedPath.indexOf(105)));
 for (let level=firstQso;level<=SENDING_LEVELS;level++) path.push(level);
 const ordinals = new Map(path.map((id,index)=>[id,index+1]));
+export const laterSendingLevel = (a,b) => (ordinals.get(a) ?? 0) >= (ordinals.get(b) ?? 0) ? a : b;
 export const nextSendingLevel = level => path.includes(level) ? path[path.indexOf(level) + 1] ?? null : null;
 export const lessonsInChapter = chapter => path.filter(id => {
   const base = id >= firstRecall && id < firstQso ? introductions[Math.floor((id-firstRecall)/3)] : id;
@@ -182,7 +183,7 @@ export function sendingStage(value, practice = {}) {
     instruction = 'Key the displayed letters from memory.';
     const targets = length === 1 ? [focus] : length === 2 ? [focus+prior, prior+focus] : [focus+prior+focus, prior+focus+prior, focus+focus+prior];
     items = [...new Set(targets)].map(t=>exercise(t));
-    required = length === 1 ? 1 : items.length;
+    required = items.length === 1 ? 3 : items.length;
   } else if (level >= 225) {
     const words = [
       ['Call on a clear frequency', ['QRL QRL','CQ TEST','DE TF3CW']],
@@ -275,9 +276,17 @@ export function sendingStage(value, practice = {}) {
   };
 }
 
+// A completed lesson keeps its checkmark. Its next pass has its own rolling
+// window, target coverage and reply cursor until the next promotion.
+export function currentSendingRun(sending, level) {
+  const record = sending.records[level];
+  if (!level || !record?.mastered || sending.level !== level || sending.pendingLevel) return record;
+  return sending.replay?.level === level ? sending.replay : undefined;
+}
+
 export function sendingExercise(sending, previous = '', random = Math.random) {
   const stage = activeSendingStage(sending);
-  const record = sending.records[String(stage.level)];
+  const record = currentSendingRun(sending, stage.level);
   if (stage.kind === 'reply') return stage.items[(record?.turn || 0) % stage.items.length];
   if (stage.focusCopies && (record?.focusHistory || []).slice(-stage.window).filter(Boolean).length < stage.focusCopies) return stage.items.find(item => item.target === stage.focus);
   const uncovered = stage.items.filter(item => !(record?.covered || []).includes(item.target));

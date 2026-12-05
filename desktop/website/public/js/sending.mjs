@@ -1,5 +1,5 @@
 import { MORSE, PROSIGNS, timing, timeline } from './morse.mjs';
-import { SENDING_LEVELS, activeSendingStage, nextSendingLevel, publishedNext, sanitizePractice, legacySendingLevel, sendingStage, sendingTokens } from './sending-course.mjs';
+import { SENDING_LEVELS, activeSendingStage, currentSendingRun, nextSendingLevel, publishedNext, sanitizePractice, legacySendingLevel, sendingStage, sendingTokens } from './sending-course.mjs';
 import { mergeSendingSessions, recordSendingSession } from './sessions.mjs';
 
 const object = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -77,6 +77,15 @@ export function emptySending() {
   return { version: 3, level: 1, pendingLevel: null, settings: { ...DEFAULT_SENDING_SETTINGS }, records: {}, results: [], attempts: 0, clean: 0, characters: 0, earned: 0, sounds: {} };
 }
 
+function runEvidence(row, stage) {
+  return {
+    turn: count(row.turn),
+    focusHistory: Array.isArray(row.focusHistory) ? row.focusHistory.slice(-8).map(v => v === true) : [],
+    history: Array.isArray(row.history) ? row.history.slice(-8).map(v => v === true) : [],
+    covered: Array.isArray(row.covered) ? [...new Set(row.covered.slice(stage.level === 0 ? -64 : -20).filter(t => stage.items.some(i => i.target === t)))] : [],
+  };
+}
+
 export function sanitizeSending(input) {
   let s = object(input);
   const version = number(s.version, 0, 1e9), result = emptySending();
@@ -108,10 +117,7 @@ export function sanitizeSending(input) {
     const row = object(s.records[level]), stage = sendingStage(level, practice);
     result.records[level] = {
       attempts: count(row.attempts), good: count(row.good), best: Math.round(number(row.best, 0, 100)),
-      mastered: row.mastered === true, turn: count(row.turn),
-      focusHistory: Array.isArray(row.focusHistory) ? row.focusHistory.slice(-8).map(v => v === true) : [],
-      history: Array.isArray(row.history) ? row.history.slice(-8).map(v => v === true) : [],
-      covered: Array.isArray(row.covered) ? [...new Set(row.covered.slice(stage.level === 0 ? -64 : -20).filter(t => stage.items.some(i => i.target === t)))] : [],
+      mastered: row.mastered === true, ...runEvidence(row, stage),
     };
   }
   // Older saves could retain mastery after losing the level-up timer. Recover
@@ -119,6 +125,9 @@ export function sanitizeSending(input) {
   const pending = Object.hasOwn(s, 'pendingLevel') ? s.pendingLevel :
     result.records[result.level]?.mastered && !result.records[result.level + 1]?.mastered ? result.level + 1 : null;
   if (validPromotion(result, pending)) result.pendingLevel = pending;
+  if (!result.pendingLevel && s.replay?.level === result.level && result.records[result.level]?.mastered) {
+    result.replay = { level: result.level, ...runEvidence(s.replay, sendingStage(result.level, practice)) };
+  }
   for (const sound of [...Object.keys(MORSE), ...Object.keys(PROSIGNS).map(s => `<${s}>`)]) {
     const row = object(s.sounds?.[sound]);
     if (!Object.hasOwn(object(s.sounds), sound)) continue;
@@ -134,6 +143,11 @@ export function sendingGapType(milliseconds, time) {
   return milliseconds + gapEpsilonMs >= 2 * time.dit * 1000 ? 'letter' : 'element';
 }
 
+export function wordGapWindow(time, tolerance) {
+  const target = time.wordGap * 1000;
+  return { target, min: Math.max(wordBoundaryMs(time), target * (1 - tolerance)), max: target * (1 + tolerance) };
+}
+
 export function letterGapWindow(time, tolerance) {
   const target = time.letterGap * 1000;
   // Give slow hands extra time in milliseconds. Farnsworth already stretches the target.
@@ -145,15 +159,16 @@ export function letterGapWindow(time, tolerance) {
 }
 export const fitsLetterGap = (ms,window) => ms >= window.min - gapEpsilonMs && ms <= window.max + gapEpsilonMs && ms + gapEpsilonMs < window.wordBoundary;
 
-function capture(edges, settings) {
-  if (!Array.isArray(edges) || !edges.length || edges.length > 4096) throw new Error('No complete key presses.');
+export const MAX_CAPTURE_EDGES = 4096;
+function capture(edges, settings, maxDurationMs) {
+  if (!Array.isArray(edges) || !edges.length || edges.length > MAX_CAPTURE_EDGES) throw new Error('No complete key presses.');
   const time = timing(settings.wpm, settings.farnsworth);
   const unit = time.dit * 1000;
   let last = -1;
   const marks = [], gaps = [];
   for (let i = 0; i < edges.length; i++) {
     const e = edges[i];
-    if (!e || typeof e.down !== 'boolean' || e.down !== (i % 2 === 0) || !Number.isFinite(e.at) || e.at < 0 || e.at > 180000 || e.at <= last) throw new Error('The key timing was interrupted. Try again.');
+    if (!e || typeof e.down !== 'boolean' || e.down !== (i % 2 === 0) || !Number.isFinite(e.at) || e.at < 0 || e.at > maxDurationMs || e.at <= last) throw new Error('The key timing was interrupted. Try again.');
     if (i && !e.down) {
       const duration = e.at - last;
       if (duration > 10000 || duration < 2) throw new Error('That key press is outside the practice range. Try again.');
@@ -186,8 +201,8 @@ function capture(edges, settings) {
   return { marks, gaps, groups, decoded, time, complete: edges.length % 2 === 0, duration: edges.at(-1).at - edges[0].at };
 }
 
-export function decodeSending(edges, settings = DEFAULT_SENDING_SETTINGS) {
-  try { return { valid: true, ...capture(edges, sanitizeSendingSettings(settings)) }; }
+export function decodeSending(edges, settings = DEFAULT_SENDING_SETTINGS, { maxDurationMs = 180000 } = {}) {
+  try { return { valid: true, ...capture(edges, sanitizeSendingSettings(settings), maxDurationMs) }; }
   catch (error) { return { valid: false, complete: false, decoded: '', marks: [], gaps: [], groups: [], message: error.message }; }
 }
 
@@ -209,12 +224,15 @@ export function timingTolerance(stage, difficulty) {
   return stage.tolerance * (difficulty === 'easy' ? 1.5 : difficulty === 'hard' ? 0.65 : 1);
 }
 
+// Long QSO replies at slow Farnsworth spacing can exceed the normal three minutes.
+export const lessonCaptureLimit = plan => Math.max(180000, Math.ceil(plan.duration * 2000));
+
 export function gradeSending(edges, target, settings = DEFAULT_SENDING_SETTINGS, stage = sendingStage(1), { keyerTimed = false } = {}) {
-  const result = decodeSending(edges, settings);
   const expected = expectedGroups(target);
-  if (!result.valid || !result.complete || !expected.length || expected.some(t => !t.pattern)) return { ...result, correct: false, passed: false, quality: 0, issue: result.message || 'Release the key to finish.' };
+  const plan = expected.length && expected.every(t => t.pattern) ? timeline(target, settings) : null;
+  const result = decodeSending(edges, settings, { maxDurationMs: plan ? lessonCaptureLimit(plan) : undefined });
+  if (!result.valid || !result.complete || !plan) return { ...result, correct: false, passed: false, quality: 0, issue: result.message || 'Release the key to finish.' };
   const correct = matchesGroups(result.groups, expected);
-  const plan = timeline(target, settings);
   const marksMatch = result.marks.map(mark=>mark.symbol).join('') === expected.map(t=>t.pattern).join('');
   const groupAt = marksMatch ? expected.flatMap((t,index)=>Array(t.pattern.length).fill(index)) : [];
   const parts = [];
@@ -234,17 +252,19 @@ export function gradeSending(edges, target, settings = DEFAULT_SENDING_SETTINGS,
   // the score. A single joined character has no manual spacing to assess yet.
   const assessed = keyerTimed ? parts.filter(p => ['letter gap', 'word gap'].includes(p.type)) : parts;
   const tolerance = timingTolerance(stage, settings.difficulty);
-  const letters = letterGapWindow(result.time,tolerance);
+  const letters = letterGapWindow(result.time,tolerance), words = wordGapWindow(result.time,tolerance);
   for (const part of parts) {
     const letter = part.type === 'letter gap';
-    part.inRange = letter ? fitsLetterGap(part.actual,letters) : part.error <= tolerance + 1e-6;
-    // A correctly separated letter inside the advertised window earns a passing spacing score.
-    part.score = Math.max(letter && part.inRange ? stage.qualityGoal / 100 : 0, 1 - part.error);
+    const word = part.type === 'word gap';
+    part.inRange = letter ? fitsLetterGap(part.actual,letters) : word ?
+      part.actual >= words.min - gapEpsilonMs && part.actual <= words.max + gapEpsilonMs : part.error <= tolerance + 1e-6;
+    // A correctly separated gap inside the advertised window earns a passing spacing score.
+    part.score = Math.max((letter || word) && part.inRange ? stage.qualityGoal / 100 : 0, 1 - part.error);
   }
   const quality = assessed.length ? Math.round(100 * assessed.reduce((sum,p)=>sum+p.score,0) / assessed.length) : 100;
   const precision = assessed.length ? Math.round(100 * assessed.reduce((sum,p)=>sum+Math.max(0,1-p.error),0) / assessed.length) : 100;
   const inRange = assessed.length ? assessed.filter(p => p.inRange).length / assessed.length : 1;
-  const timingOK = quality >= stage.qualityGoal && inRange >= 0.8;
+  const timingOK = (!marksMatch || correct) && quality >= stage.qualityGoal && inRange >= 0.8;
   const worst = [...assessed].sort((a,b) => Number(a.inRange)-Number(b.inRange) || a.score-b.score || b.error-a.error)[0];
   const missedGap = (!correct || !timingOK) && worst?.before ? worst : null;
   const where = missedGap ? ` between ${worst.before} and ${worst.after} (characters ${worst.left + 1}–${worst.right + 1})` : '';
@@ -253,13 +273,13 @@ export function gradeSending(edges, target, settings = DEFAULT_SENDING_SETTINGS,
 }
 
 export function sendingMastery(sending, level = activeSendingStage(sending).level) {
-  const stage = sendingStage(level, sending.practice), record = sending.records[level];
+  const stage = sendingStage(level, sending.practice), record = currentSendingRun(sending, level);
   const recent = (record?.history || []).slice(-stage.window);
   const good = recent.filter(Boolean).length;
   const distinct = record?.covered.filter(target => stage.items.some(item => item.target === target)).length || 0;
   const focusGood = Math.min(stage.focusCopies, (record?.focusHistory || []).slice(-stage.window).filter(Boolean).length);
   const ready = good >= stage.required && recent.at(-1) === true && distinct >= stage.distinct && focusGood >= stage.focusCopies && (stage.kind !== 'reply' || (record?.turn || 0) >= stage.items.length);
-  return { good: Math.min(stage.required, good), required: stage.required, distinct, distinctRequired: stage.distinct, focusGood, focusRequired: stage.focusCopies, mastered: record?.mastered === true, ready };
+  return { good: Math.min(stage.required, good), required: stage.required, distinct, distinctRequired: stage.distinct, focusGood, focusRequired: stage.focusCopies, mastered: sending.records[level]?.mastered === true, ready };
 }
 
 function validPromotion(sending, pending) {
@@ -272,6 +292,7 @@ export function advanceSending(sending) {
   if (sending.practice?.course === 'callsigns' || !validPromotion(sending, sending.pendingLevel)) return false;
   sending.level = sending.pendingLevel;
   sending.pendingLevel = null;
+  delete sending.replay;
   return true;
 }
 
@@ -303,7 +324,10 @@ export function recordSending(sending, target, grade, { assisted = false, sessio
   const previousBadges = new Set(earnedSendBadges(sending));
   const record = sending.records[stage.level] ||= { attempts: 0, good: 0, best: 0, mastered: false, turn: 0, focusHistory: [], history: [], covered: [] };
   const before = sendingMastery(sending);
-  const replacesClean = record.history.slice(-stage.window).length === stage.window && record.history.at(-stage.window) === true;
+  const replay = stage.level !== 0 && record.mastered && !sending.pendingLevel;
+  if (replay && sending.replay?.level !== stage.level) sending.replay = { level: stage.level, ...runEvidence({},stage) };
+  const run = replay ? sending.replay : record;
+  const replacesClean = run.history.at(-stage.window) === true;
   const passed = grade.passed && !assisted;
   const characters = sendingTokens(target).length;
   if (stream && day) {
@@ -317,13 +341,13 @@ export function recordSending(sending, target, grade, { assisted = false, sessio
   }
   sending.attempts++; record.attempts++;
   record.best = Math.max(record.best, grade.quality);
-  record.history = [...record.history, passed].slice(-8);
-  record.focusHistory = [...(record.focusHistory || []), passed && target === stage.focus].slice(-8);
+  run.history = [...run.history, passed].slice(-8);
+  run.focusHistory = [...(run.focusHistory || []), passed && target === stage.focus].slice(-8);
   if (passed) {
     sending.clean++; record.good++;
     sending.characters += characters;
-    if (!record.covered.includes(target)) record.covered.push(target);
-    if (stage.kind === 'reply') record.turn++;
+    if (!run.covered.includes(target)) run.covered.push(target);
+    if (stage.kind === 'reply') run.turn++;
   }
   for (const row of grade.soundResults || []) {
     const sound = sending.sounds[row.sound] ||= { seen: 0, good: 0, recent: [] };
@@ -332,9 +356,10 @@ export function recordSending(sending, target, grade, { assisted = false, sessio
     sound.recent = [...sound.recent, row.good].slice(-6);
   }
   const after = sendingMastery(sending);
-  const levelUp = stage.level !== 0 && !record.mastered && after.ready;
+  const levelUp = stage.level !== 0 && !sending.pendingLevel && after.ready;
+  const firstClear = levelUp && !record.mastered;
   let credit = '';
-  if (passed && !record.mastered && !levelUp) {
+  if (passed && !levelUp) {
     if (after.good === before.good && replacesClean) credit = 'Clean send counted. An older clean send left the rolling window.';
     if (after.good === after.required && after.distinct < after.distinctRequired) credit += ` ${after.distinct}/${after.distinctRequired} different exercises completed.`;
     if (after.good === after.required && after.focusGood < after.focusRequired) credit += ` ${after.focusGood}/${after.focusRequired} clean singles of ${stage.focus}.`;
@@ -342,8 +367,9 @@ export function recordSending(sending, target, grade, { assisted = false, sessio
   if (levelUp) {
     record.mastered = true;
     sending.pendingLevel = nextSendingLevel(stage.level);
+    delete sending.replay;
   }
-  const xp = (passed ? cleanSendingXP(target, grade, characters) : 0) + (levelUp ? masteryXP : 0);
+  const xp = (passed ? cleanSendingXP(target, grade, characters) : 0) + (firstClear ? masteryXP : 0);
   sending.earned = Math.min(1e9, sending.earned + xp);
   const result = { id: crypto.randomUUID(), at: Date.now(), xp };
   sending.results = [...sending.results, result].slice(-300);
@@ -362,6 +388,8 @@ export function mergeSending(baseInput, localInput, remoteInput) {
   if (history) result.sessionHistory = history;
   if (l.level !== b.level) { result.level = l.level; result.pendingLevel = l.pendingLevel; }
   else if (l.pendingLevel !== b.pendingLevel) result.pendingLevel = l.pendingLevel;
+  // A replay belongs to the active lesson. Never pool two devices' reply turns.
+  if (!same(l.replay,b.replay) && l.level === result.level) result.replay = l.replay;
   for (const section of ['settings','practice']) {
     for (const key of new Set([...Object.keys(b[section] || {}), ...Object.keys(l[section] || {})])) {
       if (same(b[section]?.[key],l[section]?.[key])) continue;

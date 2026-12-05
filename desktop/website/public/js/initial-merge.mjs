@@ -1,6 +1,20 @@
 import { newProfile } from './progress.mjs';
 import { syncProfile, mergeProgress, legacyXP, creditTotal } from './sync-data.mjs';
 import { mergeShack } from './shack-model.mjs';
+import { laterSendingLevel } from './sending-course.mjs';
+
+function mergeSendingPosition(result, left, right) {
+  // Save IDs stay fixed when the course is reordered. A pending promotion
+  // belongs only to the current lesson on the device that earned it.
+  result.level = laterSendingLevel(left.level, right.level);
+  result.pendingLevel = laterSendingLevel(
+    left.level === result.level ? left.pendingLevel : null,
+    right.level === result.level ? right.pendingLevel : null
+  );
+  const active = [left, right].find(s => s.level === result.level && s.replay);
+  if (!result.pendingLevel && active) result.replay = active.replay;
+  else delete result.replay;
+}
 
 // Legacy exports lack result IDs. Preserve each original separately. The
 // common part of each lifetime counter can only be bounded, not attributed.
@@ -33,7 +47,7 @@ export function initialMerge(a, b) {
   result.stats.rounds = [...byId.values()].sort((x,y)=>x.at-y.at).slice(-300);
   result.settings = { ...(a.stats.total || a.stats.xp ? a.settings : b.settings),
     courseLevel: Math.max(a.settings.courseLevel,b.settings.courseLevel) };
-  result.sending.level = Math.max(a.sending.level,b.sending.level);
+  mergeSendingPosition(result.sending, a.sending, b.sending);
   result.endless.rank = Math.max(a.endless.rank,b.endless.rank);
   return syncProfile(result);
 }
@@ -62,10 +76,6 @@ export function pairedProgress(left, right, leftFoundation, rightFoundation) {
   // A cursor chosen on the second device must not move an approved group
   // back below the furthest course level reached on either device.
   profile.settings.courseLevel = Math.max(left.settings.courseLevel, right.settings.courseLevel);
-  profile.sending.level = Math.max(left.sending.level, right.sending.level);
-  profile.sending.pendingLevel = Math.max(
-    left.sending.level === profile.sending.level ? left.sending.pendingLevel || 0 : 0,
-    right.sending.level === profile.sending.level ? right.sending.pendingLevel || 0 : 0
-  );
+  mergeSendingPosition(profile.sending, left.sending, right.sending);
   return { foundation, profile: syncProfile(profile) };
 }

@@ -47,6 +47,15 @@ export const courseFocus = settings => {
   return settings.courseLevel <= 92 ? count > 4 ? COURSE_LETTERS[count - 1] : '' : stage.focus || '';
 };
 
+// The save validator and the lesson picker must use the same published IDs.
+const courseTag = number => {
+  const legacy = legacyCourseLevel(number);
+  return legacy === null ? `ear:${number}` : `course:${legacy}`;
+};
+const masteryTags = new Set(['mixed', 'endless']);
+for (let n = 94; n <= COURSE_LEVELS; n++) masteryTags.add(courseTag(n));
+export const validMasteryTag = tag => masteryTags.has(tag);
+
 export function practiceKey(settings, level = settings.level) {
   // Shortening an exercise must retain its established mastery record, including
   // the current letter meter and earned check on paired devices and old saves.
@@ -54,8 +63,7 @@ export function practiceKey(settings, level = settings.level) {
   const progressLength = stage?.progressLength ?? level;
   const key = [settings.content, [...(stage?.progressAlphabet || alphabetFor(settings))].sort().join(''), isEndless(settings) ? 100 : progressLength];
   if (isEndless(settings)) key.push('endless');
-  else if (stage?.audioCourse) key.push(`ear:${settings.courseLevel}`);
-  else if (isGrowingCourse(settings) && settings.courseLevel >= 94) key.push(`course:${stage.legacyLevel}`);
+  else if (stage && settings.courseLevel >= 94) key.push(courseTag(settings.courseLevel));
   else if (isGrowingCourse(settings) && courseStage(settings.courseLevel).review) key.push('mixed');
   if (settings.copyMode === 'head') key.push('head');
   return JSON.stringify(key);

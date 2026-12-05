@@ -1,11 +1,12 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { timing as morseTiming } from '../public/js/morse.mjs';
 import { SyncError } from './sync-store.mjs';
-import { validFrequency, canTransmit, validRhythm, equipment, stationValue, shackUnlocked, SHACK_UNLOCK_XP, maxStationPrice, speedGroup, limitWpm } from '../public/js/shack-model.mjs';
+import { validFrequency, canTransmit, validRhythm, validSignature, equipment, stationValue, shackUnlocked, SHACK_UNLOCK_XP, maxStationPrice, speedGroup, limitWpm, channelSpeeds } from '../public/js/shack-model.mjs';
 
 const fail = (code, message) => { throw new SyncError(code,message); };
 const lease = 45000;
 // Keep legacy and hand-keyed transmissions inside the same character-speed range as paddles.
-function channelInterval(group, ms, wpm, gap = false) {
+function channelInterval(group, ms, wpm, gap = false, farnsworth) {
   if (!group) return ms;
   const minDit=1200/group.max, maxDit=1200/group.min;
   const scale=wpm===undefined ? 1 : wpm/limitWpm(group,wpm);
@@ -13,6 +14,15 @@ function channelInterval(group, ms, wpm, gap = false) {
   // identify the element at the sender's speed before retiming it for the channel.
   const split=scale===1 ? (maxDit+3*minDit)/2 : 2400/wpm;
   if (gap && ms>=split) {
+    // Older senders can still supply out-of-band Farnsworth gaps. Adjust
+    // the Morse spacing as well as the advertised speed, leaving extra silence intact.
+    if (farnsworth !== undefined) {
+      const limited = channelSpeeds(group,wpm,farnsworth);
+      if (wpm===limited.wpm && farnsworth===limited.farnsworth) return ms;
+      const original = morseTiming(wpm,farnsworth).wordGap*1000;
+      const target = morseTiming(limited.wpm,limited.farnsworth).wordGap*1000;
+      return Math.round(Math.min(ms,original)*target/original + Math.max(0,ms-original));
+    }
     if (scale===1) return ms;
     // Scale Morse letter/word spacing, then retain any extra operator pause in real time.
     const morseGap=Math.min(ms,7*1200/wpm);
@@ -21,9 +31,9 @@ function channelInterval(group, ms, wpm, gap = false) {
   const units=gap || ms<split ? 1 : 3;
   return Math.round(Math.max(units*minDit,Math.min(units*maxDit,ms*scale)));
 }
-function channelOffset(station, stream, offset, wpm) {
+function channelOffset(station, stream, offset, wpm, farnsworth) {
   const last=station.channelClock;
-  return last?.stream===stream ? last.end+channelInterval(station.group,offset-last.rawEnd,wpm,true) : offset;
+  return last?.stream===stream ? last.end+channelInterval(station.group,offset-last.rawEnd,wpm,true,farnsworth) : offset;
 }
 export class ShackBand {
   constructor(clock = Date.now) {
@@ -127,7 +137,7 @@ export class ShackBand {
     }
     if (action === 'sign') {
       const card=this.contacts.get(body.card), peer=card?.tokens.get(body.token);
-      if (!peer || card.f!==body.f || !validRhythm(body.audio)) fail(400,'Invalid return QSL.');
+      if (!peer || card.f!==body.f || !validSignature(body.audio)) fail(400,'Invalid return QSL.');
       if (!card.signed.has(peer)) {
         card.signed.set(peer,body.audio);
         this.event(card.f,{type:'signature',to:card.peers.find(id=>id!==peer),peer,card:body.card,audio:body.audio},now);
@@ -204,6 +214,7 @@ export class ShackBand {
         !Number.isSafeInteger(first+edges.length) || edges.some(e=>!e || typeof e.stream!=='string' || !/^[\w-]{1,50}$/.test(e.stream) ||
           !Number.isInteger(e.offset) || e.offset<0 || e.offset>130000 || !['down','up','hold','cancel'].includes(e.edge) ||
           (e.gap!==undefined && (e.edge!=='down' || e.offset!==0 || !Number.isInteger(e.gap) || e.gap<0 || e.gap>6000)) ||
+          (e.farnsworth!==undefined && (e.duration===undefined || !Number.isInteger(e.farnsworth) || e.farnsworth<1 || e.farnsworth>e.wpm)) ||
           (e.duration!==undefined && (e.edge!=='down' || !Number.isInteger(e.duration) || e.duration<1 || e.duration>10000 ||
             !Number.isInteger(e.wpm) || e.wpm<5 || e.wpm>80 || !Number.isSafeInteger(e.sent) || e.sent<0 || typeof e.measured!=='boolean'))))
       fail(400,'Invalid live key timing.');
@@ -238,14 +249,15 @@ export class ShackBand {
       const speed=duration===undefined ? undefined : wpm;
       let at=offset;
       if (edge==='down') {
-        at=channelOffset(s,stream,offset,speed);
+        at=channelOffset(s,stream,offset,speed,input.farnsworth);
         s.held={stream,offset,at,speed};
       } else if (s.group) {
         at=s.held.at;
         if (edge==='up') at+=channelInterval(s.group,offset-s.held.offset,s.held.speed);
       }
       const timing=duration===undefined ? {} : {duration:channelInterval(s.group,duration,wpm),wpm:s.group?limitWpm(s.group,wpm):wpm,sent,measured};
-      this.event(s.f,{type:'key',peer:s.id,call:s.call,edge,stream,offset:at,...timing,...(gap===undefined ? {} : {previous,gap:channelInterval(s.group,gap,speed,true)})},now);
+      if (input.farnsworth!==undefined) timing.farnsworth=channelSpeeds(s.group,wpm,input.farnsworth).farnsworth;
+      this.event(s.f,{type:'key',peer:s.id,call:s.call,edge,stream,offset:at,...timing,...(gap===undefined ? {} : {previous,gap:channelInterval(s.group,gap,speed,true,input.farnsworth)})},now);
       if (edge==='up') {
         const audio=[[Math.max(8,at-s.held.at),0]];
         if (s.group) s.channelClock={stream,rawEnd:offset,end:at};

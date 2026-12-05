@@ -102,6 +102,33 @@ test('pairing keeps disjoint learning records, concurrent offline work and a los
  }finally{e.close();}
 });
 
+test('a late offline push after pairing respects TX course order and a later reset clears replay and callsign mode',async t=>{
+  const e=new Exchange(':memory:');
+  t.after(()=>e.close());
+  const a=fixture(e), b=fixture(e), offline=fixture(e);
+  a.p.sending.level=1;
+  b.p.sending.level=227; // Displayed much later than saved ID 228.
+  const offer=await a.station.start('Browser');
+  await offline.station.recover((await a.station.request('recovery-code')).code);
+  const prior=structuredClone(offline.station.meta());
+  await b.station.start('Mac');
+  await b.station.join(offer.invitation,'Mac');
+  await a.station.approve((await a.station.request('status')).invite.claim);
+  offline.p.sending.level=228;
+  const paired=await offline.station.request('push',{base:prior.base,profile:syncProfile(offline.p),seq:prior.seq+1,epoch:prior.epoch});
+  assert.equal(paired.profile.sending.level,227);
+  await a.station.flush();
+  Object.assign(a.p,resetSendingProgress(a.p));
+  a.station.replace('reset-send');
+  await a.station.flush();
+  Object.assign(offline.p.sending, {practice:{course:'callsigns'},records:{228:{mastered:true}},replay:{level:228,history:[true]}});
+  const late=await offline.station.request('push',{base:paired.profile,profile:syncProfile(offline.p),seq:prior.seq+2,epoch:paired.epoch});
+  assert.equal(late.profile.sending.level,1);
+  assert.equal(late.profile.sending.practice?.course,undefined);
+  assert.equal(late.profile.sending.replay,undefined);
+  assert.deepEqual(late.profile.sending.records,{});
+});
+
 test('private recovery opens last synced profile in a clean device and revocation blocks the old credential',async()=>{
  const e=new Exchange(':memory:');
  try{

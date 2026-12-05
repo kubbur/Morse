@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { SyncStore, SyncError } from './sync-store.mjs';
+import { laterSendingLevel } from '../public/js/sending-course.mjs';
 import { digest } from './score-store.mjs';
 import { syncProfile, mergeProgress } from '../public/js/sync-data.mjs';
 import { mergeShack } from '../public/js/shack-model.mjs';
@@ -85,11 +86,11 @@ export class PrivateStore extends SyncStore {
         // Preserve the reset course cursor and avoid reintroducing old marks.
         const changes=this.courseEpochChanges(save.id,body.epoch,save.epoch);
         if (changes?.listen) next={...remote,credits:next.credits,stats:{...next.stats,mastery:remote.stats.mastery},review:next.review,sending:next.sending};
-        if (changes?.send) next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel,records:remote.sending.records,settings:remote.sending.settings};
+        if (changes?.send) next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel,records:remote.sending.records,settings:remote.sending.settings,practice:remote.sending.practice,replay:remote.sending.replay};
         if (!body.replace && changes?.paired) {
           if (!changes.listen) next.settings.courseLevel=Math.max(remote.settings.courseLevel,next.settings.courseLevel);
-          if (!changes.send && remote.sending.level>next.sending.level)
-            next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel};
+          if (!changes.send && laterSendingLevel(remote.sending.level,next.sending.level)!==next.sending.level)
+            next.sending={...next.sending,level:remote.sending.level,pendingLevel:remote.sending.pendingLevel,replay:remote.sending.replay};
         }
       }
       if (body.replace) {

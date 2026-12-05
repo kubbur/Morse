@@ -1,3 +1,5 @@
+import { timing } from './morse.mjs';
+
 const audioLead = .004;
 const ramp = .003;
 
@@ -35,12 +37,12 @@ export class LiveKeySender {
     this.sent=0;
     this.inflight=0;
   }
-  edge(down, at, wpm = 30, duration) {
+  edge(down, at, wpm = 30, duration, farnsworth = wpm) {
     if (this.closed || !Number.isFinite(at)) return;
     if (down) {
       if (this.held || !validWpm(wpm)) return;
       const planned = Number.isFinite(duration) && duration > 0 && duration <= 10000;
-      this.held = {at, wpm, sent:Math.max(0, Math.round(this.sinceJoin())), planned};
+      this.held = {at, wpm, farnsworth, sent:Math.max(0, Math.round(this.sinceJoin())), planned};
       if (this.held.planned) this.publish(this.held, at + duration, false);
     } else if (this.held) {
       const held = this.held;
@@ -50,16 +52,19 @@ export class LiveKeySender {
   }
   cancel() { this.held = null; }
   publish(mark, endAt, measured) {
-    const {at, wpm, sent} = mark;
+    const {at, wpm, farnsworth, sent} = mark;
     if (endAt <= at || endAt - at > 10000) return;
     let continuation;
-    if (!this.stream || at < this.last || at - this.last > 6000 || at - this.origin > 115000 || wpm !== this.wpm) {
+    if (!this.stream || at < this.last || at - this.last > this.idleMs || at - this.origin > 115000 || wpm !== this.wpm || farnsworth !== this.farnsworth) {
       if (this.stream && at >= this.last && at - this.last <= 6000)
         continuation = {previous:this.stream, gap:Math.round(at - this.last)};
       this.stream = crypto.randomUUID();
       this.origin = at;
       this.endOffset = 0;
       this.wpm = wpm;
+      this.farnsworth = farnsworth;
+      // A slow Farnsworth word gap can exceed the normal stream idle limit.
+      this.idleMs = Math.max(6000, Math.ceil(timing(wpm,farnsworth).wordGap*1000)+1);
     }
     const stream = this.stream, offset = Math.max(this.endOffset, Math.round(at - this.origin));
     // Round both ends against one origin to avoid accumulating fractional dit times.
@@ -67,7 +72,7 @@ export class LiveKeySender {
     this.endOffset = end;
     this.last = endAt;
     // A single upload also works with relays that only understand key edges.
-    this.pending.push({edge:'down', stream, offset, duration:end-offset, wpm, sent, measured, ...continuation},
+    this.pending.push({edge:'down', stream, offset, duration:end-offset, wpm, farnsworth, sent, measured, ...continuation},
       {edge:'up', stream, offset:end});
     this.sequence += 2;
     if (this.pending.length > 96) { this.disconnect(); return; }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import { ShackBand } from '../website/lib/shack-band.mjs';
 import { LiveKeyReceiver, LiveKeySender } from '../website/public/js/shack-live.mjs';
+import { BandDecoder } from '../website/public/js/shack-decoder.mjs';
+import { timeline } from '../website/public/js/morse.mjs';
 import { ShackFeed } from '../website/public/js/shack-feed.mjs';
 import { BandRadio, Receiver } from '../website/public/js/shack-radio.mjs';
 import { MorseAudio } from '../website/public/js/audio.mjs';
@@ -148,6 +150,36 @@ test('one sender dah is buffered once, including slow and fast keyers and speed 
   } finally {tx.close();}
 });
 
+test('live timed and hand-sent marks carry operator spacing through the relay independently of the listener',async()=>{
+  for (const [f,wpm,farnsworth] of [[7026,12,8],[7031,20,20],[7036,30,15],[7036,30,2],[7040,30,2]]) {
+    const band=new ShackBand(), tx=open(band,'TEST1',f,true,['0-2','1-2','2-2']), rx=open(band,'TEST2',f);
+    const sender=new LiveKeySender(async packet=>band.request('edges',{f,token:tx.token,...packet}),()=>assert.fail('lost relay'));
+    try {
+      let planned=true;
+      for(const t of timeline('CQ CQ',{wpm,farnsworth}).tones) {
+        sender.edge(true,t.start*1000,wpm,planned?t.duration*1000:undefined,farnsworth);
+        sender.edge(false,(t.start+t.duration)*1000);
+        planned=!planned;
+        await turn();
+      }
+      const decoder=new BandDecoder();
+      const {events}=band.request('poll',{f,token:rx.token,cursor:rx.cursor});
+      let copy;
+      const actualSpacing = f===7036 ? 25 : farnsworth;
+      const expected = timeline('CQ CQ',{wpm,farnsworth:actualSpacing}).tones;
+      let i=0;
+      for(const event of events) {
+        if(event.edge==='down') {
+          assert.equal(event.farnsworth,actualSpacing);
+          assert.ok(Math.abs(event.offset-expected[i++].start*1000)<5,'Relay spacing did not match the limited speed');
+        }
+        copy=decoder.read(event,10,5);
+      }
+      assert.equal(copy,'CQ CQ',wpm+'/'+farnsworth);
+    } finally {sender.close();}
+  }
+});
+
 test('silent probes only reach opted-in stations on the frequency, including receive-only stations',()=>{
   let now=10000;
   const band=new ShackBand(()=>now), station=(call,gear,frequency=f)=>band.request('open',{
@@ -248,11 +280,45 @@ test('the relay rejects incomplete or inconsistent timed pairs without advancing
   assert.throws(()=>edges([down]),/matching release/);
   assert.throws(()=>edges([down,key('up',120)]),/matching release/);
   assert.throws(()=>edges([{...down,wpm:0},key('up',40)]),/Invalid/);
+  for (const farnsworth of [0,31,1.5,'15']) assert.throws(()=>edges([{...down,farnsworth},key('up',40)]),/Invalid/);
   assert.deepEqual(edges([down,key('up',40)]),{ack:2});
   assert.deepEqual(edges([down,key('up',40)]),{ack:2});
   const events=room=>band.request('poll',{token:room.token,f,cursor:0}).events;
   assert.deepEqual(events(b).map(e=>[e.edge,e.offset,e.duration]),[['down',0,100],['up',100,undefined]]);
   assert.deepEqual(events(old).map(e=>e.audio),[[[100,0]]]);
+});
+
+test('the receiver decodes a B that straddles a stream rollover and keeps decoding after three minutes',async()=>{
+  let now=0, decoded='', linked=0;
+  const f=7036, gear=['0-2','1-2','2-2'], band=new ShackBand(()=>now);
+  const a=open(band,'KEY1',f,true,gear), b=open(band,'KEY2',f), rx=new BandDecoder();
+  let cursor=b.cursor;
+  const tx=new LiveKeySender(async packet=>{
+    const ack=band.request('edges',{token:a.token,f,...packet});
+    const batch=band.request('poll',{token:b.token,f,cursor}); cursor=batch.cursor;
+    for (const event of batch.events) {
+      if (event.previous) linked++;
+      decoded=rx.read(event,30,15) || decoded;
+    }
+    return ack;
+  },()=>assert.fail('disconnected'));
+  async function mark(at,duration=48) {
+    now=at;
+    tx.edge(true,at,25,duration,25);
+    tx.edge(false,at+duration);
+    await turn();
+  }
+  try {
+    for (let at=0;at<=110000;at+=5000) await mark(at);
+    for (const tone of timeline('B',{wpm:25,farnsworth:25}).tones)
+      await mark(114950+tone.start*1000, tone.duration*1000);
+    assert.equal(linked,1);
+    assert.ok(decoded.endsWith(' B'),decoded);
+    for (let at=120000;at<=190000;at+=5000) await mark(at);
+    assert.ok(decoded.endsWith(' E'),decoded);
+    await mark(200000,144);
+    assert.equal(decoded,'T','a new unrelated stream starts clean');
+  } finally {tx.close();}
 });
 
 test('a long over keeps the same audio clock when sender offsets roll over on the wire',async()=>{

@@ -45,7 +45,7 @@ export class BuiltInPaddle {
           if (eligible) ui.edge(edge, false, duration);
           return;
         }
-        if (this.command || !eligible || !ui.heard || ui.result?.valid || ui.getProfile().sending.pendingLevel) {
+        if (this.command || !eligible || !ui.heard || ui.result?.valid || ui.pending) {
           // A held paddle can generate many dits. Only a single complete dit
           // followed by a neutral watermark is a playback command.
           if (!this.command) this.command = { start: edge.at, single: eligible && edge.down, dit: false };
@@ -61,7 +61,7 @@ export class BuiltInPaddle {
         if (!this.active || !this.connected || !this.configured || ui.migrationPending || this.status?.typing || !ui.usable() || (!document.hasFocus() && !ui.backgroundInput)) return;
         if (ui.keyTarget) return;
         if (command) {
-          if (command.single && command.dit && (!ui.heard || ui.result?.valid || ui.getProfile().sending.pendingLevel)) ui.playPrompt();
+          if (command.single && command.dit && (!ui.heard || ui.result?.valid || ui.pending)) ui.playPrompt();
           return;
         }
         if (ui.down || !ui.edges.length || ui.result) return;
@@ -91,6 +91,9 @@ export class BuiltInPaddle {
           this.key = null; this.configGeneration++;
           ui.sidetone.setAvailable(false);
           this.resetStream(); this.interrupt(true);
+          ui.connectionStatus = 'waiting';
+          ui.connectionMessage = 'Paddle disconnected. Reconnect the adapter.';
+          ui.renderInput();
           return;
         }
         if (row.type === 'reset') this.stream.receive(row);
@@ -161,8 +164,15 @@ export class BuiltInPaddle {
     if (this.ui.migrationPending || !this.status) return;
     const value = nativeSound(settings);
     const key = JSON.stringify(value);
-    if (this.key === key && !resume) return;
-    const applied = this.key === key && this.configured;
+    const applied = this.key === key;
+    if (applied && !resume) return;
+    if (applied && !this.configured) {
+      // Rapid tuning can request the same clock several times before the
+      // helper replies. Flush once more at the end, without resending sound.
+      this.refreshPosition = true;
+      return;
+    }
+    this.refreshPosition = false;
     this.key = key; this.configured = false; this.resetStream();
     const generation = ++this.configGeneration;
     // Both replies include the last event flushed by the helper. A delayed
@@ -171,8 +181,9 @@ export class BuiltInPaddle {
     request.then(reply => {
       if (this.configGeneration !== generation) return;
       this.configured = !reply?.error && Number.isSafeInteger(reply?.sequence) && reply.sequence >= 0;
-      if (this.configured) this.captureAfter = reply.sequence;
-      else this.key = null;
+      if (!this.configured) { this.key = null; return; }
+      this.captureAfter = reply.sequence;
+      if (this.refreshPosition) this.configure(settings, true);
     });
   }
   setActive(active) {

@@ -223,7 +223,7 @@ export class SyncStore {
           const remote = syncProfile(JSON.parse(save.profile)), merged = mergeProgress(body.base, body.profile, remote);
           const updated = changes.listen ? { ...remote, stats: { ...merged.stats, mastery: remote.stats.mastery }, review: merged.review } : merged;
           if (!changes.send) updated.sending = merged.sending;
-          else updated.sending = { ...merged.sending, level: remote.sending.level, pendingLevel: remote.sending.pendingLevel, records: remote.sending.records, settings: remote.sending.settings };
+          else updated.sending = { ...merged.sending, level: remote.sending.level, pendingLevel: remote.sending.pendingLevel, records: remote.sending.records, settings: remote.sending.settings, practice: remote.sending.practice, replay: remote.sending.replay };
           this.listing(save.id, updated);
           this.run('UPDATE saves SET profile = ?, revision = revision + 1, updated = ? WHERE id = ?', JSON.stringify(updated), this.now(), save.id);
           this.run('UPDATE devices SET seq = ?, updated = ? WHERE id = ?', body.seq, this.now(), device.id);
