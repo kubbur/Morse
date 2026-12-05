@@ -58,7 +58,7 @@
   "public/js/rotary.mjs": "61feb9d0b0e5fa7859da8f8cdbffaeec3ee28c1e299bc9a4ca315583c1e67307",
   "public/js/screen-wake.mjs": "886abdfd4de4c9b9c64c8c59f16a7234b487650d52205a34447ef2b31c98bf18",
   "public/js/send-trace.mjs": "5cde374572d3cc11cbda336dd987471a939e10c49a20d0d797d3552581a4cb46",
-  "public/js/send-ui.mjs": "74866540c5f40eadcafe37fcae80b985d74ffedc13f270a7207ffef502ed5ef5",
+  "public/js/send-ui.mjs": "35b2f7d09ce7752717b74b2c794b0e34374de351468ceb121fb9885ab9c5e30f",
   "public/js/sending-course-picker.mjs": "6f356774f8425eed284aabcc07b9c9a477528e69871720d20bad9562801c4c19",
   "public/js/sending-course.mjs": "9eb74ba624b08c54022d1c97ff30f6b548773281f52ebd35948f190a22d083d7",
   "public/js/sending.mjs": "c4d37c14755e7157ff38027aeca04274d046d5a87a71b8fad755532b73f9e28f",

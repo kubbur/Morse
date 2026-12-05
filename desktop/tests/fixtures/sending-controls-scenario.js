@@ -154,6 +154,21 @@
     await wait(()=>!el('send-decoded').textContent && !el('send-trace').querySelector('.trace-sent') &&
       !el('send-feedback').textContent.includes('Try again'), 'Silent review did not expire');
     check(current().sending.attempts===previousAttempts+3,'Clearing feedback counted as an answer');
+    tap('e','KeyL'); // a dash for the silent T
+    await wait(() => el('send-hit').dataset.finish === 'clean', 'Silent T missed its release cue');
+    const effect = el('send-capture').querySelector('.send-fireworks');
+    let finishedNaturally = false;
+    effect?.addEventListener('animationend', event => {
+      if (event.target === effect && !event.pseudoElement) finishedNaturally = true;
+    });
+    await wait(() => current().sending.attempts === previousAttempts+4, 'Silent T was not graded');
+    if (effect) {
+      check(effect.isConnected || finishedNaturally, 'Grading cut off the silent T celebration');
+      // Offscreen WebKit can suspend the CSS timeline. Simulate its end if needed.
+      if (effect.isConnected) effect.dispatchEvent(new Event('animationend'));
+      check(!el('send-capture').querySelector('.send-fireworks'), 'Silent T celebration did not finish');
+    }
+    tap('e','KeyL');
     tab('lab'); change('send-pause',0.8); tab('send');
     el('send-listen').click(); await wait(() => !el('send-listen').disabled, 'Timed keyboard listen');
     const n = heard.length, prior = current().sending.attempts;
@@ -209,6 +224,17 @@
     await wait(() => !el('send-hit').hidden && atEnd(), 'Grading hid the end of the decoded message');
     tap('e','KeyL');
     check(!decoded.textContent && decoded.scrollLeft === 0, 'Clearing the review left the readout scrolled');
+    // Accelerate the native clock across grading while the real animation is running.
+    await waitMs(35);
+    testPaddleElement(0, 40900); testPaddleElement(1, 41000); testPaddleElement(2, 41040); testPaddleElement(0, 41100);
+    const fireworks = () => el('send-capture').querySelector('.send-fireworks');
+    const release = fireworks();
+    check(release || matchMedia('(prefers-reduced-motion: reduce)').matches, 'Silent paddle E missed the release animation');
+    testPaddleElement(0, 44040);
+    check(el('send-feedback').textContent.includes('Correct') && decoded.textContent === 'E', 'Silent paddle E was not graded');
+    check(fireworks() === release, 'Grading removed or restarted the paddle animation');
+    testPaddleElement(1, 44200);
+    check(!fireworks(), 'New input retained the previous celebration');
   }
   window.testComplete = true;
 })().catch(error => { window.testFailure = error.message; });

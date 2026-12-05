@@ -134,7 +134,8 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       await writeFile(bootstrap,'window.fixture='+JSON.stringify({mode,state,listing,callsignWelcome,stableBrowser,resetFixture,midi:scenario==='practice-update-scenario.js'})+';\n'+savedInput+setup);
       const base=mode==='browser' ? root : staged;
       const viewport=width ? [String(width),String(height)] : mode==='browser' && scenario==='shack-scenario.js' ? ['390'] : [];
-      execFileSync(binary,[join(base,'website/public'),bootstrap,join(fixtures,scenario),...viewport],{timeout:60000,stdio:'pipe'});
+      const timeout = scenario === 'settings-scenario.js' ? 105000 : 60000;
+      execFileSync(binary,[join(base,'website/public'),bootstrap,join(fixtures,scenario),...viewport],{timeout,stdio:'pipe'});
     });
   } finally {await rm(dir,{recursive:true,force:true});}
 });

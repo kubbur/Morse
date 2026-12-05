@@ -619,14 +619,14 @@ export class SendingUI {
     this.updateMute();
   }
 
-  next({ reset = false, autoListen = false, preservePaddles = autoListen, feedback = '' } = {}) {
+  next({ reset = false, autoListen = false, preservePaddles = autoListen, feedback = '', reviewTrace = null } = {}) {
     const previous = this.item?.target || '';
     if (!reset && advanceSending(this.getProfile().sending)) {
       this.level = this.getProfile().sending.level;
       this.courses.offer(this.level);
       this.persist();
     }
-    this.abort('', { preservePaddles });
+    this.abort('', { preservePaddles, reviewTrace });
     this.item = sendingExercise(this.getProfile().sending, previous);
     this.firstAttempt = true;
     this.assisted = false; this.revealed = false; this.heard = this.skipReference;
@@ -644,8 +644,11 @@ export class SendingUI {
     }));
   }
 
-  abort(message = '', { preservePaddles = false, keepGraded = false } = {}) {
+  abort(message = '', { preservePaddles = false, keepGraded = false, reviewTrace = null } = {}) {
     this.cancelReview();
+    // Keep the finished trace mounted through silent advance. Even one empty
+    // render here cancels the release animation before the last bloom.
+    this.reviewTrace = reviewTrace;
     this.keyTarget?.reset();
     clearTimeout(this.checkTimer); clearTimeout(this.holdTimer);
     this.checkTimer = this.holdTimer = null;
@@ -1045,10 +1048,8 @@ export class SendingUI {
       // showing the last attempt, including when its first mark is a dit.
       const feedback = $('send-feedback').textContent;
       const review = {data:this.traceFor(this.item.target), passed:grade.passed, decoded:grade.correct ? this.item.target : grade.decoded};
-      if (grade.passed) this.next({autoListen:true,feedback});
-      else { this.abort(feedback); this.heard = true; this.updateMute(); }
-      this.reviewTrace = review;
-      this.paintTrace();
+      if (grade.passed) this.next({autoListen:true,feedback,reviewTrace:review});
+      else { this.abort(feedback, {reviewTrace:review}); this.heard = true; this.updateMute(); }
     }
     this.scheduleReview();
   }
