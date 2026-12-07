@@ -40,7 +40,9 @@ test('Debian launcher, desktop icon and package control agree',async t=>{
   const work=await mkdtemp(join(tmpdir(),'morse-deb-test-'));
   t.after(()=>rm(work,{recursive:true,force:true}));
   const input=join(work,'input'),base=join(work,'root');
-  await mkdir(input);
+  await mkdir(input,{mode:0o700});
+  await mkdir(join(input,'resources'),{mode:0o700});
+  await writeFile(join(input,'resources/app.asar'),'fixture',{mode:0o600});
   for (const version of ['1.1.9','1.1.9-dev.4']) {
     const target=targetFor(version,'linux');
     await writeFile(join(input,target.executable),'test');
@@ -51,7 +53,11 @@ test('Debian launcher, desktop icon and package control agree',async t=>{
     const exe=launcher.match(/^Exec=(.+)$/m)[1];
     assert.equal(exe,'/opt/'+target.id+'/'+target.executable);
     assert.equal(await readFile(join(base,exe),'utf8'),'test');
-    if (process.platform!=='win32') assert.ok((await stat(join(base,exe))).mode&0o111);
+    if (process.platform!=='win32') {
+      for (const path of ['', 'opt', 'opt/'+target.id, 'opt/'+target.id+'/resources',exe])
+        assert.equal((await stat(join(base,path))).mode&0o7777,0o755,path);
+      assert.equal((await stat(join(base,'opt',target.id,'resources/app.asar'))).mode&0o7777,0o644);
+    }
     assert.ok((await stat(join(base,'usr/share/icons/hicolor/1024x1024/apps',target.id+'.png'))).size>100);
   }
 });

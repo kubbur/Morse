@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, copyFile, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { root } from './stage.mjs';
 
@@ -57,7 +57,6 @@ export async function debianLayout(base, directory, target) {
   const apps=join(share,'applications');
   for (const dir of [join(base,'DEBIAN'),icons,apps]) await mkdir(dir,{recursive:true});
   await cp(directory,join(base,'opt',id),{recursive:true});
-  await chmod(join(base,'opt',id,executable),0o755);
   await copyFile(join(root,'assets/icon.png'),join(icons,id+'.png'));
   await writeFile(join(apps,id+'.desktop'),`[Desktop Entry]
 Type=Application
@@ -81,6 +80,20 @@ Homepage: https://github.com/kubbur/Morse
 Description: ${name} desktop trainer
  Practice receiving and sending Morse code with local progress.
 `);
+  // Packager's private staging folder is 0700. The installed files belong to
+  // root, so every parent directory must be traversable by the desktop user.
+  async function permissions(dir) {
+    await chmod(dir,0o755);
+    for (const entry of await readdir(dir,{withFileTypes:true})) {
+      const path=join(dir,entry.name);
+      if (entry.isDirectory()) await permissions(path);
+      else if (entry.isFile()) {
+        const executableFile=path===join(base,'opt',id,executable) || (await stat(path)).mode&0o111;
+        await chmod(path,executableFile ? 0o755 : 0o644);
+      }
+    }
+  }
+  if (process.platform!=='win32') await permissions(base);
 }
 
 export async function makeDesktopArchive(directory, target, platform, destination) {
@@ -88,9 +101,10 @@ export async function makeDesktopArchive(directory, target, platform, destinatio
     execFileSync('python',[join(root,'scripts/archive.py'),directory,destination],{stdio:'inherit'});
     return;
   }
-  const base=await mkdtemp(join(root,'build/deb-'));
+  const work=await mkdtemp(join(root,'build/deb-'));
+  const base=join(work,'package');
   try {
     await debianLayout(base,directory,target);
     execFileSync('dpkg-deb',['--root-owner-group','-Zxz','-z4','--build',base,destination],{stdio:'inherit'});
-  } finally { await rm(base,{recursive:true,force:true}); }
+  } finally { await rm(work,{recursive:true,force:true}); }
 }
