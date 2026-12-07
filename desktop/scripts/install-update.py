@@ -47,7 +47,13 @@ def install(version, signature, stream, directory):
             raise ValueError('Wrong package')
     installed = run('/usr/bin/dpkg-query', '-W', '-f=${Version}', PACKAGE)
     run('/usr/bin/dpkg', '--compare-versions', target, 'gt', installed)
-    run('/usr/bin/apt-get', '--no-remove', '--no-download', '--no-install-recommends', '-y', 'install', archive)
+    # APT acquires even a local .deb through its download phase. Disable
+    # repository sources instead so it can resolve only this verified file
+    # and already installed dependencies.
+    sources = directory / 'empty.list'
+    sources.touch(exist_ok=False)
+    run('/usr/bin/apt-get', '-o', f'Dir::Etc::sourcelist={sources}', '-o', 'Dir::Etc::sourceparts=-',
+        '--no-remove', '--no-install-recommends', '--only-upgrade', '-y', 'install', archive)
 
 
 if __name__ == '__main__':
