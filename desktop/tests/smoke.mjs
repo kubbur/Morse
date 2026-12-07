@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP_ORIGIN } from '../src/policy.mjs';
+import { APP_ORIGIN, appDocument } from '../src/policy.mjs';
 import { root } from '../scripts/stage.mjs';
 import { targetFor } from '../scripts/desktop-packages.mjs';
 import { macIdentity } from '../src/updates.mjs';
@@ -17,7 +17,7 @@ const mac = process.platform === 'darwin';
 const executable = process.env.MORSE_DESKTOP_EXECUTABLE || join(root,'build/packages',name+'-'+process.platform+'-'+process.arch,
   mac ? join(name+'.app/Contents/MacOS',name) : targetFor(version,process.platform).executable);
 const temporary = await mkdtemp(join(tmpdir(), 'morse-desktop-smoke-'));
-const output = join(root, 'build/test-results'); await mkdir(output, { recursive: true });
+const output = process.env.MORSE_DESKTOP_TEST_CONTAINER==='1' ? join(temporary,'results') : join(root, 'build/test-results'); await mkdir(output, { recursive: true });
 const checks = [], errors=[];
 const checked=message=>{checks.push(message); console.log('PASS '+message);};
 let child, browser, processLog;
@@ -42,7 +42,7 @@ async function launch() {
   while (Date.now() < deadline && !ready) {
     if (startError) throw startError;
     if (child.exitCode !== null || child.signalCode) throw Error(`Morse exited during launch (${child.signalCode || child.exitCode}). ${processLog.slice(-1200)}`);
-    if (!endpoint && process.platform==='win32') {
+    if (process.platform==='win32' && !ready) {
       // GUI executables on Windows may not have a console for Chromium's announcement.
       const file=await readFile(join(temporary,'profile','DevToolsActivePort'),'utf8').catch(()=>null);
       const match=file?.match(/^(\d+)\r?\n(\/devtools\/browser\/[\da-f-]+)/i);
@@ -51,7 +51,7 @@ async function launch() {
     if (endpoint) {
       const url = new URL(endpoint);
       const response = await fetch(`http://${url.host}/json/list`, { signal: AbortSignal.timeout(1500) }).catch(() => null);
-      if (response?.ok) ready = (await response.json()).some(t => t.url === APP_ORIGIN + '/' && t.type === 'page');
+      if (response?.ok) ready = (await response.json()).some(t => appDocument(t.url) && t.type === 'page');
     }
     if (!ready) await delay(100);
   }
@@ -59,7 +59,7 @@ async function launch() {
   // Electron publishes Chromium's debugger endpoint after launch. Its first
   // empty frame is replaced when the bundled trainer commits navigation.
   browser = await chromium.connectOverCDP(endpoint, {timeout:15000});
-  const page = browser.contexts()[0].pages().find(p => p.url() === APP_ORIGIN + '/');
+  const page = browser.contexts()[0].pages().find(p => appDocument(p.url()));
   assert.ok(page, 'Bundled practice page is available');
   page.setDefaultTimeout(15000);
   page.on('pageerror',e=>errors.push(e.message));
@@ -73,7 +73,7 @@ async function stop() {
     try {
       if (process.platform==='win32' && browser) {
         // SIGTERM force-kills a Windows process. Close its window for a real save and quit.
-        const page=browser.contexts()[0].pages().find(p=>p.url()===APP_ORIGIN+'/');
+        const page=browser.contexts()[0].pages().find(p=>appDocument(p.url()));
         await page.evaluate(()=>{ setTimeout(()=>window.close(),0); });
       } else child.kill('SIGTERM');
       const [code, signal] = await ended;

@@ -28,6 +28,7 @@ if (platform === 'win32') await writeFile(winIcon,windowsIcon(await readFile(ico
 for (const arch of architectures) {
   const [directory] = await packager({
     dir: input, out, platform, arch, name: identity.name, executableName: platform==='linux' ? target.executable : identity.name,
+    ...(platform === 'win32' ? {win32metadata: {CompanyName: 'kubbur.digital'}} : {}),
     appBundleId: identity.id, appCategoryType: 'public.app-category.education',
     appVersion: pkg.version, buildVersion: target?.buildVersion ?? bundleVersion(pkg.version), electronVersion: pkg.devDependencies.electron,
     overwrite: true, prune: false, asar: true, icon: platform==='win32' ? winIcon : platform==='darwin' ? icon : undefined,

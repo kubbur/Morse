@@ -197,7 +197,7 @@ jobs:
           app=$(dpkg-deb --field dist/*.deb Package)
           docker build -t morse-debian-check -f scripts/debian-smoke.Dockerfile dist
           docker run --rm --init --network none --cap-drop ALL --shm-size=512m \
-            -v "$PWD:/work:ro" --tmpfs /work/build/test-results:mode=1777 \
+            -v "$PWD:/work:ro" \
             -e MORSE_DESKTOP_EXECUTABLE="/opt/$app/$app" morse-debian-check
       - name: Extract and test the portable Windows app
         if: matrix.target == 'windows'
