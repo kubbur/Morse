@@ -22,7 +22,9 @@ export async function stageApp(target = stage) {
   const index = join(target, 'website/public/index.html');
   const html = await readFile(index, 'utf8');
   if (!html.includes('src="/js/app.mjs"')) throw new Error('The trainer entry point changed; update desktop staging.');
-  await cp(join(root, 'src/desktop-ui.mjs'), join(target, 'website/public/js/desktop-ui.mjs'));
+  for (const module of ['desktop-ui.mjs', 'mac-audio-output.mjs']) {
+    await cp(join(root, 'src', module), join(target, 'website/public/js', module));
+  }
   await writeFile(index, html.replace('src="/js/app.mjs"', 'src="/js/desktop-ui.mjs"').replace('</body>', '<script type="module" src="/js/app.mjs"></script>\n</body>'));
   return target;
 }

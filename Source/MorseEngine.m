@@ -864,12 +864,12 @@ static BOOL bluetoothOutput(const Route *r) {
     return !r->input && r->alive && r->channels && r->uid[0] &&
         (r->transport==kAudioDeviceTransportTypeBluetooth || r->transport==kAudioDeviceTransportTypeBluetoothLE);
 }
-static NSArray<SoundOutput *> *scanOutputs(JackRoutes *jack) {
+static NSArray<SoundOutput *> *scanOutputs(JackRoutes *jack, BOOL inspectInput) {
     NSMutableArray *result=[NSMutableArray array];
     UInt32 size=0;
     AudioDeviceID *ids=propertyArray(kAudioObjectSystemObject,kAudioHardwarePropertyDevices,kAudioObjectPropertyScopeGlobal,&size);
     for (size_t i=0; ids && i<size/sizeof(*ids); ++i) {
-        Route input=inspect(ids[i],true), output=inspect(ids[i],false);
+        Route input=inspectInput ? inspect(ids[i],true) : (Route){0}, output=inspect(ids[i],false);
         if (wired(&input)) { jack->input=input; ++jack->inputs; }
         if (wired(&output)) { jack->output=output; ++jack->outputs; continue; }
         if (!builtInSpeaker(&output) && !bluetoothOutput(&output)) continue;
@@ -896,6 +896,16 @@ static SoundOutput *chooseOutput(NSArray<SoundOutput *> *options, NSString *choi
     if (selected) return selected;
     if (systemOutput==wiredOutput && wiredOutput) return recent ?: airpods ?: speaker;
     return speaker;
+}
+// Chromium uses origin-specific IDs. Its Mac device labels come from the
+// selected Core Audio data source (or device name), followed by the transport.
+static NSDictionary *playbackRoute(SoundOutput *chosen, NSString *choice, BOOL usingKeyer) {
+    if (!usingKeyer && [choice isEqual:@"auto"]) return @{@"kind":@"default"};
+    if (!chosen) return @{@"kind":@"unavailable"};
+    Route r=chosen.route;
+    NSString *transport=!chosen.bluetooth ? @"Built-in" :
+        r.transport==kAudioDeviceTransportTypeBluetoothLE ? @"Bluetooth LE" : @"Bluetooth";
+    return @{@"kind":@"device", @"name":chosen.name, @"source":@(r.sourceName), @"transport":transport};
 }
 static void closeAudio(Session *s) {
     s->closing=true;
@@ -936,6 +946,7 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
     dispatch_group_t _workers;
     NSString *_phase, *_detail, *_audioText;
     NSArray *_lastOptions;
+    NSDictionary *_lastPlayback;
     unsigned _mask;
     double _contactTime;
     TypingQueue _typing;
@@ -1088,13 +1099,13 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
     while (takeTypedCharacter(&_typing,&event))
         receive((pid_t)(uint32_t)event.destination,event.character,event.spaceBefore);
 }
-- (void)reportOptions:(NSArray<SoundOutput *> *)options text:(NSString *)text {
+- (void)reportOptions:(NSArray<SoundOutput *> *)options text:(NSString *)text playback:(NSDictionary *)playback {
     NSMutableArray *mapped=[NSMutableArray array];
     for (SoundOutput *o in options) if (o.bluetooth) [mapped addObject:@{@"id":o.uid,@"name":o.name}];
-    if ([_lastOptions isEqual:mapped] && [_audioText isEqual:text]) return;
-    NSArray *items=[mapped copy]; _lastOptions=items; _audioText=text;
+    if ([_lastOptions isEqual:mapped] && [_audioText isEqual:text] && [_lastPlayback isEqual:playback]) return;
+    NSArray *items=[mapped copy]; _lastOptions=items; _audioText=text; _lastPlayback=playback;
     unsigned route=_workerRoute;
-    dispatch_async(dispatch_get_main_queue(),^{ if (route==atomic_load(&self->_requestedRoute) && self.outputsChanged) self.outputsChanged(items,text); });
+    dispatch_async(dispatch_get_main_queue(),^{ if (route==atomic_load(&self->_requestedRoute) && self.outputsChanged) self.outputsChanged(items,text,playback); });
 }
 - (void)start {
     self.stopping=NO;
@@ -1109,7 +1120,7 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
     BOOL running=NO, asked=NO, reportedAdapter=NO, lastPaired=NO;
     NSString *recentBluetooth=nil, *playingUID=nil;
     double nextScan=0, retryAudio=0, retryTone=0;
-    AudioDeviceID inputID=0, outputID=0, standardCaptureDevice=0;
+    AudioDeviceID inputID=0, outputID=0, standardCaptureDevice=0, converterID=0;
     _workerRoute=UINT_MAX;
     while (!self.stopping) @autoreleasepool {
         unsigned route=atomic_load(&_requestedRoute);
@@ -1120,7 +1131,6 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
             _phase=nil; _detail=nil; _audioText=nil; playingUID=nil;
             nextScan=retryTone=retryAudio=0; inputID=outputID=standardCaptureDevice=0;
         }
-        if (mode==PaddleInputOff) { [NSThread sleepForTimeInterval:.05]; continue; }
         if (running) CFRunLoopRunInMode(kCFRunLoopDefaultMode,.024,false);
         else [NSThread sleepForTimeInterval:.05];
         if (route!=atomic_load(&_requestedRoute)) continue;
@@ -1140,8 +1150,12 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
         if (now<nextScan && !s.callbackError) continue;
         nextScan=now+.40;
         JackRoutes jack={0};
-        NSArray<SoundOutput *> *options=scanOutputs(&jack);
+        NSArray<SoundOutput *> *options=scanOutputs(&jack,mode==PaddleInputAudio);
         BOOL paired=jack.inputs==1 && jack.outputs==1;
+        // Keep the converter out of playback when switching to keyboard or
+        // MIDI with the adapter still plugged in. Forget it on unplug.
+        if (paired) converterID=jack.output.dev;
+        if (converterID!=jack.output.dev) converterID=0;
         if (mode==PaddleInputAudio && (!reportedAdapter || paired!=lastPaired)) {
             reportedAdapter=YES; lastPaired=paired;
             dispatch_async(dispatch_get_main_queue(),^{ if (route==atomic_load(&self->_requestedRoute) && self.adapterConnectionChanged) self.adapterConnectionChanged(paired); });
@@ -1150,8 +1164,15 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
         property(kAudioObjectSystemObject,kAudioHardwarePropertyDefaultOutputDevice,kAudioObjectPropertyScopeGlobal,
                  &systemOutput,sizeof(systemOutput));
         for (SoundOutput *o in options) if (o.bluetooth && o.route.dev==systemOutput) recentBluetooth=o.uid;
-        SoundOutput *chosen=chooseOutput(options,self.outputChoice,systemOutput,jack.output.dev,recentBluetooth);
+        NSString *choice=self.outputChoice;
+        SoundOutput *chosen=chooseOutput(options,choice,systemOutput,jack.output.dev,recentBluetooth);
+        NSDictionary *playback=playbackRoute(chosen,choice,converterID!=0 || mode==PaddleInputVBand);
         NSString *audioText=chosen ? [NSString stringWithFormat:@"Output · %@",chosen.name] : @"Waiting for selected audio output";
+        if ([playback[@"kind"] isEqual:@"default"]) audioText=@"Output · System default";
+        if (mode==PaddleInputOff) {
+            // Output discovery only. Never start capture, pilots or the keyer.
+            [self reportOptions:options text:audioText playback:playback]; continue;
+        }
         if (running && (!paired || jack.input.dev!=inputID || jack.output.dev!=outputID ||
             s.callbackError || now-s.lastIn>3 || now-s.lastOut>3 ||
             !sameDevice(s.in,&jack.input) || !sameDevice(s.out,&jack.output))) {
@@ -1167,7 +1188,7 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
             NSString *message=jack.outputs==1 && !jack.inputs ? @"Plug fully into the jack · headset mic missing" :
                 @"Connect the paddle adapter to the 3.5 mm jack";
             [self report:@"waiting" detail:message mask:0];
-            [self reportOptions:options text:audioText]; continue;
+            [self reportOptions:options text:audioText playback:playback]; continue;
         }
         if (mode==PaddleInputAudio && !running) {
             AVAuthorizationStatus auth=[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
@@ -1178,9 +1199,9 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
                 }
                 [self report:@"permission" detail:auth==AVAuthorizationStatusNotDetermined ?
                     @"Allow microphone access to read the paddle" : @"Allow Morse under Privacy & Security → Microphone" mask:0];
-                [self reportOptions:options text:audioText]; continue;
+                [self reportOptions:options text:audioText playback:playback]; continue;
             }
-            if (now<retryAudio) { [self reportOptions:options text:audioText]; continue; }
+            if (now<retryAudio) { [self reportOptions:options text:audioText playback:playback]; continue; }
             s.inHz=deviceRate(&jack.input); s.outHz=deviceRate(&jack.output);
             [self interruptInput]; prepareQuietKeyer(&s,&_typing,&_tone); s.quietKeyer.stream=&_elements;
             makeTables(s.inHz); s.outputFrames=(UInt32)lround(s.outHz*.01);
@@ -1200,7 +1221,7 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
                 closeAudio(&s); retryAudio=now+(retryStandard ? .1 : 2);
                 [self report:@"error" detail:retryStandard ? @"Retrying the audio converter with standard capture buffers" :
                     @"Could not open the wired audio ports · retrying" mask:0];
-                [self reportOptions:options text:audioText]; continue;
+                [self reportOptions:options text:audioText playback:playback]; continue;
             }
             running=YES; s.lastIn=s.lastOut=monotonicSeconds();
             inputID=jack.input.dev; outputID=jack.output.dev;
@@ -1225,7 +1246,7 @@ static NSInteger storedNumber(NSDictionary *stored, NSString *key, NSInteger fal
         }
         if (chosen && !s.speaker.unit) audioText=[NSString stringWithFormat:@"Waiting to open %@",chosen.name];
         if (chosen && s.speaker.unit) audioText=[audioText stringByAppendingString:hostOutputTiming(&toneRoute)];
-        [self reportOptions:options text:audioText];
+        [self reportOptions:options text:audioText playback:playback];
         if (mode==PaddleInputVBand) {
             [self report:s.speaker.unit ? @"ready" : @"waiting"
                   detail:s.speaker.unit ? @"VBand USB · ready for Control key input" : audioText mask:0];

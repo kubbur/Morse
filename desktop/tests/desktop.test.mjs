@@ -19,6 +19,10 @@ test('sandbox exposes only bundled documents and explicitly needed permissions',
   assert.equal(allowedRequest(APP_ORIGIN+'/api/sync/start','POST'),false);
   for(const p of ['microphone','geolocation','media','accessibility','loopback-network']) assert.equal(allowedPermission(p,APP_ORIGIN,APP_ORIGIN),false);
   assert.ok(allowedPermission('screen-wake-lock',APP_ORIGIN,APP_ORIGIN));
+  assert.ok(allowedPermission('speaker-selection',APP_ORIGIN,APP_ORIGIN,'darwin'));
+  for(const platform of ['linux','win32']) assert.equal(allowedPermission('speaker-selection',APP_ORIGIN,APP_ORIGIN,platform),false);
+  for(const args of [['https://example.com',APP_ORIGIN],[APP_ORIGIN,'https://example.com']])
+    assert.equal(allowedPermission('speaker-selection',...args,'darwin'),false);
   assert.equal(validCommand('keyer',{wpm:300,farnsworth:5,keyer:'a'}),false);
   assert.equal(validCommand('type','arbitrary text'),false);
 });
@@ -37,6 +41,7 @@ test('every lesson and its static dependency closure is bundled on a fresh offli
   const get=async path=>handle(new Request(new URL(path,APP_ORIGIN)));
   const page=await get('/'); assert.equal(page.status,200);
   assert.match(page.headers.get('content-security-policy'),/connect-src 'self';/);
+  assert.match(page.headers.get('permissions-policy'),/microphone=\(\)/);
   const html=await page.text();
   assert.equal(html.match(/src="\/js\/app.mjs"/g).length,1);
   assert.ok(html.indexOf('/js/desktop-ui.mjs')<html.indexOf('/js/app.mjs'));

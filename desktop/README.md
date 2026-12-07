@@ -2,6 +2,8 @@
 
 Morse includes the listening and sending trainer and a native paddle engine. Download the Apple Silicon or Intel app for macOS 13 or later. [Downloads and setup](https://github.com/kubbur/Morse/releases/latest) · [Release notes](RELEASE.md) · [Browser trainer](https://morse.kubbur.digital/)
 
+In **Settings → Input → Audio output**, choose Automatic, Mac speakers or a Bluetooth device for all Morse sound. With the paddle converter connected, Automatic follows the native sidetone and keeps practice audio off the 3.5 mm jack. A selected Bluetooth device can reconnect without changing your choice. Other apps keep using the macOS output.
+
 ## Run and build
 
 Use Node.js 24. Run these commands from `desktop/` in the repository or `Morse/` in the source ZIP. Mac builds require the Xcode command-line tools.
@@ -49,7 +51,7 @@ Morse checks GitHub for the matching product and architecture. The first build t
 
 Choose **Settings → Updates → Channel** beside the installed version. **Morse.app** follows Stable releases from `main`. **Morse Dev.app** follows signed prereleases from `dev`. Selecting the other channel offers its ZIP for your Mac. Both apps can run together and each updates its own installation. To move from an older Dev build named Morse.app, install Morse Dev.app from the ZIP once. It opens the existing Dev practice profile.
 
-Every build on `dev` uses the same numbered `-dev.N` version for Mac, Debian, Windows and web. Once the run passes, run `node scripts/publish-dev.mjs RUN_ID` from `desktop/` on the publishing Mac. It downloads the tested packages from that run, verifies their checksums and versions, signs both app update feeds with the existing Keychain key, and publishes the GitHub prerelease at the tested commit. The Dev updater discovers published, signed builds. Operators can download the web ZIP from Actions as soon as the website job passes.
+Every build on `dev` uses the same numbered `-dev.N` version for Mac, Debian, Windows and web. Once the run passes, run `node scripts/publish-dev.mjs RUN_ID` from `desktop/` on the publishing Mac. It downloads the tested packages from that run, verifies their checksums and versions, signs both Mac appcasts and the Windows and Debian update statements with the existing Keychain key, and publishes the GitHub prerelease at the tested commit. The Dev updater discovers published, signed builds. Operators can download the web ZIP from Actions as soon as the website job passes.
 
 Stable builds embed the release public key in `assets/sparkle-public-key.txt`. The development and test builds can use `MORSE_UPDATE_PUBLIC_KEY_FILE` for a separate key. The optional `MORSE_SPARKLE_ARCHIVE` selects an offline copy of the pinned SDK.
 
@@ -60,7 +62,7 @@ xcrun swiftc -O scripts/sparkle-key.swift -o build/MorseReleaseKey
 node scripts/appcast.mjs --keychain
 ```
 
-The helper returns the public key or an archive signature. The appcast tool verifies both signatures and checks the public key, version, bundle identifier and feed URL inside each ZIP. Attach both XML feeds and the exact ZIPs to the same stable GitHub release. The integration test `node tests/sparkle-upgrade.mjs` installs a signed update and checks the restored progress in an isolated macOS fixture.
+The helper returns the public key or a signature. The appcast tool verifies both Mac signatures and checks the public key, version, bundle identifier and feed URL inside each Mac ZIP. For a cross-platform Stable release, put the tested Windows ZIP and Debian package of that same version in `dist/` before signing. The tool also signs each desktop package’s filename, length and SHA-256 digest. Attach both XML feeds, the exact packages and their matching `.zip.sig` and `.deb.sig` files to the same Stable GitHub release. The integration test `node tests/sparkle-upgrade.mjs` installs a signed update and checks the restored progress in an isolated macOS fixture.
 
 ## Website cutover
 
@@ -80,11 +82,14 @@ Electron and Chromium license notices are inside the app. The trainer’s notice
 
 ## Debian and Windows builds
 
-The main workflow adds two x64 jobs on standard GitHub runners for public repositories. Both jobs skip private repositories. Download the tested packages and SHA-256 files from Actions within seven days. Dev and Stable have separate app names and save directories. Both platforms use manual updates.
+The main workflow adds two x64 jobs on standard GitHub runners for public repositories. Both jobs skip private repositories. Download the tested packages and SHA-256 files from Actions within seven days. Dev and Stable have separate app names and save directories.
+
+Install the first updater-enabled build manually. In **Settings → Updates**, enable updates on quit or choose **Install and restart** for an available version. Morse checks GitHub on startup and every six hours. With automatic updates enabled, it downloads and verifies the new package during practice and waits for a successful save on exit. Selecting the other channel offers a separate download. Isolated test and staging sessions never fetch updates.
 
 - **Debian amd64** — Install the `.deb` using your package manager. The build checks the installed package on Debian 13 in an offline container with a virtual display. The container test alone uses Chromium’s `--no-sandbox` flag because Docker limits user namespaces. The installed desktop launcher uses Chromium’s normal sandbox. Use a desktop keyring for signed-in saves.
-- **Windows x64** — Extract the entire portable ZIP. Run `Morse Dev.exe` or `Morse.exe` from that folder. The executable is unsigned and Windows may show a security warning.
+- **Windows x64** — Extract the entire portable ZIP into its own writable folder. Run `Morse Dev.exe` or `Morse.exe` from that folder. Windows may warn about the unsigned executable. The update helper checks the ZIP again after Morse exits and refuses to replace mixed or incomplete folders. If this happens, extract a fresh ZIP into a separate folder. The saved profile stays outside the app folder.
+- **Debian updates** — Approve the system prompt when quitting. The installed helper verifies a private copy of the signed package, checks its identity and version and asks APT to upgrade it. Cancelling returns to Morse. Without a graphical authentication agent, use the GitHub download and your package manager.
 
 Both use keyboard paddles by default. Straight key, on-screen paddles, VBand and MIDI are selectable. The wired audio converter, typing into other apps, background key capture and Sparkle updater require macOS.
 
-For a local build, install dependencies with `npm ci` in `desktop/`, then run `npm run package:debian` on a Debian-based x64 system with `dpkg-deb` or `npm run package:windows` on Windows x64 with Python 3. Output goes to `dist/`. Use `npm run test:smoke` to exercise the packaged desktop application with an isolated profile.
+For a local build, install dependencies with `npm ci` in `desktop/`, then run `npm run package:debian` on a Debian-based x64 system with `dpkg-deb` or `npm run package:windows` on Windows x64 with Python 3 and the .NET Framework 4.x compiler. Output goes to `dist/`. Use `npm run test:smoke` to exercise the packaged desktop application with an isolated profile.

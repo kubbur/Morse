@@ -234,13 +234,21 @@ function animateMorseTrace() {
 
 function renderMorseVisibility() {
   const p = profile(), show = showsMorse();
-  $('live-morse').hidden = !show && p.settings.visualSupport !== 'auto' && p.settings.copyMode !== 'head' && !courseByEar(p);
+  const listening = playing && playingKind === 'round';
+  const placeholder = $('morse-placeholder');
+  if (p.round?.byEar) {
+    placeholder.textContent = listening ? 'On air · listen…' : p.round.heard ? 'Your turn · pattern after your answer' : 'By ear · six letters · no time limit';
+  } else if (p.settings.copyMode === 'head') {
+    placeholder.textContent = listening ? 'Head-copy · listen first…' : p.round?.heard ? 'Now type the whole group' : 'Head-copy · listen first, then type';
+  } else {
+    placeholder.textContent = p.round?.visualPhase === 'review' ? 'Listen · pattern after your answer' : p.round?.earOnly ? '' : 'Listen…';
+  }
+  $('live-morse').hidden = !show && (!placeholder.textContent || (p.settings.visualSupport !== 'auto' && p.settings.copyMode !== 'head' && !courseByEar(p)));
   $('morse-symbols').hidden = !show;
   $('show-morse').checked = show;
   $('show-morse-label').textContent = (show ? 'Hide ' : 'Show ') + (p.round?.earOnly ? 'help' : 'Morse');
   $('show-morse').title = p.round?.byEar ? 'Reveal the pattern for this answer. This copy becomes guided practice; your earned letters stay saved.' : p.round?.earOnly ? 'Reveal the pattern for this answer.' : 'Show the sounding dots and dashes';
-  $('morse-placeholder').textContent = p.round?.byEar ? playing && playingKind === 'round' ? 'On air · listen…' : p.round?.heard ? 'Your turn · pattern after your answer' : 'By ear · six letters · no time limit' : p.settings.copyMode === 'head' ? playing && playingKind === 'round' ? 'Head-copy · listen first…' : p.round?.heard ? 'Now type the whole group' : 'Head-copy · listen first, then type' : p.round?.visualPhase === 'review' ? 'Listen · pattern after your answer' : p.round?.earOnly ? 'Listening only · help is available' : 'Listen…';
-  if (!show) $('morse-placeholder').hidden = false;
+  if (!show) placeholder.hidden = false;
   if (show && morseTrace?.round === p.round && !p.round.completed && !p.round.visualUsed) { p.round.visualUsed = true; persist(); }
   if (!show && !morseTrace?.guidance) {
     cancelAnimationFrame(morseFrame);

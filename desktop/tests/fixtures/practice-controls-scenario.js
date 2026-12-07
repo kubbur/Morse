@@ -72,12 +72,25 @@
   check(!profile().round.answerRevealed && by('revealed-answer').hidden,'Continue did not start another round');
   check(rect(q('.rx-dials')).top>=rect(by('practice-workspace')).bottom-1,'RX knobs above exercise');
   const rxStage=rect(by('receiver-stage')), weight=getComputedStyle(rxTitle).fontWeight;
+  if (by('show-morse').checked) by('show-morse').click();
+  check(by('show-morse-label').textContent==='Show help' && by('live-morse').hidden && !by('morse-placeholder').textContent,
+    'Listening-only RX should show the help control without a placeholder row');
+  by('show-morse').click();
+  check(!by('live-morse').hidden && !by('morse-symbols').hidden,'RX help did not restore the pattern');
+  by('answer').blur();
   await nav('send');
   const txFrame=rect(by('sender'));
   checkSpeedLink('send');
   const txStage=rect(by('send-exercise'));
   check(getComputedStyle(by('send-stage-title')).fontWeight===weight,'RX and TX title weights differ');
-  check(['left','top','width'].every(k=>Math.abs(txStage[k]-rxStage[k])<2),'Exercise shifted between RX and TX at '+innerWidth+' · '+rxStage.top+' / '+txStage.top);
+  check(['left','top','width','height'].every(k=>Math.abs(txStage[k]-rxStage[k])<2),
+    'Exercise shifted between RX and TX at '+innerWidth+' · '+JSON.stringify([rxStage,txStage]));
+  change(by('send-level'),'132'); // Displayed level 210, 2 · familiar pairs.
+  if (!by('tx-skip-playback').checked) by('tx-skip-playback').click();
+  check(by('send-stage-title').textContent==='2 · familiar pairs' && !by('send-instruction').textContent &&
+    !rect(by('send-instruction')).height && by('send-target').textContent.length===2,'TX still reserves a lesson description');
+  check(Math.abs(rect(by('send-exercise')).height-rxStage.height)<2,'TX pairs changed the exercise height at '+innerWidth);
+  by('tx-skip-playback').click();
   check(by('send-level-path').children.length===10 && by('send-progress-meter').children.length>1,'Missing TX progress path');
   by('send-mastery-info').click();
   check(by('send-mastery-dialog').open && by('send-progress-rule').textContent,'Sending requirements unavailable');

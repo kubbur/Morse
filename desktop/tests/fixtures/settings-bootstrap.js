@@ -28,6 +28,21 @@ if (!navigator.locks) Object.defineProperty(navigator,'locks',{value:{request:as
 localStorage.setItem('morse.progress.v1'+savedSuffix,JSON.stringify(config.state));
 let raw = null, revision = 0, serverProfile, lastSound, paddleMuted;
 const callbacks = [], commands = [], requests = [];
+if (config.output) {
+  const devices=new EventTarget();
+  devices.enumerateDevices=async()=>[
+    {kind:'audiooutput',deviceId:'default',label:'Default - External Headphones (Built-in)'},
+    {kind:'audiooutput',deviceId:'jack',label:'External Headphones (Built-in)'},
+    {kind:'audiooutput',deviceId:'local',label:'MacBook Air Speakers (Built-in)'},
+    {kind:'audiooutput',deviceId:'wireless',label:'AirPods Pro (Bluetooth)'}
+  ];
+  Object.defineProperty(navigator,'mediaDevices',{value:devices,configurable:true});
+  window.testOutput=(name,transport)=>{
+    hardware.playback={kind:'device',name,transport};
+    hardware.playing='Output · '+name;
+    callbacks.forEach(fn=>fn({...hardware}));
+  };
+}
 window.testBandEvents=[];
 window.testBandMembers=new Set();
 window.testTransmissions=[];

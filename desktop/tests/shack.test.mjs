@@ -176,7 +176,8 @@ test('Progress routes target real practice views; Workbench contains only owned 
   assert.match(shop(ui),/data-act="buy"/);assert.doesNotMatch(air(ui),/Hold to key|data-key=/i);
   purchase(ui.s,['1-0'],11);equip(ui.s,'1-0',1,12);
   assert.match(air(ui),/data-act="practice"/);
-  assert.doesNotMatch(air(ui),/qso-call|qso-answer|beacon-card/);
+  assert.doesNotMatch(air(ui),/qso-call|qso-answer|beacon-card|qsl-teaser|Open logbook|Your first contact/);
+  assert.doesNotMatch(air({...ui,s:{...ui.s,cards:{one:{}}}}),/Your QSL cards|Open logbook|qsl-teaser/);
   assert.doesNotMatch(shop(ui),/Equipment set|Buy set/);
   assert.match(logbook(ui),/QSL wall/);
 });

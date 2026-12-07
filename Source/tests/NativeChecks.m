@@ -155,6 +155,17 @@ int main(int argc, const char **argv) {
         CHECK(chooseOutput(@[mac],pods.uid,11,20,nil)==nil);
         CHECK(chooseOutput(@[mac],@"auto",20,20,pods.uid)==mac);
         CHECK(chooseOutput(@[mac,pods],pods.uid,20,20,nil)==pods);
+        // A wired default carries the pilot tones. Send the trainer exactly
+        // the endpoint the keyer resolved, including renamed Bluetooth devices.
+        SoundOutput *selected=chooseOutput(all,@"auto",20,20,renamed.uid);
+        NSDictionary *playback=playbackRoute(selected,@"auto",YES);
+        CHECK([playback[@"name"] isEqual:renamed.name] && [playback[@"transport"] isEqual:@"Bluetooth"]);
+        CHECK([playbackRoute(mac,@"auto",NO)[@"kind"] isEqual:@"default"]);
+        CHECK([playbackRoute(nil,pods.uid,NO)[@"kind"] isEqual:@"unavailable"]);
+        CHECK([playbackRoute(pods,pods.uid,NO)[@"name"] isEqual:pods.name]);
+        Route builtIn=mac.route; strcpy(builtIn.sourceName,"Internal Speakers"); mac.route=builtIn;
+        playback=playbackRoute(mac,@"speakers",NO);
+        CHECK([playback[@"source"] isEqual:@"Internal Speakers"] && [playback[@"transport"] isEqual:@"Built-in"]);
         Route bt=pods.route; strcpy(bt.uid,"airpods"); CHECK(bluetoothOutput(&bt) && !wired(&bt));
         bt.input=true; CHECK(!bluetoothOutput(&bt) && !wired(&bt));
         CHECK([[PaddleBridge originForURL:[NSURL URLWithString:@"https://TRAINER.example:443/practice"]] isEqual:@"https://trainer.example"]);

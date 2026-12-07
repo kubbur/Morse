@@ -64,7 +64,7 @@ export class UpdateManager {
     this.changed(this.state());
   }
   async check() {
-    if (!this.enabled || this.phase === 'checking') return;
+    if (!this.enabled || ['checking','downloading','installing'].includes(this.phase) || this.pending) return;
     const request = ++this.generation;
     this.show('checking');
     try {
@@ -77,21 +77,23 @@ export class UpdateManager {
       this.ownRelease = ownRelease;
       this.release = release;
       this.show('checked');
+      if (this.automatic && this.installer?.prepare) await this.prepare();
     } catch {
       if (request !== this.generation) return;
       this.show('error', 'Couldn’t reach GitHub. You can keep practising and check again later.');
     }
   }
   configure(automatic, release = this.ownRelease) {
-    this.installer?.configure(automatic, this.buildChannel, this.buildChannel === 'dev' && release ? release.version : '');
+    this.installer?.configure?.(automatic, this.buildChannel, this.buildChannel === 'dev' && release ? release.version : '');
   }
   async setChannel(value) {
-    if (!this.enabled || !isChannel(value) || value === this.channel) return false;
+    if (!this.enabled || !isChannel(value) || value === this.channel || this.phase === 'installing') return false;
     try { this.storeChannel(value); }
     catch {
-      this.show('error','Could not save the update channel on this Mac.');
+      this.show('error','Could not save the update channel on this device.');
       return false;
     }
+    this.cancelPreparation();
     this.channel = value;
     this.generation++;
     this.release = null;
@@ -101,24 +103,78 @@ export class UpdateManager {
     return this.generation === expected && this.phase === 'checked';
   }
   setAutomatic(value) {
-    if (!this.enabled || !this.installer || typeof value !== 'boolean' || value === this.automatic) return;
+    if (!this.enabled || !this.installer || typeof value !== 'boolean' || value === this.automatic || this.phase === 'installing') return;
     try {
       this.configure(value);
       try { this.storeAutomatic(value); }
       catch (error) { this.configure(this.automatic); throw error; }
       this.automatic = value;
-      this.show('idle');
+      if (!value) this.cancelPreparation();
+      if (this.phase !== 'checking') {
+        this.show('idle');
+        if (value && this.installer.prepare) void this.prepare();
+      }
     } catch { this.show('error','Could not save the automatic update setting.'); }
   }
+  cancelPreparation() {
+    this.download?.abort();
+    this.download = null;
+    this.pending = null;
+    this.installRequested = false;
+  }
+  async prepare() {
+    if (!this.state().installable || this.download || this.phase === 'installing') return false;
+    if (this.pending) return true;
+    const request = this.download = new AbortController();
+    this.show('downloading','Downloading and verifying the update…');
+    try {
+      const pending = await this.installer.prepare(this.release, request.signal);
+      if (request.signal.aborted) return false;
+      this.pending = pending;
+      this.show('ready', this.automatic ? 'Verified. Morse will update when you quit.' : 'Verified and ready to install.');
+      return true;
+    } catch {
+      if (!request.signal.aborted) this.show('error','Could not download or verify the update. Your installation is unchanged.');
+      return false;
+    } finally {
+      if (this.download === request) this.download = null;
+    }
+  }
+  get updateOnQuit() {
+    return !!this.pending && (this.automatic || this.installRequested);
+  }
+  async applyOnQuit(save) {
+    if (!this.updateOnQuit || this.phase === 'installing') return false;
+    let saved = false;
+    try { saved = await save(); } catch {}
+    if (!saved) { this.saveFailed(); return false; }
+    if (!this.updateOnQuit) return false;
+    this.show('installing','Installing the update…');
+    try {
+      await this.installer.apply(this.pending, this.installRequested);
+      this.pending = null;
+      return true;
+    } catch {
+      this.cancelPreparation();
+      this.show('error','The update was cancelled or could not be installed. Retry or download it from GitHub.');
+      return false;
+    }
+  }
   async install(save) {
-    if (!this.state().installable) return;
+    if (!this.state().installable || ['checking','downloading','installing'].includes(this.phase)) return;
     const release = this.release;
+    if (this.installer.prepare) {
+      if (!await this.prepare() || !this.pending || this.release !== release) return;
+      this.installRequested = true;
+      return true; // The shared quit handler saves the lesson before applying.
+    }
     if (!await save()) { this.saveFailed(); return; }
     if (this.release !== release || !this.state().installable) return;
     try { this.installer.install(); this.installRequested = true; }
     catch { this.show('error','Could not open the update. You can download it from the release on GitHub.'); }
   }
   saveFailed() {
-    this.show('error','Progress could not be saved. Export it from Saved progress before restarting.');
+    this.installRequested = false;
+    this.show('error','Progress could not be saved. The update is paused. Try saving again before restarting.');
   }
 }

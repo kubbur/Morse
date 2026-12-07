@@ -1,4 +1,4 @@
-// Only macOS update feeds use the Keychain signer. Other downloads share the release checksums.
+// Sign the Mac appcasts and desktop update statements on the publishing Mac.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -95,7 +95,7 @@ try {
     assert.equal(await digest(join(dir,name)),build.sha256);
     const path=join(work,name);
     await rename(join(dir,name),path);
-    files.push(path);
+    files.push(path, path+'.sig');
   }
   const buildDir = join(root,'build');
   await mkdir(buildDir,{recursive:true});
@@ -124,7 +124,7 @@ try {
     const notes = JSON.parse(await readFile(join(root,'assets/release-notes.json'),'utf8'));
     const highlights = notes[version] || notes[version.replace(/-dev\.\d+$/, '-dev')] || '';
     gh('release','create',tag,'--repo',repo,'--draft','--prerelease','--latest=false','--target',sha,'--title','Morse ' + version,
-      '--notes',(highlights ? highlights+'\n\n' : '')+(crossPlatform ? 'Debian amd64 users can install the .deb. On Windows x64, extract the entire unsigned ZIP and run Morse Dev.exe. Both use manual updates.\n\n' : '')+'Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
+      '--notes',(highlights ? highlights+'\n\n' : '')+(crossPlatform ? 'Install the Debian amd64 .deb or extract the Windows x64 ZIP into its own folder and run Morse Dev.exe. Windows may warn about the unsigned executable. For builds with Settings → Updates, turn on automatic updates there. Debian asks for administrator approval.\n\n' : '')+'Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
   }
   const release = JSON.parse(gh(...view));
   assert.ok(release.isPrerelease && release.targetCommitish === sha, 'Release must be a Dev prerelease for this commit');

@@ -101,6 +101,7 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       ...[[1080,820],[568,740],[390,844],[320,568]].map(size=>['browser','practice-controls-scenario.js',...size]),
       ['mac-dev','practice-controls-scenario.js',1200,900],
       ['browser','shack-audio-scenario.js'],
+      ['mac-dev','mac-output-scenario.js'],
       ['mac-website','shack-scenario.js'],
     ];
     for(const [mode, scenario, width, height] of cases) await t.test([mode,scenario,width].filter(Boolean).join(' '),async()=>{
@@ -131,7 +132,7 @@ test('Mac and browser settings, course reset and recovery controls in an offline
       if (listing) Object.assign(state.profiles[0],{callsign:'TEST1',leaderboard:true});
       const savedInput=mode==='browser' && scenario==='shack-scenario.js'
         ? "localStorage.setItem('morse.send-input.v1','keyboard');localStorage.setItem('morse.keyboard-paddles.v1',JSON.stringify({dit:'z',dah:'x',showButtons:true}));\n" : '';
-      await writeFile(bootstrap,'window.fixture='+JSON.stringify({mode,state,listing,callsignWelcome,stableBrowser,resetFixture,midi:scenario==='practice-update-scenario.js'})+';\n'+savedInput+setup);
+      await writeFile(bootstrap,'window.fixture='+JSON.stringify({mode,state,listing,callsignWelcome,stableBrowser,resetFixture,midi:scenario==='practice-update-scenario.js',output:scenario==='mac-output-scenario.js'})+';\n'+savedInput+setup);
       const base=mode==='browser' ? root : staged;
       const viewport=width ? [String(width),String(height)] : mode==='browser' && scenario==='shack-scenario.js' ? ['390'] : [];
       const timeout = scenario === 'settings-scenario.js' ? 105000 : 60000;

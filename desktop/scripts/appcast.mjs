@@ -1,10 +1,37 @@
-import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { root } from './stage.mjs';
-import { macIdentity } from '../src/updates.mjs';
+import { desktopFilename, macIdentity, updateStatement } from '../src/updates.mjs';
+
+export async function desktopSignatures(dist, version, publicKey, signFile) {
+  const output = [];
+  for (const platform of ['linux','win32']) {
+    const name = desktopFilename(version, platform);
+    const path = join(dist, name);
+    const info = await stat(path).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (!info) continue; // Mac-only releases remain supported.
+    if (!info.isFile() || !info.size || info.size > 512 * 1024 ** 2) throw Error('Bad update package size');
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    const data = updateStatement(name, info.size, hash.digest('hex'));
+    const work = await mkdtemp(join(tmpdir(), 'morse-sign-'));
+    try {
+      const statement = join(work, 'statement');
+      await writeFile(statement, data, {flag:'wx', mode:0o600});
+      const signature = signFile(statement, data);
+      if (!verify(null, data, publicKey, signature)) throw Error('Desktop update signature failed verification.');
+      output.push([path + '.sig', signature]);
+    } finally { await rm(work, {recursive:true, force:true}); }
+  }
+  return output;
+}
 
 export function sparklePublicKey(key) {
   const exported = (key.type === 'public' ? key : createPublicKey(key)).export({format:'jwk'});
@@ -77,5 +104,6 @@ if (process.argv[1] && await realpath(process.argv[1]).catch(() => null) === fil
     const item = verifiedItem(bytes,publicKey,signArchive(zip,bytes),{version,build:get('CFBundleVersion'),url});
     output.push([join(dist,'appcast-mac-'+arch+'.xml'), item]);
   }
-  for (const [path,xml] of output) await writeFile(path,xml);
+  output.push(...await desktopSignatures(dist, version, publicKey, signArchive));
+  for (const [path,data] of output) await writeFile(path,data);
 }

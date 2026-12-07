@@ -1,7 +1,7 @@
 import { bindMidi } from './midi-paddles.mjs';
 import { practiceSpeeds } from './shared-sound.mjs';
 import { SendingCoursePicker } from './sending-course-picker.mjs';
-import { MorseAudio } from './audio.mjs';
+import { MorseAudio, resumePlayback, suspendPlayback } from './audio.mjs';
 import { timing, timeline, rampGain } from './morse.mjs';
 import { SENDING_LEVELS, SENDING_CHAPTERS, activeSendingStage, currentSendingRun, lessonsInChapter, sendingLevelLabel, sendingStage, sendingExercise, sendingTokens } from './sending-course.mjs';
 import { DEFAULT_SENDING_SETTINGS, MAX_CAPTURE_EDGES, decodeSending, gradeSending, timingTolerance, letterGapWindow, wordGapWindow, lessonCaptureLimit, matchesSendingTarget, sendingMastery, recordSending, advanceSending, sanitizeSendingSettings } from './sending.mjs';
@@ -17,15 +17,6 @@ import { sendingTrace, SendingTraceView } from './send-trace.mjs';
 const $ = id => document.getElementById(id);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const completed = s => Object.entries(s.records).filter(([id,r]) => Number(id)>0 && r.mastered).length;
-const paddleBasics = [
-  'Tap the dot contact once to send E. The keyer sets the length; holding the contact repeats dots.',
-  'Tap the dash contact once to send T. The keyer makes the dash three times as long as a dot.',
-  'Send the shown letter with the dot or dash contact.',
-  'Tap the dot contact twice with a character gap between taps. A short gap would join them into I.',
-  'Tap the dash contact twice with a character gap between taps.',
-  'Change between the contacts. Keep the character gaps even.',
-  'Leave a word gap at each space. Word gaps are longer than character gaps.',
-];
 const badgeLessons = new Map(SENDING_CHAPTERS.map(c => {
   const lessons = lessonsInChapter(c);
   // Silent recall is spread across the picker but still has its own collective badge.
@@ -51,7 +42,7 @@ export class KeyTone {
       if (!Context) return;
       try { if (navigator.audioSession?.type) navigator.audioSession.type='playback'; } catch {}
       this.context ||= new Context({latencyHint:'interactive'});
-      await this.context.resume();
+      await resumePlayback(this.context);
       if (!this.down) this.set(false);
     } catch { /* Retry at the first key press. */ }
   }
@@ -66,7 +57,7 @@ export class KeyTone {
         oscillator.stop(at + fall + 0.002); oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
         this.note = null;
       }
-      this.idle = setTimeout(() => this.context?.suspend().catch(() => {}), 60000);
+      this.idle = setTimeout(() => { if (this.context) suspendPlayback(this.context).catch(() => {}); }, 60000);
       return;
     }
     if (this.note) return;
@@ -76,7 +67,7 @@ export class KeyTone {
       if (!this.context || this.context.state!=='running') {
         try { if (navigator.audioSession?.type && navigator.audioSession.type!=='playback') navigator.audioSession.type = 'playback'; } catch { /* Optional API. */ }
         this.context ||= new Context({ latencyHint: 'interactive' });
-        await this.context.resume();
+        await resumePlayback(this.context);
       }
       if (!this.down || this.note) return;
       const oscillator = this.context.createOscillator(), gain = this.context.createGain(), at = this.context.currentTime;
@@ -88,7 +79,7 @@ export class KeyTone {
       this.note = { oscillator, gain, start: at, rise, fall, curve, amplitude };
     } catch { /* Input still works if browser audio is unavailable. */ }
   }
-  release() { this.set(false); clearTimeout(this.idle); this.context?.suspend().catch(() => {}); }
+  release() { this.set(false); clearTimeout(this.idle); if (this.context) suspendPlayback(this.context).catch(() => {}); }
 }
 
 export class SendingUI {
@@ -433,7 +424,6 @@ export class SendingUI {
       if (option.textContent !== text) option.textContent = text;
       option.setAttribute('aria-label', `${option.dataset.title}${mastered ? ', completed' : ', not completed'}`);
     }
-    $('send-instruction').textContent = this.source !== 'straight' && stage.level > 0 && stage.level <= 7 ? paddleBasics[stage.level - 1] : stage.instruction;
     $('tx-difficulty').value = s.settings.difficulty || 'medium';
     $('tx-skip-playback').checked = s.settings.skipPlayback === true;
     $('send-keyer').value = s.settings.keyer; $('send-reverse').checked = s.settings.reverse;
@@ -494,11 +484,9 @@ export class SendingUI {
     const pending = this.pending;
     const graded = this.result?.valid;
     const command = this.source === 'straight' ? 'tap the key' : 'send one dit';
-    let instruction = this.source !== 'straight' && stage.level > 0 && stage.level <= 7 ? paddleBasics[stage.level - 1] : stage.instruction;
-    if (this.playing) instruction = 'Listening…';
-    else if (pending || graded) instruction = `Continuing in 2 seconds. Press E or ${command} to continue now.`;
-    else if (!this.heard) instruction = this.source === 'straight' ? 'Tap the key to hear the signal, then send it back.' : 'Tap dit (E) to hear the signal, then send your answer.';
-    $('send-instruction').textContent = instruction;
+    $('send-instruction').textContent = this.playing ? '' :
+      pending || graded ? `Next in 2s · Press E or ${command}` :
+      !this.heard ? (this.source === 'straight' ? 'Tap the key to listen.' : 'Tap dit (E) to listen.') : '';
     const waitingForSound = this.usesPaddleSidetone && this.sidetone.supported && this.sidetone.confirmed !== false;
     $('send-target-label').textContent = pending ? 'LEVEL COMPLETE' : graded ? 'ATTEMPT COMPLETE' : this.playing ? 'LISTENING' : !this.heard ? 'LISTEN FIRST' : this.listenHeld ? 'RELEASE THE PADDLE' : waitingForSound && !this.result ? 'WAIT FOR PADDLE' : stage.kind === 'reply' ? 'SEND YOUR REPLY' : 'SEND';
     $('send-target').textContent = pending ? `Level ${sendingLevelLabel(stage.level)} complete` : hidden && !graded ? this.playing ? 'Listening…' : this.heard ? stage.kind === 'reply' ? 'Send your reply' : 'Send it back' : 'Listen first' : this.item.target;

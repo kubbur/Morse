@@ -185,8 +185,8 @@ jobs:
         if: github.ref == 'refs/heads/dev'
         shell: bash
         run: npm version "$MORSE_BUILD_VERSION" --no-git-tag-version --ignore-scripts
-      - name: Test package metadata and desktop input support
-        run: node --test tests/desktop-packages.test.mjs
+      - name: Test packages, signed desktop updates and input support
+        run: node --test tests/desktop-packages.test.mjs tests/desktop-updates.test.mjs
       - name: Build and checksum the app
         run: npm run package:${{ matrix.target }}
       - name: Install and test the Debian package offline
@@ -196,6 +196,8 @@ jobs:
           dpkg-deb --info dist/*.deb
           app=$(dpkg-deb --field dist/*.deb Package)
           docker build -t morse-debian-check -f scripts/debian-smoke.Dockerfile dist
+          docker run --rm --init --network none --user root -v "$PWD:/work:ro" \
+            morse-debian-check node tests/desktop-upgrade.mjs
           docker run --rm --init --network none --cap-drop ALL --shm-size=512m \
             -v "$PWD:/work:ro" \
             -e MORSE_DESKTOP_EXECUTABLE="/opt/$app/$app" morse-debian-check
@@ -210,6 +212,8 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $destination
           $exe = if ($env:MORSE_BUILD_VERSION -like '*-dev.*') { 'Morse Dev.exe' } else { 'Morse.exe' }
           $env:MORSE_DESKTOP_EXECUTABLE = (Get-Item (Join-Path $destination $exe)).FullName
+          node tests/desktop-upgrade.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows upgrade failed' }
           node tests/smoke.mjs
       - name: Keep the tested package and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

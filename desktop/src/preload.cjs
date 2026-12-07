@@ -9,11 +9,11 @@ if (process.isMainFrame) {
     buildChannel: process.argv.includes('--morse-build=dev') ? 'dev' : 'stable',
     syncMode: process.argv.includes('--morse-sync=staging') ? 'staging' : process.argv.includes('--morse-sync=website') ? 'website' : 'offline',
     platform: process.platform,
+    onUpdate: handler => subscribe('update-state', handler),
+    update: (action, value) => ipcRenderer.invoke('mac-update', action, value),
     ...(process.platform==='darwin' ? {
       paddle: (op, value) => ipcRenderer.invoke('paddle-command', op, value),
       onPaddle: handler => subscribe('paddle-event', handler),
-      onUpdate: handler => subscribe('update-state', handler),
-      update: (action, value) => ipcRenderer.invoke('mac-update', action, value),
       setShackRadio: state=>ipcRenderer.send('shack-radio',state),
       requestShackKeys: ()=>ipcRenderer.invoke('shack-key-access'),
       onShackKeys: handler=>subscribe('shack-contacts',handler),

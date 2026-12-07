@@ -1,6 +1,6 @@
 import { setupRotary, paintRotary } from './rotary.mjs';
 import { practiceSpeeds } from './shared-sound.mjs';
-import { PracticeContact } from './qso-practice.mjs';
+import { PracticeContact, practicePlayback } from './qso-practice.mjs';
 import { BandDecoder } from './shack-decoder.mjs';
 import { sanitizeShack, slots, cost, wallet, equipment, stationValue, resalePrice, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validSignature, MAX_SIGNATURE_MS, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroup, channelSpeeds, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
 import { timeline, timing } from './morse.mjs';
@@ -99,7 +99,10 @@ export class ShackUI {
     for (const ch of this.p.id) hash=(Math.imul(31,hash)+ch.charCodeAt(0))>>>0;
     return 'CW'+hash.toString(36).toUpperCase().padStart(4,'0');
   }
-  get capturing() { return this.start!=null || !!this.edges.length; }
+  get capturing() {
+    return this.start!=null || !!this.edges.length ||
+      !!(this.practice && (this.txEdges.length || this.txText || this.speaking));
+  }
   get transmit() { return !this.practice && assembled(this.s) && canTransmit(this.f,installed(this.s)); }
   get canListen() { return this.active && this.tab==='air' && (this.practice || receiving(this.s)) && !document.querySelector('dialog[open]:not(#hiss-dialog)'); }
   connectBand() {
@@ -123,6 +126,12 @@ export class ShackUI {
     if (this.speaking) this.receiver.audio.stop();
     this.speaking=false;
   }
+  newContact() { return new PracticeContact(this.call,Math.random,this.s.practice); }
+  savePractice(contact) {
+    if (!contact.changed) return;
+    this.s.practice=contact.progress(this.s.practice);
+    this.persist();
+  }
   setPractice(enabled) {
     // Disarm held keys and queued live edges in both directions.
     this.sender.setKeyTarget(null);
@@ -130,7 +139,7 @@ export class ShackUI {
     this.band.close();
     this.receiver.stop();
     clearTimeout(this.beaconTimer);
-    this.practice=enabled ? new PracticeContact(this.call) : null;
+    this.practice=enabled ? this.newContact() : null;
     this.hunting=false;
     this.note='';
     this.render();
@@ -151,10 +160,7 @@ export class ShackUI {
     const contact=this.practice;
     if (!contact || !text || !this.canListen) return;
     const token=this.turnToken={};
-    const settings={...this.sender.settings};
-    const wpm=Math.min(80,Math.max(5,settings.wpm+contact.offset));
-    settings.farnsworth=Math.min(wpm,Math.max(1,settings.farnsworth+wpm-settings.wpm));
-    settings.wpm=wpm;
+    const settings=practicePlayback(this.sender.settings,contact);
     this.speaking=true;
     this.decodedText='';
     this.updateReceiver();
@@ -178,7 +184,10 @@ export class ShackUI {
       }});
       if (this.turnToken!==token || !result.completed) return;
       this.decodedText=text.replace(/[<>]/g,'').slice(-40);
-      if (contact.state==='closed') this.practice=new PracticeContact(this.call);
+      if (contact.state==='closed') {
+        this.savePractice(contact);
+        this.practice=this.newContact();
+      }
     } catch {
       if (this.turnToken===token) this.message('Tap the radio to enable audio, then send AGN.');
     } finally {
@@ -190,18 +199,24 @@ export class ShackUI {
   }
   waitForReply() {
     const {wordGap}=timing(this.txTiming.wpm,this.txTiming.farnsworth);
+    const contact=this.practice;
     // A full word gap must never hand over mid-sentence, even at 1 WPM spacing.
     this.turnTimer=setTimeout(()=>{
       this.finishTxCharacter();
-      if (!this.practice || this.start!=null || !this.txText) return;
-      const over=/(?:^| )(?:K|KN|BK|SK|73)$|<(?:AR|KN|BK|SK)>$/.test(this.txText);
+      this.turnTimer=null;
+      if (this.practice!==contact || this.start!=null || !this.txText) return;
+      const delay=contact.replyDelay(this.txText);
+      if (delay==null) return;
       this.turnTimer=setTimeout(()=>{
-        if (!this.practice || this.start!=null || !this.canListen) return;
-        const reply=this.practice.reply(this.txText);
+        this.turnTimer=null;
+        if (this.practice!==contact || this.start!=null || !this.canListen) return;
+        const reply=contact.reply(this.txText);
         this.txText=''; this.txLastUp=null;
+        // A sign-off only completes a contact once its audio finishes.
+        if (contact.state!=='closed') this.savePractice(contact);
         if (reply) void this.playPractice(reply);
         else this.waitForCQ();
-      },(over ? 280 : 1400) + Math.random()*450);
+      },delay);
     },Math.max(450,wordGap*1200));
   }
   clearCapture() {
@@ -407,7 +422,7 @@ export class ShackUI {
     this.sender.setShackRadio(false);
     this.receiver.stop();this.band.close();
     this.f=f;this.note='';
-    if (this.practice) this.practice=new PracticeContact(this.call);
+    if (this.practice) this.practice=this.newContact();
     // Keep the air target throughout a retune. Discard old input and take a
     // fresh native sequence boundary without falling back to the lesson WPM.
     if (this.sender.keyTarget===this.sinks.air) this.sender.setKeyTarget(this.sinks.air,{retune:true});
@@ -493,6 +508,7 @@ export class ShackUI {
       if (this.start!=null) return;
       if (mode==='air' && this.practice) {
         this.cancelPracticeTurn();
+        if (this.practice.state==='closed') this.practice=this.newContact();
         const lcd=this.root.querySelector('[data-face="mode"]');
         if (lcd) lcd.textContent='TX';
       }
@@ -513,7 +529,10 @@ export class ShackUI {
         const {wpm,farnsworth=wpm}=this.sender.settings;
         if (this.txLastUp!=null) {
           const gap=sendingGapType(event.at-this.txLastUp,timing(this.txTiming.wpm,this.txTiming.farnsworth));
-          if (gap!=='element') this.finishTxCharacter();
+          if (gap!=='element') {
+            this.finishTxCharacter();
+            this.practice?.observeGap(event.at-this.txLastUp);
+          }
           if (gap==='word' && this.txText && !this.txText.endsWith(' ')) this.txText+=' ';
         }
         if (!this.txEdges.length) {this.txOrigin=event.at;this.txTiming={wpm,farnsworth:Math.min(wpm,farnsworth)};}

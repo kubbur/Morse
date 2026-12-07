@@ -89,10 +89,7 @@ function radioConsole(ui) {
 }
 export function air(ui) {
   return `<div class="radio-layout">${radioConsole(ui)}
-    <aside class="card band"><div class="head"><h2>Band activity</h2><small class="tiny">Operators</small></div><div data-band>${activity(ui)}</div></aside></div>
-    <div class="secondary-grid">    <section class="card qsl-teaser"><div><span class="label">QSL wall</span><h2>${Object.keys(ui.s.cards).length?'Your QSL cards':'Your first contact'}</h2>
-    <p class="panel-copy">${Object.keys(ui.s.cards).length?'Replay a signature as it was keyed.':'Key CQ on a frequency and listen for a reply.'}</p>
-    ${button('Open logbook','tab','data-id="log"','textbtn')}</div><div class="ticket ticket-small" aria-hidden="true"><span>QSL / CW</span><b>73</b></div></section></div>`;
+    <aside class="card band"><div class="head"><h2>Band activity</h2><small class="tiny">Operators</small></div><div data-band>${activity(ui)}</div></aside></div>`;
 }
 function gearItem(item, mounted, shack) {
   return `<article class="kit" draggable="true" data-gear="${item.id}">

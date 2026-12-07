@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { root } from './stage.mjs';
+import { desktopFilename } from '../src/updates.mjs';
 
 export function targetFor(version, platform) {
   if (!/^\d+\.\d+\.\d+(?:-dev\.[1-9]\d*)?$/.test(version)) throw Error('Invalid desktop version');
@@ -10,10 +11,10 @@ export function targetFor(version, platform) {
   const id = dev ? 'kubbur-morse-dev' : 'kubbur-morse';
   const debVersion = version.replace('-dev.', '~dev.');
   if (platform === 'linux') return {
-    name, id, debVersion, executable:id, file:`Morse-${version}-debian-amd64.deb`,
+    name, id, debVersion, executable:id, file:desktopFilename(version, platform),
   };
   if (platform === 'win32') return {
-    name, executable:name+'.exe', file:`Morse-${version}-windows-x64.zip`,
+    name, version, executable:name+'.exe', file:desktopFilename(version, platform),
     buildVersion:dev ? version.replace('-dev.', '.') : version+'.0',
   };
   throw Error('Unsupported desktop platform');
@@ -57,6 +58,12 @@ export async function debianLayout(base, directory, target) {
   const apps=join(share,'applications');
   for (const dir of [join(base,'DEBIAN'),icons,apps]) await mkdir(dir,{recursive:true});
   await cp(directory,join(base,'opt',id),{recursive:true});
+  const lib=join(base,'usr/lib',id);
+  await mkdir(lib,{recursive:true});
+  const key=(await readFile(join(root,'assets/sparkle-public-key.txt'),'utf8')).trim();
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) throw Error('Invalid update public key');
+  const updater=await readFile(join(root,'scripts/install-update.py'),'utf8');
+  await writeFile(join(lib,'install-update'),updater.replace('@PACKAGE@',id).replace('@PUBLIC_KEY@',key),{mode:0o755});
   await copyFile(join(root,'assets/icon.png'),join(icons,id+'.png'));
   await writeFile(join(apps,id+'.desktop'),`[Desktop Entry]
 Type=Application
@@ -74,7 +81,7 @@ Architecture: amd64
 Maintainer: kubbur <816497+kubbur@users.noreply.github.com>
 Section: hamradio
 Priority: optional
-Depends: libc6 (>= 2.36), libgtk-3-0 | libgtk-3-0t64, libnotify4, libnss3, libxss1, libxtst6, libasound2 | libasound2t64, libatk-bridge2.0-0 | libatk-bridge2.0-0t64, libgbm1, libxkbcommon0, libx11-xcb1, libdrm2, libxdamage1, libxrandr2, libsecret-1-0, libcurl4 | libcurl4t64
+Depends: apt, openssl (>= 3), pkexec, python3, libc6 (>= 2.36), libgtk-3-0 | libgtk-3-0t64, libnotify4, libnss3, libxss1, libxtst6, libasound2 | libasound2t64, libatk-bridge2.0-0 | libatk-bridge2.0-0t64, libgbm1, libxkbcommon0, libx11-xcb1, libdrm2, libxdamage1, libxrandr2, libsecret-1-0, libcurl4 | libcurl4t64
 Recommends: gnome-keyring | kwalletmanager
 Homepage: https://github.com/kubbur/Morse
 Description: ${name} desktop trainer
@@ -96,8 +103,25 @@ Description: ${name} desktop trainer
   if (process.platform!=='win32') await permissions(base);
 }
 
+export async function windowsUpdater(directory, version) {
+  const compiler=join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
+  const helper=join(directory,'resources/MorseUpdate.exe');
+  execFileSync(compiler,['/nologo','/target:winexe','/optimize+','/out:'+helper,
+    '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',
+    '/reference:System.Windows.Forms.dll',join(root,'scripts/MorseUpdate.cs')],{stdio:'inherit'});
+  // Include only paths actually represented in archive.py's file-only ZIP.
+  const paths=new Set(['resources/morse-files.txt']);
+  for (const file of await readdir(directory,{recursive:true})) {
+    if (!(await stat(join(directory,file))).isFile()) continue;
+    const parts=file.split('\\');
+    while (parts.length) { paths.add(parts.join('/')); parts.pop(); }
+  }
+  await writeFile(join(directory,'resources/morse-files.txt'),[version,...[...paths].sort()].join('\n')+'\n');
+}
+
 export async function makeDesktopArchive(directory, target, platform, destination) {
   if (platform==='win32') {
+    await windowsUpdater(directory,target.version);
     execFileSync('python',[join(root,'scripts/archive.py'),directory,destination],{stdio:'inherit'});
     return;
   }

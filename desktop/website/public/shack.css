@@ -79,14 +79,11 @@ h2 { font-size: 1.25rem; letter-spacing: -.035em; } h3 { font-size: 1.05rem; }
 .activityfreq { font: 650 .95rem var(--mono); } .activity small { display: block; color: var(--muted); font: .81rem var(--sans); margin-top: 2px; }
 .count { display: inline-flex; align-items: center; gap: 5px; font: .85rem var(--mono); color: var(--muted); }.count .svg { width: 15px; height: 15px; }
 .bandfoot { color: var(--dim); font-size: .82rem; padding-top: 11px; margin-top: auto; }
-.secondary-grid { margin-top: 16px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .panel-copy { color: var(--muted); margin: 8px 0 12px; }.tonevalue { color: var(--lime); }
-.qsl-teaser { display: grid; grid-template-columns: minmax(0,1fr) 112px; gap: 16px; align-items: center; }
 .ticket { background: #e4d8b5; color: #32443a; border: 1px solid #c6b997; border-radius: 4px; position: relative; overflow: hidden; }
 .ticket:before { content: ''; position: absolute; right: -12%; top: -27%; width: 66%; height: 155%; transform: rotate(23deg); opacity: .28; background: repeating-radial-gradient(ellipse at 105% 59%,transparent 0 5px,#465842 5.5px 6.5px,transparent 7px 10px); }
 .ticket b,.ticket span,.ticket small { position: relative; }.ticket b { font: italic 500 2rem/1 var(--serif); letter-spacing: -.07em; }
-.ticket-small { display: flex; flex-direction: column; justify-content: space-between; padding: 9px; min-height: 71px; transform: rotate(-4deg); box-shadow: 2px 3px 0 #a58f6e; }
-.ticket-small span,.ticket-header,.ticket-foot { font: 600 .75rem var(--mono); letter-spacing: .05em; }
+.ticket-header,.ticket-foot { font: 600 .75rem var(--mono); letter-spacing: .05em; }
 .ticket-full { padding: 15px; min-height: 100px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
 .ticket-full b { font-size: clamp(1.6rem,3vw,2.5rem); } .ticket-full.remote { background: #d1d9bf; }
 .ticket-body { padding: 12px 2px 0; }.record-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr)); gap: 14px; }
@@ -146,7 +143,7 @@ h2 { font-size: 1.25rem; letter-spacing: -.035em; } h3 { font-size: 1.05rem; }
   #view-journey .stats-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:680px) {
-  #shack-station :is(.radio-layout,.secondary-grid) {grid-template-columns:1fr}
+  #shack-station .radio-layout {grid-template-columns:1fr}
   #shack-station .shack-nav {align-items:start;flex-wrap:wrap;gap:3px;padding-bottom:6px}
   #shack-station .shack-nav>.textbtn {padding:8px 0}
   #shack-station .instrument {padding:17px 12px}
@@ -154,7 +151,6 @@ h2 { font-size: 1.25rem; letter-spacing: -.035em; } h3 { font-size: 1.05rem; }
   #shack-station .knob {width:55px;height:55px}
   #shack-station .knob:after {transform-origin:50% 18px}
   #shack-station .frequency {font-size:clamp(36px,10vw,58px)}
-  #shack-station .qsl-teaser {grid-template-columns:minmax(0,1fr) 77px}
   #shack-station .scale-labels span:nth-child(even) {visibility:hidden}
 }
 
@@ -343,7 +339,6 @@ h2 { font-size: 1.25rem; letter-spacing: -.035em; } h3 { font-size: 1.05rem; }
 #shack-station .air-link[aria-pressed=true] {background:var(--lime);color:var(--dark)}
 #shack-station .practice-switch[aria-pressed=true] {color:var(--lime)}
 #shack-station .practice-switch[aria-pressed=true]::before {box-shadow:0 0 9px var(--lime)}
-#shack-station .secondary-grid {grid-template-columns:minmax(0,1fr)}
 #shack-station .sale strong {flex:1}
 #shack-station .sale .badge-symbol {display:grid;place-items:center;color:var(--lime);background:var(--raised);border-radius:50%;width:36px;height:36px;flex:none}
 @container radio (max-width:465px) {
@@ -377,7 +372,7 @@ h2 { font-size: 1.25rem; letter-spacing: -.035em; } h3 { font-size: 1.05rem; }
 #shack-station [data-act=more-sound] {display:none}
 #shack-station .pitch-control .label {white-space:nowrap}
 @media(max-width:760px) {
-  #shack-station :is(.radio-layout,.secondary-grid) {grid-template-columns:minmax(0,1fr)}
+  #shack-station .radio-layout {grid-template-columns:minmax(0,1fr)}
   #shack-station .station-aerial {right:calc(50% - 40px);width:80px;padding-bottom:62px}
   #shack-station .station-aerial .patch-cord {display:none}
   #shack-station .facehead .tiny {display:none}

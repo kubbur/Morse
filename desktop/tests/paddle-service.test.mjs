@@ -29,6 +29,9 @@ test('isolated native helper persists volume and never arms typing, including af
       assert.match((await service.command('shack-keys',{source:'keyboard',dit:'z',dah:'x',epoch:1})).error,/Input Monitoring/);
       assert.deepEqual(await service.command('shack-keys',null),{});
       assert.equal(service.status.source,'off');
+      assert.equal(service.status.output,fresh ? 'auto' : 'speakers');
+      assert.deepEqual(service.status.playback,{kind:'default'},'isolated helper never opens real output devices');
+      if (fresh) assert.deepEqual(await service.command('output','speakers'),{});
       assert.deepEqual(await service.command('input','vband'),{});
       const usbEpoch=service.status.epoch;
       assert.equal(service.status.source,'vband');

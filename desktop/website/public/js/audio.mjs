@@ -2,6 +2,17 @@ import { timeline, envelopeAt } from './morse.mjs';
 
 const AUDIO_IDLE_MS = 60_000;
 
+// Only the Mac shell installs an output. Keep the native browser resume call
+// in the original user gesture everywhere else, including iOS.
+let playbackOutput;
+export function setPlaybackOutput(output) { playbackOutput=output; }
+export function resumePlayback(context) {
+  return playbackOutput ? playbackOutput.resume(context) : context.resume();
+}
+export function suspendPlayback(context) {
+  return playbackOutput ? playbackOutput.suspend(context) : context.suspend();
+}
+
 function schedule(context, destination, text, settings, when) {
   const plan = timeline(text, settings);
   const sources = [];
@@ -85,7 +96,7 @@ export class MorseAudio {
     const context = this.#ensureContext();
     this.#cancelRelease();
     this.#hold(context);
-    try { await context.resume(); }
+    try { await resumePlayback(context); }
     finally { this.#releaseAfterIdle(); }
   }
 
@@ -98,7 +109,7 @@ export class MorseAudio {
     this.active = pending;
     try {
       this.#hold(context);
-      await context.resume();
+      await resumePlayback(context);
       if (pending.cancelled) return { completed: false };
       if (context.state !== 'running') throw new Error('Sound is paused. Tap Play again and check your device volume.');
       const master = context.createGain();
@@ -158,7 +169,7 @@ export class MorseAudio {
     // Suspend immediately; no deferred cleanup can race a later user-gesture
     // resume. Keep the context so the next sound can reuse it after idling.
     if (this.context && this.context.state !== 'closed') {
-      try { return this.context.suspend().catch(() => {}); }
+      try { return suspendPlayback(this.context).catch(() => {}); }
       catch { /* An inactive document may no longer allow audio operations. */ }
     }
     return Promise.resolve();

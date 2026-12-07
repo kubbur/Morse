@@ -15,6 +15,7 @@ static void emit(NSDictionary *message) {
 @property MorseEngine *engine;
 @property DevicePreferences *prefs;
 @property NSString *phase, *detail, *outputLabel;
+@property NSDictionary *playback;
 @property NSArray *outputs;
 @property unsigned epoch, calibration;
 @property uint64_t sequence;
@@ -154,6 +155,7 @@ static void emit(NSDictionary *message) {
     ToneSettings t=_engine.toneSettings;
     emit(@{@"type":@"status",@"source":_source ?: @"off",@"epoch":@(_engine.elementEpoch),@"phase":_phase ?: @"waiting",@"detail":_detail ?: @"Checking paddle adapter",
         @"outputs":_outputs ?: @[],@"playing":_outputLabel ?: @"",@"output":_engine.outputChoice,
+        @"playback":_playback ?: (_isolated ? @{@"kind":@"default"} : NSNull.null),
         @"outputReady":@([_outputLabel hasPrefix:@"Output"]),@"volume":@(_engine.sidetoneVolume),@"reverse":@(_engine.paddlesSwapped),@"hasReverse":@([_prefs objectForKey:@"paddlesSwapped"]!=nil ? YES : NO),@"pitch":@(t.pitchHz),
         @"rise":@(t.riseMs),@"fall":@(t.fallMs),@"curve":@(t.curve),@"wordSpaces":((t.options & TimedWordSpaces) ? @YES : @NO),
         @"wpm":@(t.wpm),@"spacing":@(effectiveWPM(t)),@"sharedSound":@([_prefs boolForKey:@"sharedSound"]),
@@ -302,7 +304,10 @@ int main(int argc,const char **argv) {
             if (![phase isEqual:@"ready"]) [weak disarm];
             if (![phase isEqual:weak.phase] || ![detail isEqual:weak.detail]) { weak.phase=phase; weak.detail=detail; [weak status]; }
         };
-        host.engine.outputsChanged=^(NSArray *devices,NSString *playing) { if (![playing hasPrefix:@"Output"]) [weak disarm]; weak.outputs=devices; weak.outputLabel=playing; [weak status]; };
+        host.engine.outputsChanged=^(NSArray *devices,NSString *playing,NSDictionary *playback) {
+            if (![playing hasPrefix:@"Output"]) [weak disarm];
+            weak.outputs=devices; weak.outputLabel=playing; weak.playback=playback; [weak status];
+        };
         host.engine.inputCalibrationChanged=^(PaddleCalibrationStep step,BOOL sampling,BOOL boosted) {
             (void)boosted; weak.calibration=step; weak.sampling=sampling; [weak disarm]; [weak status];
         };

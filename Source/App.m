@@ -205,7 +205,7 @@ static NSTextField *numberField(NSView *view, NSString *name, NSRect frame, NSIn
         [app->_dah setAccessibilityValue:app->_dah.pressed?@"Pressed":@"Released"];
         [app->_bridge publish:phase mask:mask timeMs:time];
     };
-    _engine.outputsChanged=^(NSArray *devices,NSString *route){[weak showOutputs:devices route:route];};
+    _engine.outputsChanged=^(NSArray *devices,NSString *route,NSDictionary *playback){ (void)playback; [weak showOutputs:devices route:route]; };
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(frontAppChanged:)
         name:NSWorkspaceDidActivateApplicationNotification object:nil];
     [self showOutputs:@[] route:@"Looking for audio outputs…"];

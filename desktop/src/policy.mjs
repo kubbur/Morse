@@ -32,9 +32,10 @@ export function allowedRequest(value, method = 'GET') {
   } catch { return false; }
 }
 
-export function allowedPermission(permission, requestingOrigin, documentUrl) {
+export function allowedPermission(permission, requestingOrigin, documentUrl, platform = process.platform) {
   if (!appDocument(documentUrl)) return false;
   try { if (new URL(requestingOrigin).origin !== APP_ORIGIN) return false; } catch { return false; }
+  if (permission === 'speaker-selection') return platform === 'darwin';
   return ['screen-wake-lock', 'persistent-storage', 'midi'].includes(permission);
 }
 

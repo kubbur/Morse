@@ -13,6 +13,7 @@ import { websiteClient, websiteCredentialPrefix } from './website-client.mjs';
 import { serviceOrigin } from '../website/public/js/service-origin.mjs';
 import { checkUpdate, macIdentity } from './updates.mjs';
 import { channelPreference, macInstaller, UpdateManager } from './update-manager.mjs';
+import { desktopInstaller } from './desktop-installer.mjs';
 
 process.umask(0o077);
 const icon = fileURLToPath(new URL('../assets/icon.png', import.meta.url));
@@ -91,12 +92,14 @@ function registerIPC() {
     if (action === 'state') return updates.state();
     if (!window.isFocused() || stopping) return updates.state();
     if (action === 'check') void updates.check();
-    if (action === 'channel' && await updates.setChannel(value) && window?.isFocused() && !stopping && updates.state().installable) {
+    if (action === 'channel' && await updates.setChannel(value) && process.platform === 'darwin' && window?.isFocused() && !stopping && updates.state().installable) {
       await updates.install(saveBeforeUpdate);
     }
     if (action === 'automatic') updates.setAutomatic(value);
     if (action === 'install') {
-      if (updates.state().installable) await updates.install(saveBeforeUpdate);
+      if (updates.state().installable) {
+        if (await updates.install(saveBeforeUpdate) && !stopping) app.quit();
+      }
       else if (updates.release) await shell.openExternal(updates.release.archive?.url || updates.release.url);
     }
     if (action === 'release' && updates.release) await shell.openExternal(updates.release.url);
@@ -155,6 +158,13 @@ function createWindow() {
     shackBackground.focused=false; shackBackground.refresh();
   });
   window.on('focus', () => { shackBackground.focused=true; shackBackground.refresh(); });
+  // On Windows and Linux the last window normally disappears before before-quit.
+  // Keep it alive long enough to confirm the save and handle a cancelled update.
+  window.on('close', event => {
+    if (closing || !updates?.updateOnQuit) return;
+    event.preventDefault();
+    if (!stopping) app.quit();
+  });
   window.on('closed', () => { window = null; interruptSession(); });
   contents.on('render-process-gone', () => {
     interruptSession();
@@ -215,9 +225,22 @@ else {
     event.preventDefault();
     if (stopping) return;
     stopping = true;
-    if ((updates?.installRequested || updates?.automatic) && !await saveBeforeUpdate().catch(() => false)) {
+    const pending = updates?.updateOnQuit;
+    const sparkle = process.platform === 'darwin' && (updates?.installRequested || updates?.automatic);
+    if (sparkle && !await saveBeforeUpdate().catch(() => false)) {
       stopping = false; updates.saveFailed(); return;
     }
+    if (pending) {
+      window?.setEnabled(false);
+      const installed = await updates.applyOnQuit(saveBeforeUpdate);
+      if (!installed) {
+        stopping = false;
+        window?.setEnabled(true);
+        window?.show();
+        return;
+      }
+      if (process.platform === 'linux' && updates.installRequested) app.relaunch();
+    } else updates?.cancelPreparation();
     clearInterval(updateTimer);
     shackBackground.configure(null);
     try { await paddle?.stop(); } finally {
@@ -233,12 +256,16 @@ else {
     await mkdir(dir,{recursive:true,mode:0o700});
     db=new LearnerDB(join(dir,'morse-learners-v2.sqlite'));
     const notes = await readFile(new URL('../assets/release-notes.json', import.meta.url), 'utf8').then(JSON.parse).catch(() => ({}));
-    const updateEnabled = app.isPackaged && process.platform === 'darwin' && !isolated && !staged;
+    const mac = process.platform === 'darwin';
+    const supported = mac || (process.arch === 'x64' && ['win32','linux'].includes(process.platform));
+    const updateEnabled = app.isPackaged && supported && !isolated && !staged;
+    const installer = updateEnabled ? await (mac ? macInstaller(process.resourcesPath)
+      : desktopInstaller(dir, process.platform, buildChannel, version)).catch(() => null) : null;
     const preference = channelPreference(dir);
     updates = new UpdateManager({ version, installedNotes: notes?.[version] || notes?.[version.replace(/-dev\.\d+$/, '-dev')] || '', enabled: updateEnabled,
       automatic: db.automaticUpdates, storeAutomatic: value => { db.automaticUpdates = value; },
       channel: updateEnabled ? preference.read(buildChannel) : buildChannel, storeChannel: value => preference.write(value),
-      lookup: channel => checkUpdate(version, process.arch, fetch, channel), installer: updateEnabled ? await macInstaller(process.resourcesPath).catch(() => null) : null,
+      lookup: channel => checkUpdate(version, process.arch, fetch, channel, process.platform), installer,
       changed: state => publish('update-state', state) });
     exchange=websiteClient(db.db,safeStorage,syncMode,fetch,buildChannel);
     const browserSession=session.fromPartition('persist:morse');

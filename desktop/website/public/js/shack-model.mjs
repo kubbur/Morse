@@ -1,4 +1,5 @@
 import { LETTERS, DIGITS } from './morse.mjs';
+import { mergePractice } from './qso-progress.mjs';
 
 export const alphabet = LETTERS + DIGITS;
 export const slots = ['Morse key', 'Radio', 'Antenna'];
@@ -169,6 +170,8 @@ export function sanitizeShack(raw = {}) {
   const converted = Math.max(0, Math.min(1e9, Math.floor(Number(raw?.converted) || 0)));
   const sold = [...new Set(Array.isArray(raw?.sold) ? raw.sold.filter(s => typeof s === 'string' && /^[a-z0-9-]{1,60}$/.test(s)).slice(0,240) : [])].sort();
   const state = { converted, sold, orders: {}, equipped: [null,null,null], copied: symbols(raw?.copied), sent: symbols(raw?.sent), cards: {} };
+  const practice=mergePractice(raw?.practice);
+  if (practice) state.practice=practice;
   state.soldAt = Object.fromEntries(sold.filter(id=>time(raw?.soldAt?.[id])).map(id=>[id,raw.soldAt[id]]));
   const priced=sold.filter(id=>state.soldAt[id] && badgePrices.has(id) && Array.isArray(raw?.pricedSales) && raw.pricedSales.includes(id));
   if (priced.length) state.pricedSales=priced;
@@ -209,6 +212,7 @@ export function mergeShack(a,b,{combineAccounts=false}={}) {
     ? Math.min(left.soldAt[id] || 0,right.soldAt[id] || 0) : right.soldAt[id];
   const merged={converted:Math.max(left.converted,right.converted), sold:[...new Set([...left.sold,...right.sold])], soldAt, orders,equipped,cards,trades:{...left.trades,...right.trades},
     qslReceipts:[...(left.qslReceipts || []),...(right.qslReceipts || [])], copied:left.copied+right.copied, sent:left.sent+right.sent};
+  merged.practice=mergePractice(left.practice,right.practice);
   // Earliest sale wins. Preserve its price version on all devices, including
   // a round trip through an older client which omitted the version marker.
   merged.pricedSales=merged.sold.filter(id=>[left,right].some(side=>

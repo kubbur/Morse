@@ -422,6 +422,8 @@
     send('QTH? K');
     await wait(()=>soloAudio.length===2,'Turning the decoder off stopped the contact');
     check(soloAudio[1].text.includes('QTH') && !q('[data-face="decoded"]').textContent,'QTH request or blind reception failed');
+    await wait(()=>learner().shack.practice?.recent[0]?.turns===1,'Practice exchange missing from the private save');
+    check(!learner().shack.practice.recent[0].done,'An unfinished contact was counted as complete');
     click('[data-act="decoder"]');
   } else {
     await new Promise(resolve=>setTimeout(resolve,5800));

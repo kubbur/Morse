@@ -137,7 +137,12 @@ try {
     assert.equal(await page.locator('#send-source').inputValue(),'paddle');
   } else {
     assert.equal(await page.evaluate(()=>typeof morseMac.paddle),'undefined');
-    assert.equal(await page.locator('#send-source option[value=paddle],#native-hardware,#mac-updates').count(),0);
+    assert.equal(await page.locator('#send-source option[value=paddle],#native-hardware').count(),0);
+    await page.locator('#mac-updates').waitFor();
+    assert.equal(await page.locator('#update-auto').isDisabled(),true);
+    assert.equal(await page.locator('#update-check').isDisabled(),true);
+    assert.match(await page.locator('#update-status').innerText(),/disabled in this test session/);
+    assert.match(await page.locator('#mac-version').innerText(),new RegExp(version.replaceAll('.','\\.')));
     assert.equal(await page.locator('#send-source').inputValue(),'keyboard');
     checked('keyboard default and no unsupported Mac controls');
   }

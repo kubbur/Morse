@@ -20,7 +20,7 @@ typedef NS_ENUM(unsigned, PaddleInputMode) {
 @property (nonatomic) BOOL paddlesSwapped;
 @property (nonatomic) ToneSettings toneSettings;
 @property (copy) void (^stateChanged)(NSString *phase, NSString *detail, unsigned mask, double timeMs, BOOL swappedForPress);
-@property (copy) void (^outputsChanged)(NSArray<NSDictionary *> *devices, NSString *playingThrough);
+@property (copy) void (^outputsChanged)(NSArray<NSDictionary *> *devices, NSString *playingThrough, NSDictionary *playback);
 @property (copy) void (^inputCalibrationChanged)(PaddleCalibrationStep step, BOOL sampling, BOOL boosted);
 @property (copy) void (^adapterConnectionChanged)(BOOL connected);
 - (instancetype)initWithDefaults:(NSUserDefaults *)defaults;

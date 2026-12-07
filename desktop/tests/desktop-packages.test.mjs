@@ -48,12 +48,18 @@ test('Debian launcher, desktop icon and package control agree',async t=>{
     await writeFile(join(input,target.executable),'test');
     await debianLayout(base,input,target);
     const control=await readFile(join(base,'DEBIAN/control'),'utf8');
+    const verifier=join(base,'usr/lib',target.id,'install-update');
+    const source=await readFile(verifier,'utf8');
+    assert.ok(source.includes("PACKAGE = '"+target.id+"'"));
+    assert.ok(source.includes((await readFile(join(root,'assets/sparkle-public-key.txt'),'utf8')).trim()));
+    assert.match(control,/Depends: .*pkexec/);
     assert.ok(control.includes('Package: '+target.id+'\nVersion: '+target.debVersion+'\nArchitecture: amd64\n'));
     const launcher=await readFile(join(base,'usr/share/applications',target.id+'.desktop'),'utf8');
     const exe=launcher.match(/^Exec=(.+)$/m)[1];
     assert.equal(exe,'/opt/'+target.id+'/'+target.executable);
     assert.equal(await readFile(join(base,exe),'utf8'),'test');
     if (process.platform!=='win32') {
+      assert.equal((await stat(verifier)).mode&0o7777,0o755);
       for (const path of ['', 'opt', 'opt/'+target.id, 'opt/'+target.id+'/resources',exe])
         assert.equal((await stat(join(base,path))).mode&0o7777,0o755,path);
       assert.equal((await stat(join(base,'opt',target.id,'resources/app.asar'))).mode&0o7777,0o644);
@@ -62,7 +68,7 @@ test('Debian launcher, desktop icon and package control agree',async t=>{
   }
 });
 
-test('only Mac exposes hardware and update hooks, all platforms retain saves and sync',async()=>{
+test('only Mac exposes hardware, all desktops expose updates, saves and sync',async()=>{
   const preload=await readFile(join(root,'src/preload.cjs'),'utf8');
   for(const platform of ['linux','win32','darwin']) {
     let bridge;
@@ -70,8 +76,8 @@ test('only Mac exposes hardware and update hooks, all platforms retain saves and
     runInNewContext(preload,{require:()=>({contextBridge}),process:{isMainFrame:true,platform,argv:['--morse-build=dev']}});
     assert.equal(bridge.buildChannel,'dev');
     assert.equal(bridge.platform,platform);
-    for (const key of ['paddle','onPaddle','setShackRadio','onShackKeys','requestShackKeys','update','onUpdate'])
+    for (const key of ['paddle','onPaddle','setShackRadio','onShackKeys','requestShackKeys'])
       assert.equal(typeof bridge[key],platform==='darwin'?'function':'undefined',key);
-    for (const key of ['loadSave','save','eraseLearner','exchange','openAccount']) assert.equal(typeof bridge[key],'function',key);
+    for (const key of ['update','onUpdate','loadSave','save','eraseLearner','exchange','openAccount']) assert.equal(typeof bridge[key],'function',key);
   }
 });
