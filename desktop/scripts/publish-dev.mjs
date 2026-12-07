@@ -1,4 +1,4 @@
-// Publish both tested apps and their matching website using the Mac Keychain signer.
+// Only macOS update feeds use the Keychain signer. Other downloads share the release checksums.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -73,6 +73,30 @@ try {
   assert.equal(manifest.version,version);
   assert.match(execFileSync('unzip',['-p',web,'Morse-web/Dockerfile'],{encoding:'utf8'}),/^ENV MORSE_PUBLIC_ORIGIN=https:\/\/morse-dev\.kubbur\.digital$/m);
   files.push(web);
+  // Runs predating the desktop matrix still have publishable Mac and web builds.
+  const desktops = [
+    ['debian','linux','debian-amd64.deb'],
+    ['windows','win32','windows-x64.zip'],
+  ];
+  const crossPlatform = desktops.some(([target])=>artifacts.some(a=>a.name==='Morse-'+target+'-x64'));
+  if (crossPlatform) for (const [target,platform,suffix] of desktops) {
+    const artifact='Morse-'+target+'-x64';
+    assert.ok(artifacts.some(a=>a.name===artifact && !a.expired),'Missing tested '+target+' artifact');
+    const dir=join(work,target);
+    gh('run','download',runId,'--repo',repo,'--name',artifact,'--dir',dir);
+    const report=JSON.parse(await readFile(join(dir,platform+'-build.json'),'utf8'));
+    assert.equal(report.version,version);
+    assert.equal(report.platform,platform);
+    assert.equal(report.commit,sha);
+    assert.equal(report.workflowRun,runId);
+    const name='Morse-'+version+'-'+suffix;
+    const build=report.builds.find(row=>row.architecture==='x64');
+    assert.equal(build?.file,name);
+    assert.equal(await digest(join(dir,name)),build.sha256);
+    const path=join(work,name);
+    await rename(join(dir,name),path);
+    files.push(path);
+  }
   const buildDir = join(root,'build');
   await mkdir(buildDir,{recursive:true});
   // Sign using the publishing Mac. CI only receives a public key.
@@ -100,7 +124,7 @@ try {
     const notes = JSON.parse(await readFile(join(root,'assets/release-notes.json'),'utf8'));
     const highlights = notes[version] || notes[version.replace(/-dev\.\d+$/, '-dev')] || '';
     gh('release','create',tag,'--repo',repo,'--draft','--prerelease','--latest=false','--target',sha,'--title','Morse ' + version,
-      '--notes',(highlights ? highlights+'\n\n' : '')+'Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
+      '--notes',(highlights ? highlights+'\n\n' : '')+(crossPlatform ? 'Debian amd64 users can install the .deb. On Windows x64, extract the entire unsigned ZIP and run Morse Dev.exe. Both use manual updates.\n\n' : '')+'Install Morse Dev.app alongside Morse.app. If your previous Dev build was named Morse.app, download the ZIP once to keep using your Dev profile.\n\nDev build from ' + sha + '. Built and tested on Apple Silicon and Intel. https://github.com/' + repo + '/actions/runs/' + runId);
   }
   const release = JSON.parse(gh(...view));
   assert.ok(release.isPrerelease && release.targetCommitish === sha, 'Release must be a Dev prerelease for this commit');

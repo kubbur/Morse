@@ -8,10 +8,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP_ORIGIN } from '../src/policy.mjs';
 import { root } from '../scripts/stage.mjs';
+import { targetFor } from '../scripts/desktop-packages.mjs';
 import { macIdentity } from '../src/updates.mjs';
 
-const {name} = macIdentity(JSON.parse(await readFile(join(root,'package.json'))).version);
-const executable = process.env.MORSE_DESKTOP_EXECUTABLE || (process.platform === 'darwin' ? join(root,'build/packages',name+'-darwin-'+process.arch,name+'.app/Contents/MacOS',name) : join(root, 'build/packages/Morse-linux-x64/Morse'));
+const {version} = JSON.parse(await readFile(join(root,'package.json')));
+const {name} = macIdentity(version);
+const mac = process.platform === 'darwin';
+const executable = process.env.MORSE_DESKTOP_EXECUTABLE || join(root,'build/packages',name+'-'+process.platform+'-'+process.arch,
+  mac ? join(name+'.app/Contents/MacOS',name) : targetFor(version,process.platform).executable);
 const temporary = await mkdtemp(join(tmpdir(), 'morse-desktop-smoke-'));
 const output = join(root, 'build/test-results'); await mkdir(output, { recursive: true });
 const checks = [], errors=[];
@@ -20,6 +24,8 @@ let child, browser, processLog;
 async function launch() {
   const args = ['--morse-isolated', '--disable-gpu', '--disable-background-networking',
     '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${join(temporary,'profile')}`];
+  // Only the disposable, network-isolated Debian test container restricts user namespaces.
+  if (process.platform==='linux' && process.env.MORSE_DESKTOP_TEST_CONTAINER==='1') args.push('--no-sandbox');
   child = spawn(executable, args, { stdio: ['ignore','pipe','pipe'],
     env: {...process.env, XDG_CONFIG_HOME:join(temporary,'config'), XDG_CACHE_HOME:join(temporary,'cache')},
   });
@@ -36,6 +42,12 @@ async function launch() {
   while (Date.now() < deadline && !ready) {
     if (startError) throw startError;
     if (child.exitCode !== null || child.signalCode) throw Error(`Morse exited during launch (${child.signalCode || child.exitCode}). ${processLog.slice(-1200)}`);
+    if (!endpoint && process.platform==='win32') {
+      // GUI executables on Windows may not have a console for Chromium's announcement.
+      const file=await readFile(join(temporary,'profile','DevToolsActivePort'),'utf8').catch(()=>null);
+      const match=file?.match(/^(\d+)\r?\n(\/devtools\/browser\/[\da-f-]+)/i);
+      if (match) endpoint='ws://127.0.0.1:'+match[1]+match[2];
+    }
     if (endpoint) {
       const url = new URL(endpoint);
       const response = await fetch(`http://${url.host}/json/list`, { signal: AbortSignal.timeout(1500) }).catch(() => null);
@@ -57,9 +69,13 @@ async function launch() {
 async function stop() {
   if (child && child.exitCode === null && !child.signalCode && child.pid) {
     const ended = once(child,'exit');
-    child.kill('SIGTERM');
     const timer = setTimeout(() => child?.kill('SIGKILL'), 10000);
     try {
+      if (process.platform==='win32' && browser) {
+        // SIGTERM force-kills a Windows process. Close its window for a real save and quit.
+        const page=browser.contexts()[0].pages().find(p=>p.url()===APP_ORIGIN+'/');
+        await page.evaluate(()=>{ setTimeout(()=>window.close(),0); });
+      } else child.kill('SIGTERM');
       const [code, signal] = await ended;
       assert.equal(signal, null, 'Morse must quit through its normal lifecycle. '+processLog.slice(-2000));
       assert.equal(code, 0);
@@ -70,6 +86,8 @@ async function stop() {
 const saved=page=>page.evaluate(()=>{const data=JSON.parse(window.morseMac.loadSave(null).raw);return data.profiles.find(p=>p.id===data.activeId);});
 try {
   let page=await launch();
+  assert.equal(await page.evaluate(()=>morseMac.buildChannel),version.includes('-dev.')?'dev':'stable');
+  assert.equal(await page.evaluate(()=>morseMac.platform),process.platform);
   await page.locator('#skip-callsign').click();
   if(await page.locator('#guidance-dialog').isVisible()) await page.keyboard.press('Escape');
   assert.equal((await saved(page)).stats.xp,0);
@@ -113,18 +131,28 @@ try {
   await page.locator('.main-nav [data-view="lab"]').click();
   await page.locator('#lab-curve').selectOption('exponential');
   assert.equal((await saved(page)).settings.curve,'exponential');
-  const helper=await page.evaluate(()=>morseMac.paddle('status'));
-  assert.equal(helper.error,undefined);
-  assert.equal(await page.locator('#send-source').inputValue(),'paddle');
+  if (mac) {
+    const helper=await page.evaluate(()=>morseMac.paddle('status'));
+    assert.equal(helper.error,undefined);
+    assert.equal(await page.locator('#send-source').inputValue(),'paddle');
+  } else {
+    assert.equal(await page.evaluate(()=>typeof morseMac.paddle),'undefined');
+    assert.equal(await page.locator('#send-source option[value=paddle],#native-hardware,#mac-updates').count(),0);
+    assert.equal(await page.locator('#send-source').inputValue(),'keyboard');
+    checked('keyboard default and no unsupported Mac controls');
+  }
   await page.locator('#send-source').selectOption('vband');
   assert.match(await page.locator('#send-connection').innerText(),/Left Control sends dit.*Right Control sends dah/);
   assert.equal(await page.locator('#native-start').isVisible(),false);
   await stop(); page=await launch();
   await page.locator('.main-nav [data-view="lab"]').click();
   assert.equal(await page.locator('#send-source').inputValue(),'vband');
-  await page.locator('#send-source').selectOption('paddle');
-  assert.equal(await page.locator('#native-start').isVisible(),true);
-  checked('adapter selection survives quit and relaunch, and calibration is available for the audio converter');
+  if (mac) {
+    await page.locator('#send-source').selectOption('paddle');
+    assert.equal(await page.locator('#native-start').isVisible(),true);
+    checked('calibration is available for the audio converter');
+  }
+  checked('adapter selection survives quit and relaunch');
   await page.locator('#send-source').selectOption('keyboard');
   await page.locator('#paddle-dot-key').fill('j');
   await page.locator('#paddle-dash-key').fill('k');

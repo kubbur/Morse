@@ -307,7 +307,7 @@
     <div class="dialog-heading"><h2 id="progress-title">Saved progress</h2><button class="icon-button" data-close="progress-dialog" type="button" aria-label="Close saved progress"><svg class="icon"><use href="#i-close"/></svg></button></div>
     <p id="progress-summary" class="muted"></p>
     <section id="retired-learner" class="help-panel" hidden>
-      <strong>Your progress is still on this Mac</strong>
+      <strong>Your progress is still on this computer</strong>
       <p>This learner predates the website reset. Keep practising offline, or start fresh here to sign in or register again.</p>
     </section>
     <section id="saved-callsign-settings" class="callsign-settings" aria-label="Your callsign"><label for="learner-callsign">Your callsign <span class="muted small-copy">(optional)</span></label><div class="callsign-row"><input id="learner-callsign" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="TF3ABC" aria-describedby="callsign-help"><button type="button" class="button secondary" id="save-callsign">Save</button></div><label class="callsign-listing"><input type="checkbox" id="list-on-leaderboard"><span id="sharing-label">Share my callsign profile on the Morse leaderboard</span></label><p class="muted small-copy" id="callsign-help">Your public profile includes current coins, lifetime coins earned and equipped gear. Unchecking hides your station when connected.</p><button type="button" class="text-button" id="use-total-xp" hidden>Use my total coins on the leaderboard</button><p id="listing-state" class="small-copy muted" role="status"></p><p id="callsign-message" class="dialog-note" role="status"></p></section>
@@ -333,19 +333,19 @@
         <div id="recovery-issued" hidden><label for="recovery-output">Your recovery code</label><output id="recovery-output"></output><small>Keep this file somewhere private. Anyone with the code can recover this progress.</small><button type="button" class="button secondary" id="download-recovery">Download recovery code (.txt)</button></div></div><div id="recovery-replacement" hidden><label for="recovery-old-device">All eight device slots are in use. Choose a device to revoke before restoring here.</label><select id="recovery-old-device"></select><button type="button" id="recover-replace">Revoke selected device and restore</button></div>
       <p id="pair-message" class="dialog-note" role="status"></p>
     </section>
-    <section id="previous-results" hidden><h3>Unsent scores from your previous Mac version</h3><p id="previous-results-summary"></p><button type="button" id="share-previous-results">Share these results</button><button type="button" id="keep-previous-results">Keep these results private</button></section>
+    <section id="previous-results" hidden><h3>Unsent scores from your previous desktop version</h3><p id="previous-results-summary"></p><button type="button" id="share-previous-results">Share these results</button><button type="button" id="keep-previous-results">Keep these results private</button></section>
     <section id="legacy-scores" hidden><h3>Previous offline scores</h3><p id="legacy-score-summary"></p><button type="button" id="preview-history">Preview historical submission</button><button type="button" id="publish-history" hidden>Confirm historical submission</button><button type="button" id="keep-history">Keep historical scores private</button></section>
     <button type="button" class="text-button danger-text reset-progress-button" id="reset-send-progress">Reset sending levels</button>
     <div id="reset-send-confirmation" class="help-panel" hidden><strong>Clear all sending levels?</strong><p>Returns Send to level 1 and clears its completed levels on this device and paired devices. Your coins, listening progress, sending history and settings stay saved.</p><div class="reset-progress-actions"><button type="button" class="button danger-button" id="confirm-reset-send">Reset sending levels</button><button type="button" class="button secondary" id="cancel-reset-send">Keep sending levels</button></div></div>
     <button type="button" class="text-button danger-text reset-progress-button" id="reset-progress">Reset listening levels</button>
     <div id="reset-progress-confirmation" class="help-panel" hidden><strong id="reset-progress-title">Reset listening to level 1?</strong><p>Clears completed listening levels and listening course mastery here and on linked devices. Sending levels, lifetime coins and practice history are kept.</p><div class="reset-progress-actions"><button type="button" class="button danger-button" id="confirm-reset-progress">Reset listening levels</button><button type="button" class="button secondary" id="cancel-reset-progress">Keep listening levels</button></div></div>
-    <button type="button" class="text-button danger-text reset-progress-button" id="start-fresh-mac" hidden>Start fresh on this Mac</button>
+    <button type="button" class="text-button danger-text reset-progress-button" id="start-fresh-mac" hidden>Start fresh on this computer</button>
     <div id="fresh-mac-confirmation" class="help-panel" hidden>
-      <strong>Remove this learner from this Mac?</strong>
-      <p>This permanently removes this learner’s local progress, coins, equipment and sign-in from this Mac. Unsynced progress will be lost. Online saves and other devices stay unchanged.</p>
+      <strong>Remove this learner from this computer?</strong>
+      <p>This permanently removes this learner’s local progress, coins, equipment and sign-in from this computer. Unsynced progress will be lost. Online saves and other devices stay unchanged.</p>
       <p>You’ll return to the welcome screen with zero coins and both courses at level 1. Signing in to an existing account can bring its progress back.</p>
       <div class="reset-progress-actions">
-        <button type="button" class="button danger-button" id="confirm-fresh-mac">Start fresh on this Mac</button>
+        <button type="button" class="button danger-button" id="confirm-fresh-mac">Start fresh on this computer</button>
         <button type="button" class="button secondary" id="cancel-fresh-mac">Keep my data</button>
       </div>
       <p class="dialog-note" id="fresh-mac-message" role="status"></p>

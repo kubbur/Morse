@@ -1,6 +1,6 @@
 import { app, BrowserWindow, Menu, dialog, session, shell, ipcMain, powerMonitor, safeStorage, nativeImage } from 'electron';
 import { fileURLToPath } from 'node:url';
-import { join, isAbsolute, resolve } from 'node:path';
+import { join, isAbsolute, resolve, relative, sep } from 'node:path';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { APP_ORIGIN, PADDLE_GUIDE_URL, appDocument, allowedRequest, allowedPermission, channelForBuild, websiteProfileDirectory, progressExport } from './policy.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -28,7 +28,7 @@ const shackBackground=new ShackBackground({
 const isolated = app.commandLine.hasSwitch('morse-isolated');
 const staged = app.commandLine.hasSwitch('morse-staging');
 const version = app.getVersion();
-const appName = process.platform === 'darwin' ? macIdentity(version).name : 'Morse';
+const appName = macIdentity(version).name;
 // Electron uses this name for its macOS encryption key. Existing Dev logins use "Morse".
 app.setName('Morse');
 const buildChannel = channelForBuild(version, app.isPackaged);
@@ -40,7 +40,8 @@ if (isolated || staged) {
   if (!isAbsolute(path) || resolve(path) === personal) throw new Error('Supply a separate test profile directory.');
   mkdirSync(path,{recursive:true,mode:0o700});
   const directory = realpathSync(path);
-  const inPersonal = directory === personal || directory.startsWith(personal+'/');
+  const pathFromPersonal = relative(personal, directory);
+  const inPersonal = !isAbsolute(pathFromPersonal) && pathFromPersonal !== '..' && !pathFromPersonal.startsWith('..'+sep);
   if (inPersonal) throw new Error('Select a test directory outside the personal Morse profile.');
   profileDirectory = directory;
 } else if (buildChannel === 'dev') {
@@ -190,7 +191,7 @@ async function openPageControl(script) {
 function menu() {
   const openSaved = () => openPageControl("document.getElementById('open-progress').click()");
   const template = [
-    { label: appName, submenu: [{ role: 'about', label:'About '+appName }, { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openPageControl("document.querySelector('.main-nav [data-view=lab]').click()") }, { type: 'separator' }, { role: 'hide', label:'Hide '+appName }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit', label:'Quit '+appName }] },
+    { label: appName, submenu: [{ role: 'about', label:'About '+appName }, { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openPageControl("document.querySelector('.main-nav [data-view=lab]').click()") }, ...(process.platform==='darwin' ? [{ type: 'separator' }, { role: 'hide', label:'Hide '+appName }, { role: 'hideOthers' }, { role: 'unhide' }] : []), { type: 'separator' }, { role: 'quit', label:'Quit '+appName }] },
     { label: 'File', submenu: [{ label: 'Saved progress', accelerator: 'CmdOrCtrl+Shift+S', click: openSaved }, { type: 'separator' }, { role: 'close' }] },
     { role: 'editMenu' },
     { label: 'View', submenu: [{ label: 'Listen', click: () => openPageControl("document.querySelector('[data-view=practice]').click()") }, { label: 'Send', click: () => openPageControl("document.querySelector('[data-view=send]').click()") }, { type: 'separator' }, { role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },

@@ -96,14 +96,20 @@ export class SendingUI {
     Object.assign(this, { getProfile, persist, active, activitySource, inputSettingsOpen, soundChoice, onEarn });
     this.audio = new MorseAudio(); this.tone = new KeyTone();
     this.trace = new SendingTraceView($('send-trace'), $('send-hit'), $('send-decoded'));
-    this.edges = []; this.source = loadInput(); $('send-source').value = this.source; this.contacts = { dit: false, dah: false };
+    this.edges = []; this.source = loadInput(); this.contacts = { dit: false, dah: false };
+    this.native = globalThis.morseMac?.paddle ? globalThis.morseMac : null;
+    if (globalThis.morseMac && !this.native) {
+      // The desktop audio converter requires the macOS keyer helper.
+      $('send-source').querySelector('option[value="paddle"]').remove();
+      if (this.source === 'paddle') this.source = 'keyboard';
+    }
+    $('send-source').value = this.source;
     this.keyboardPaddles = loadKeyboardPaddles();
     this.heldCodes = new Map();
     this.pointerHolds = new Map();
     this.paddleTouches = new Map();
     this.contactHolds = { dit: new Set(), dah: new Set() };
     this.wake = new ScreenWake({ onState: state => { this.wakeState = state; this.renderInput(); } });
-    this.native = globalThis.morseMac;
     this.shackGeneration=0;
     window.addEventListener('morse-background-change',()=>{this.updateActivity();this.updateMute();});
     try { this.shackKeys=localStorage.getItem('morse.shack.backgroundKeys')==='1'; } catch { /* Device preference. */ }

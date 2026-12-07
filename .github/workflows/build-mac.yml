@@ -1,4 +1,4 @@
-name: Build Morse for Mac and web
+name: Build Morse for Mac, Debian, Windows and web
 
 on:
   workflow_dispatch:
@@ -152,3 +152,74 @@ jobs:
           name: Morse-tests-${{ matrix.architecture }}
           path: desktop/build/test-results/
           if-no-files-found: ignore
+
+  desktop:
+    # The standard runners are free for public repositories. Never opt a private copy in.
+    if: github.event.repository.private == false
+    name: ${{ matrix.title }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - title: Debian amd64
+            runner: ubuntu-24.04
+            target: debian
+            report: linux
+          - title: Windows x64
+            runner: windows-2025
+            target: windows
+            report: win32
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      MORSE_BUILD_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Apply the shared Dev version
+        if: github.ref == 'refs/heads/dev'
+        shell: bash
+        run: npm version "$MORSE_BUILD_VERSION" --no-git-tag-version --ignore-scripts
+      - name: Test package metadata and desktop input support
+        run: node --test tests/desktop-packages.test.mjs
+      - name: Build and checksum the app
+        run: npm run package:${{ matrix.target }}
+      - name: Install and test the Debian package offline
+        if: matrix.target == 'debian'
+        run: |
+          (cd dist && sha256sum --check *.deb.sha256)
+          dpkg-deb --info dist/*.deb
+          app=$(dpkg-deb --field dist/*.deb Package)
+          docker build -t morse-debian-check -f scripts/debian-smoke.Dockerfile dist
+          docker run --rm --init --network none --cap-drop ALL --shm-size=512m \
+            -v "$PWD:/work:ro" --tmpfs /work/build/test-results:mode=1777 \
+            -e MORSE_DESKTOP_EXECUTABLE="/opt/$app/$app" morse-debian-check
+      - name: Extract and test the portable Windows app
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $zip = Get-Item "dist/Morse-$env:MORSE_BUILD_VERSION-windows-x64.zip"
+          $expected = (Get-Content "$($zip.FullName).sha256").Split(' ')[0]
+          if ((Get-FileHash $zip.FullName -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+          $destination = Join-Path $env:RUNNER_TEMP 'Morse extracted'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $destination
+          $exe = if ($env:MORSE_BUILD_VERSION -like '*-dev.*') { 'Morse Dev.exe' } else { 'Morse.exe' }
+          $env:MORSE_DESKTOP_EXECUTABLE = (Get-Item (Join-Path $destination $exe)).FullName
+          node tests/smoke.mjs
+      - name: Keep the tested package and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Morse-${{ matrix.target }}-x64
+          path: |
+            desktop/dist/*.deb
+            desktop/dist/*.zip
+            desktop/dist/*.sha256
+            desktop/dist/${{ matrix.report }}-build.json
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error

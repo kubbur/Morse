@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const api=window.morseMac;
-if (api) {
+if (api?.paddle) {
   $('send-keyer-help').textContent='Sending speed and keyer mode also control the paddle sidetone.';
   const panel=document.createElement('section');
   panel.className='field';

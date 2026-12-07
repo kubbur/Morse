@@ -49,7 +49,7 @@ Morse checks GitHub for the matching product and architecture. The first build t
 
 Choose **Settings → Updates → Channel** beside the installed version. **Morse.app** follows Stable releases from `main`. **Morse Dev.app** follows signed prereleases from `dev`. Selecting the other channel offers its ZIP for your Mac. Both apps can run together and each updates its own installation. To move from an older Dev build named Morse.app, install Morse Dev.app from the ZIP once. It opens the existing Dev practice profile.
 
-Every build on `dev` uses the same numbered `-dev.N` version for Apple Silicon, Intel and web. Once the run passes, run `node scripts/publish-dev.mjs RUN_ID` from `desktop/` on the publishing Mac. It downloads all three archives from that run, verifies their checksums and versions, signs both app update feeds with the existing Keychain key, and publishes the GitHub prerelease at the tested commit. The Dev updater discovers published, signed builds. Operators can download the web ZIP from Actions as soon as the website job passes.
+Every build on `dev` uses the same numbered `-dev.N` version for Mac, Debian, Windows and web. Once the run passes, run `node scripts/publish-dev.mjs RUN_ID` from `desktop/` on the publishing Mac. It downloads the tested packages from that run, verifies their checksums and versions, signs both app update feeds with the existing Keychain key, and publishes the GitHub prerelease at the tested commit. The Dev updater discovers published, signed builds. Operators can download the web ZIP from Actions as soon as the website job passes.
 
 Stable builds embed the release public key in `assets/sparkle-public-key.txt`. The development and test builds can use `MORSE_UPDATE_PUBLIC_KEY_FILE` for a separate key. The optional `MORSE_SPARKLE_ARCHIVE` selects an offline copy of the pinned SDK.
 
@@ -76,3 +76,15 @@ Before switching the running site:
 A live backup still needs a host-specific schedule, retention and a restore from an off-host copy. The included restore tests use disposable databases.
 
 Electron and Chromium license notices are inside the app. The trainer’s notices are in `website/THIRD-PARTY-LICENSES.md`.
+
+
+## Debian and Windows builds
+
+The main workflow adds two x64 jobs on standard GitHub runners for public repositories. Both jobs skip private repositories. Download the tested packages and SHA-256 files from Actions within seven days. Dev and Stable have separate app names and save directories. Both platforms use manual updates.
+
+- **Debian amd64** — Install the `.deb` using your package manager. The build checks the installed package on Debian 13 in an offline container with a virtual display. The container test alone uses Chromium’s `--no-sandbox` flag because Docker limits user namespaces. The installed desktop launcher uses Chromium’s normal sandbox. Use a desktop keyring for signed-in saves.
+- **Windows x64** — Extract the entire portable ZIP. Run `Morse Dev.exe` or `Morse.exe` from that folder. The executable is unsigned and Windows may show a security warning.
+
+Both use keyboard paddles by default. Straight key, on-screen paddles, VBand and MIDI are selectable. The wired audio converter, typing into other apps, background key capture and Sparkle updater require macOS.
+
+For a local build, install dependencies with `npm ci` in `desktop/`, then run `npm run package:debian` on a Debian-based x64 system with `dpkg-deb` or `npm run package:windows` on Windows x64 with Python 3. Output goes to `dist/`. Use `npm run test:smoke` to exercise the packaged desktop application with an isolated profile.

@@ -122,6 +122,7 @@ let leaderboardLoading = false;
 let leaderboardRefreshDue = false;
 let leaderboardUpdated = 0;
 const mac = window.morseMac;
+const localDevice = mac?.platform && mac.platform !== 'darwin' ? 'this computer' : 'this Mac';
 const websiteOrigin = mac ? serviceOrigin(mac.syncMode, mac.buildChannel) : location.origin;
 let service = {privateSync: !mac, scores: !mac, leaderboard: !mac, callsignPractice:false};
 function retiredMacLearner(id = state.activeId) {
@@ -1418,7 +1419,7 @@ function renderSavedProgress() {
     $('delete-data-confirmation').hidden = true;
     return;
   }
-  $('storage-note').textContent = window.morseMac ? 'Your progress is saved on this Mac. Sign in to sync it across devices.' :
+  $('storage-note').textContent = window.morseMac ? `Your progress is saved on ${localDevice}. Sign in to sync it across devices.` :
     'Your progress is saved in this browser. Sign in before clearing site data.';
   const row = storage.row(p.id);
   const practice = row.practice?.call===p.callsign;
@@ -1527,7 +1528,7 @@ function renderSyncIndicator(status) {
   const button = $('open-progress');
   if (retiredMacLearner()) {
     delete button.dataset.sync;
-    button.title = 'Saved progress · on this Mac only';
+    button.title = `Saved progress · on ${localDevice} only`;
     button.setAttribute('aria-label',button.title);
     return;
   }

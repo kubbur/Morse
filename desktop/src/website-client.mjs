@@ -66,13 +66,13 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
     }
     let capabilitiesNow;
     try { capabilitiesNow = await capabilities(); }
-    catch { return {status:503,error:'Could not reach the Morse website. Progress is saved on this Mac.'}; }
+    catch { return {status:503,error:'Could not reach the Morse website. Progress is saved on this computer.'}; }
     if (action === 'capabilities') return {status:200,...capabilitiesNow};
     if (action==='private/callsign-link' && !capabilitiesNow.callsignLink)
       return {status:404,error:'Callsign linking is unavailable on this website.'};
     if (!capabilitiesNow.scores) {
       if (action !== 'scores/leaderboard' || !capabilitiesNow.leaderboard)
-        return {status:503,error:'Saved on this Mac.',localOnly:true};
+        return {status:503,error:'Saved on this computer.',localOnly:true};
       // The running v1 service exposes anonymous rankings. Never send a learner, a
       // cookie, consent or a score to its identity/whole-profile routes.
       const response = await fetcher(origin+'/api/sync/leaderboard',{method:'POST',redirect:'error',credentials:'omit',
@@ -92,7 +92,7 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
       return {status:404,error:'Open sign-in from the Morse app.'};
     const names=cookieNames(scope), kind=account ? 'private' : action.split('/')[0];
     const keyFor = name => credentialPrefix + name;
-    if (!await safeStorage.isAsyncEncryptionAvailable()) return { status:503,error:'Private credential storage is unavailable.' };
+    if (!await safeStorage.isAsyncEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) return { status:503,error:'Private credential storage is unavailable.' };
     const cookies=[];
     const needsBoth = action==='account/desktop-finish' || ['scores/resume','scores/consent','scores/listing','scores/visibility','scores/total','scores/station','scores/achievements',
       'private/erase','private/start','private/approve','private/recover','private/status','private/callsign-link'].includes(action);
@@ -113,7 +113,7 @@ export function websiteClient(db, safeStorage, mode, fetcher = fetch, channel = 
       }
     }
     if (!response.headers.get('content-type')?.includes('application/json'))
-      return {status:503,error:'The website is unavailable. Progress is saved on this Mac.'};
+      return {status:503,error:'The website is unavailable. Progress is saved on this computer.'};
     return {...await response.json(),status:response.status};
   };
   // The main process can outlive a reloaded, closed or crashed practice window.
