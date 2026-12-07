@@ -1,4 +1,4 @@
-import { slots, items, equipment, assembled, receiving, stationTier, highestPrice, wallet, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { slots, items, equipment, assembled, receiving, stationTier, installed, minimumStation, canTransmit, wallet, resalePrice, cost, frequency, badgePrice, SLOW_CW_CALLING_KHZ, speedGroups, speedGroup, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
 import { hissControls } from './shack-radio.mjs';
 import { operatorBadges, validAchievements } from './operator-achievements.mjs';
 import { COURSE_LEVELS } from './lessons.mjs';
@@ -107,6 +107,92 @@ export function bench(ui) {
       `<p class="empty-note">${Object.keys(s.orders).length?'Every owned item is equipped. Drop an item here to store it.':'Equipment you buy in the Shop appears here.'}</p>`}
     </section></div><p class="tiny bench-help">Drag an item to its slot, or use Equip. Drop equipped gear in Inventory to put it away.</p>`;
 }
+// Use the same 1 kHz steps and access checks as the On air dial.
+const band = Array.from({length:31}, (_,i)=>7020+i);
+const thresholds = [...new Set(band.map(minimumStation))].sort((a,b)=>a-b);
+const channels = value => band.filter(f=>canTransmit(f,value));
+const range = list => frequency(list[0])+'–'+frequency(list.at(-1));
+
+export function equipmentStats(s,item) {
+  const owned=!!s.orders[item.id], current=s.equipped[item.slot]?.id;
+  const price=owned ? resalePrice(s,item.id) : cost(s,item);
+  const preview={equipped:s.equipped.map((part,i)=>i===item.slot ? {id:item.id} : part)};
+  const missing=['a Morse key','a radio','an antenna'].filter((_,i)=>!preview.equipped[i]?.id);
+  const total=installed(preview), next=thresholds.find(limit=>limit>total);
+  const before=assembled(s) ? channels(installed(s)) : [];
+  const after=missing.length ? [] : channels(total);
+  const change=after.length-before.length;
+  let summary;
+  if (missing.length) {
+    summary='To send with this item, also equip '+missing.join(' and ')+'.';
+  } else if (!after.length) {
+    summary='You can listen. Upgrade your equipped gear to start sending.';
+  } else if (item.id===current) {
+    summary='You can send to other players on these frequencies now.';
+  } else if (!before.length) {
+    summary='Equipping this item lets you send to other players on these frequencies.';
+  } else if (!change) {
+    summary='Equipping this item keeps the same TX frequencies.';
+  } else {
+    summary=`You can currently send on ${range(before)} MHz. Equipping this item ${change>0?'adds':'removes'} ${Math.abs(change)} frequencies.`;
+  }
+  const txHelp=missing.length
+    ? 'To send to other players in The Shack, equip a Morse key, a radio and an antenna in Workbench. Buying gear puts it in your inventory.'
+    : `TX frequencies are where you can send Morse to other players. With this item equipped, your key, radio and antenna are worth ${fmt(total)} coins together. `+
+      (next ? `At a combined value of ${fmt(next)} coins, you unlock ${range(channels(next))} MHz.` : 'That unlocks the entire virtual band.');
+  const priceHelp=owned
+    ? 'Selling returns half of what you paid, rounded down to whole coins.'+(current===item.id?' Selling this item also unequips it.':'')
+    : price<item.price
+      ? `Your most expensive item in this category gives you a ${fmt(item.price-price)}-coin discount. You keep both items.`
+      : 'You pay the full list price. You get a discount when you upgrade beyond the most expensive item you own in this category.';
+  const stats=[
+    {label:'List price',value:fmt(item.price),unit:'coins',help:'The full shop price before any upgrade discount.'},
+    {label:owned?'Resale':'You pay',value:fmt(price),unit:'coins',help:priceHelp},
+    {label:'TX frequencies',value:after.length ? range(after) : receiving(preview) ? 'Receive only' : 'Incomplete',unit:after.length?'MHz':'',help:txHelp},
+  ];
+  return {owned,current,price,stats,summary};
+}
+
+const pitches = [
+  [
+    'Try the Vibroplex bug. Hold for a run of dots, then give each dash your own swing.',
+    'That little printed paddle? You can build one yourself.',
+    'A straight key puts every dot and dash in your hands.',
+    'The Bencher has a heavy base. I like a paddle that stays where I put it.',
+    'Here’s my straight key test. Send your own callsign twice. How does it feel?',
+    'I keep a travel paddle in my bag. The trick is remembering the cable.',
+  ],
+  [
+    'Taking your station out for a walk? That little KH1 fits in one hand.',
+    'Want to practise a contact? Press Practice on the radio and listen for a CQ.',
+    'The QMX is the one I’d pick for a rainy weekend at the workbench.',
+    'See that X6200? I could spend all afternoon watching the spectrum.',
+    'There’s a KX2 in my coat pocket. Somewhere.',
+    'The used QRP radio will get you started. Leave a few coins for an antenna.',
+  ],
+  [
+    'Got room for a wire? Pair a dipole with your radio and listen in.',
+    'No handy trees? Have a look at the packable vertical.',
+    'The Band Hopper folds up small. Untangling it is half the sport.',
+    'An end-fed wire only needs the feed line at one end. Handy by a window.',
+    'That roof-mounted beam looks a lot smaller in the catalogue.',
+    'Just here to listen? Equip a radio and an antenna. The key can wait.',
+  ],
+];
+
+// Keep each category's remaining lines and last pick between visits.
+export function createShopkeeper() {
+  const decks = pitches.map(() => ({ remaining: [] }));
+  return slot => {
+    const deck = decks[slot];
+    if (!deck.remaining.length) deck.remaining = [...pitches[slot]];
+    const choices = deck.remaining.filter(line => line !== deck.last);
+    deck.last = choices[Math.floor(Math.random() * choices.length)];
+    deck.remaining.splice(deck.remaining.indexOf(deck.last), 1);
+    return deck.last;
+  };
+}
+
 export function shop(ui) {
   const s=ui.s, money=wallet(s,ui.xp(ui.p));
   const payment = price => fmt(price)+' coins';
@@ -121,11 +207,7 @@ export function shop(ui) {
         button(`Buy · ${payment(price)}`,'buy',`data-id="${item.id}" ${price>money?'disabled':''}`,'mini')}</div></article>`;
   }).join('');
   const badges=ui.badges(ui.p);
-  const pitch=[
-    'Try the Vibroplex bug. Hold for a run of dots, then give each dash your own swing.',
-    'Taking your station out for a walk? That little KH1 fits in one hand.',
-    'Got room for a wire? Pair a dipole with your radio and listen in.',
-  ][ui.slot];
+  const pitch=ui.shopPitch ?? pitches[ui.slot][0];
   return `<div class="storefront"><header class="store-header"><div class="shopkeeper"><img src="/shopkeeper.png" alt="The Shack shopkeeper at his counter" width="96" height="96"><div><h2>Equipment shop</h2><p>“${pitch}”</p></div></div>
     <div class="wallet"><div><span class="label">Available coins</span><strong>${payment(money)}</strong></div></div></header>
     <section class="catalog" aria-label="Equipment catalog">

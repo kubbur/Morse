@@ -2,12 +2,12 @@ import { setupRotary, paintRotary } from './rotary.mjs';
 import { practiceSpeeds } from './shared-sound.mjs';
 import { PracticeContact, practicePlayback } from './qso-practice.mjs';
 import { BandDecoder } from './shack-decoder.mjs';
-import { sanitizeShack, slots, cost, wallet, equipment, stationValue, resalePrice, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validSignature, MAX_SIGNATURE_MS, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroup, channelSpeeds, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
+import { sanitizeShack, slots, wallet, equipment, sellEquipment, equip, purchase, sellBadge, assembled, installed, receiving, minimumStation, canTransmit, frequency, validFrequency, validSignature, MAX_SIGNATURE_MS, hunt, SHACK_UNLOCK_XP, SLOW_CW_CALLING_KHZ, speedGroup, channelSpeeds, paceLabel, qslCount, QSL_XP } from './shack-model.mjs';
 import { timeline, timing } from './morse.mjs';
 import { decodeSending, sendingGapType } from './sending.mjs';
 import { BandRadio, Receiver, hissSettings } from './shack-radio.mjs';
 import { drawGear } from './shack-gear.mjs';
-import { heading, air, bench, shop, logbook, activity, button, tabs, esc, paddleControls } from './shack-views.mjs';
+import { heading, air, bench, shop, createShopkeeper, equipmentStats, logbook, activity, button, tabs, esc, paddleControls } from './shack-views.mjs';
 
 const hissPreference = 'morse.shack.hiss';
 
@@ -25,6 +25,7 @@ export class ShackUI {
   constructor(options) {
     Object.assign(this,options);
     this.tab='air'; this.slot=0; this.f=SLOW_CW_CALLING_KHZ; this.edges=[]; this.monitor=false;
+    this.nextShopPitch=createShopkeeper();
     this.hiss=false; this.hissOptions=hissSettings(); this.qslVisit=0;
     this.decoder=true; this.rxDecoder=new BandDecoder(); this.decodedText="";
     this.txEdges=[]; this.txText='';
@@ -252,6 +253,9 @@ export class ShackUI {
   render() {
     if (this.owner && this.owner!==this.p.id) {this.leave();this.band.returns.clear();this.f=SLOW_CW_CALLING_KHZ;this.tab='air';}
     this.pitchPreview=null;
+    // Buying gear and other redraws within a visit keep the same greeting.
+    if (this.tab==='shop' && (!this.active || this.shopCategory!==this.slot)) this.shopPitch=this.nextShopPitch(this.slot);
+    this.shopCategory=this.tab==='shop' ? this.slot : null;
     this.owner=this.p.id; this.active=true;
     if (this.practice && !this.s.equipped[1]?.id) {
       this.practice=null;
@@ -590,8 +594,7 @@ export class ShackUI {
       if (!item) return;
       const dialog=document.getElementById('equipment-dialog');
       dialog.querySelector('h2').textContent=item.name;
-      const owned=!!this.s.orders[id], current=this.s.equipped[item.slot]?.id;
-      const price=cost(this.s,item), sale=resalePrice(this.s,id);
+      const {owned,current,price,stats,summary}=equipmentStats(this.s,item);
       const format=n=>n.toLocaleString();
       const portrait=dialog.querySelector('canvas');
       portrait.dataset.portrait=id; drawGear(portrait);
@@ -599,22 +602,24 @@ export class ShackUI {
       dialog.querySelector('[data-game]').textContent=item.id==='vibroplex-original'
         ? 'Hold for automatic dots and time each dash by hand.'
         : ['Key Morse with your equipped radio and antenna.','Tune the virtual 40 m band and practise contacts offline.','Pair with a radio to listen. Add a key to send.'][item.slot];
-      const stats=[['List price',item.price],[owned?'Resale':'You pay',owned?sale:price],['Adds to station',stationValue(id)]];
-      dialog.querySelector('[data-gear-stats]').innerHTML=stats.map(([label,n])=>
-        `<div><dt>${label}</dt><dd>${format(n)} <small>coins</small></dd></div>`).join('');
-      const preview={equipped:this.s.equipped.map((part,i)=>i===item.slot ? {id} : part)};
-      const access=station=>{
-        if (!assembled(station)) return receiving(station)?'Receive only':'Incomplete';
-        const value=installed(station);
-        if (canTransmit(7020,value)) return '7.020–7.050 MHz';
-        if (canTransmit(7031,value)) return '7.024–7.038 MHz';
-        return canTransmit(7026,value)?'7.024–7.028 MHz':'Receive only';
-      };
-      const total=installed(preview), next=[7026,7031,7020].map(minimumStation).find(min=>min>total);
-      const missing=slots.filter((_,i)=>!preview.equipped[i]?.id).map(name=>name.toLowerCase());
-      const explanation=missing.length ? 'Still needed · '+missing.join(' and ')+'.' :
-        next ? format(next-total)+' more in equipped gear unlocks more frequencies.' : 'All frequencies available.';
-      dialog.querySelector('[data-access]').textContent=`Transmit range · ${access(this.s)}${current===id?'':' → '+access(preview)}. ${explanation}`;
+      const row=dialog.querySelector('[data-gear-stats]'), tip=dialog.querySelector('#gear-explanation');
+      tip.hidden=true;
+      tip.textContent='';
+      row.innerHTML=stats.map(({label,value,unit})=>
+        `<button type="button" aria-expanded="false" aria-controls="gear-explanation">
+          <span class="stat-label">${esc(label)}<svg class="icon small" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg></span>
+          <strong>${esc(value)}</strong>${unit ? `<small>${esc(unit)}</small>` : ''}
+        </button>`).join('');
+      const controls=[...row.children];
+      controls.forEach((control,index)=>{
+        control.onclick=()=>{
+          const expand=control.getAttribute('aria-expanded')!=='true';
+          for (const other of controls) other.setAttribute('aria-expanded',String(expand && other===control));
+          tip.hidden=!expand;
+          tip.textContent=expand ? stats[index].help : '';
+        };
+      });
+      dialog.querySelector('[data-access]').textContent=summary;
       const primary=dialog.querySelector('[data-gear-action]');
       primary.hidden=act==='sell-gear';
       primary.disabled=!owned && price>wallet(this.s,this.xp(this.p));
@@ -637,11 +642,11 @@ export class ShackUI {
       else printables.removeAttribute('href');
       const sell=dialog.querySelector('[data-sell]'); sell.hidden=!owned;
       if (!sell.hidden) {
-        sell.textContent=(act==='sell-gear'?'Confirm sale · ':'Sell · ')+format(sale)+' coins';
+        sell.textContent=(act==='sell-gear'?'Confirm sale · ':'Sell · ')+format(price)+' coins';
         sell.onclick=()=>{
           if (act!=='sell-gear' && !primary.hidden) {
             primary.hidden=true;
-            sell.textContent='Confirm sale · '+format(sale)+' coins';
+            sell.textContent='Confirm sale · '+format(price)+' coins';
             return;
           }
           const next=structuredClone(this.s), previous=this.s;

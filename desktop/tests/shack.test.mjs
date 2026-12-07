@@ -11,7 +11,7 @@ import { ShackUI } from '../website/public/js/shack-ui.mjs';
 import { decodeSending } from '../website/public/js/sending.mjs';
 import { SendingUI } from '../website/public/js/send-ui.mjs';
 import { NativeElements } from '../website/public/js/native-paddle.mjs';
-import { bench, shop, air, logbook, activity } from '../website/public/js/shack-views.mjs';
+import { bench, shop, air, logbook, activity, createShopkeeper, equipmentStats } from '../website/public/js/shack-views.mjs';
 import { readFile } from 'node:fs/promises';
 import { operatorAchievements, validAchievements } from '../website/public/js/operator-achievements.mjs';
 import { practiceKey, courseStage } from '../website/public/js/lessons.mjs';
@@ -104,6 +104,36 @@ test('calling and open channels in a speed group require the same equipped stati
     assert.equal(canTransmit(f,price),true,'equipped at '+f);
   }
 });
+test('equipment profiles compare actual TX access and explain prices without changing the station',()=>{
+  const s=sanitizeShack({converted:100000});
+  const preview=id=>equipmentStats(s,equipment(id));
+  assert.equal(preview('1-0').stats[2].value,'Incomplete');
+  assert.match(preview('1-0').summary,/a Morse key and an antenna/);
+  const starter=['kubbur-paddle','1-0','2-0'];
+  assert.ok(purchase(s,starter,1));
+  assert.ok(equip(s,'1-0',1,2));
+  assert.equal(preview('2-0').stats[2].value,'Receive only');
+  assert.match(preview('2-0').summary,/Morse key/);
+  assert.ok(equip(s,'2-0',2,3));
+  assert.ok(equip(s,'kubbur-paddle',0,4));
+  const original=structuredClone(s);
+  const antenna=preview('2-2'), radio=preview('1-2'), key=preview('kubbur-paddle');
+  assert.equal(antenna.price,4166);
+  assert.ok(antenna.stats[1].help.includes((1667).toLocaleString()));
+  assert.equal(antenna.stats[2].value,'7.024–7.028');
+  assert.match(antenna.summary,/same TX frequencies/);
+  assert.ok(antenna.stats[2].help.includes((9166).toLocaleString()));
+  assert.equal(key.stats[1].label,'Resale');
+  assert.equal(key.price,250);
+  assert.ok(key.stats[2].help.includes((5000).toLocaleString()));
+  assert.equal(radio.stats[2].value,'7.024–7.038');
+  assert.match(radio.summary,/adds 10 frequencies/);
+  assert.equal(preview('1-3').stats[2].value,'7.020–7.050');
+  assert.deepEqual(s,original);
+  assert.ok(purchase(s,['1-3'],5));
+  assert.ok(equip(s,'1-3',1,6));
+  assert.match(preview('1-0').summary,/removes 26 frequencies/);
+});
 test('band activity lists the three calling frequencies and keeps occupied working channels off the list',()=>{
   const counts=Object.fromEntries(Array.from({length:17},(_,i)=>[7023+i,1]));
   const html=activity({f:7033,band:{state:'live',activity:counts}});
@@ -180,6 +210,20 @@ test('Progress routes target real practice views; Workbench contains only owned 
   assert.doesNotMatch(air({...ui,s:{...ui.s,cards:{one:{}}}}),/Your QSL cards|Open logbook|qsl-teaser/);
   assert.doesNotMatch(shop(ui),/Equipment set|Buy set/);
   assert.match(logbook(ui),/QSL wall/);
+});
+
+test('the shopkeeper cycles through each category independently without repeating at a shuffle boundary',()=>{
+  const next=createShopkeeper(), lines=[[],[],[]];
+  for (let visit=0;visit<18;visit++) {
+    for (const [slot,history] of lines.entries()) {
+      const line=next(slot);
+      assert.ok(line);
+      assert.notEqual(line,history.at(-1));
+      history.push(line);
+      if (history.length%6===0) assert.equal(new Set(history.slice(-6)).size,6);
+    }
+  }
+  assert.equal(new Set(lines.flat()).size,18);
 });
 
 test('checkout spends coins once and adds unspent badge proceeds to the same balance',()=>{

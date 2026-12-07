@@ -35,7 +35,11 @@
   } else {
     check(q('.station-key [data-id=kubbur-paddle]') && q('.station-aerial [data-id="2-0"]'),'Missing equipped desk gear');
     q('.station-key [data-id=kubbur-paddle]').click();
-    check(by('equipment-dialog').open && by('equipment-dialog').querySelector('[data-access]').textContent.includes('Transmit range') && by('equipment-dialog').querySelector('canvas').dataset.portrait==='kubbur-paddle','Desk gear details');
+    check(by('equipment-dialog').open && q('[data-gear-stats]').textContent.includes('TX frequencies') && by('equipment-dialog').querySelector('canvas').dataset.portrait==='kubbur-paddle','Desk gear details');
+    const resale=q('[data-gear-stats] button:nth-child(2)');
+    resale.click();
+    check(resale.textContent.includes('Resale') && by('gear-explanation').textContent.includes('half of what you paid') &&
+      !by('equipment-dialog').querySelector('[data-gear-action]').hidden,'Resale explanation started a sale');
     by('equipment-dialog').close();
   }
   const limits=by('air-speed');check(limits.min==='8' && limits.max==='12','Slow WPM limits');

@@ -364,8 +364,20 @@ h2 { font-size: 1.25rem; letter-spacing: -.035em; } h3 { font-size: 1.05rem; }
 .equipment-hero canvas {width:100%;image-rendering:pixelated}
 .equipment-hero h2 {color:var(--accent-text);line-height:1.15}
 #equipment-dialog p {margin:.45rem 0 1rem;color:var(--muted);line-height:1.5}
-#equipment-dialog dd {font-size:clamp(.95rem,3.6vw,1.3rem)}
-#equipment-dialog dd small {display:block}
+.gear-stats {display:grid;grid-template-columns:1fr 1fr 1.55fr;gap:.6rem;margin:1rem 0 .65rem}
+.gear-stats button {display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;min-height:44px;padding:.55rem .4rem;border:0;border-top:2px solid var(--accent-text);border-radius:0 0 8px 8px;background:transparent;text-align:left}
+.gear-stats button:is(:hover,:focus-visible,[aria-expanded=true]) {background:var(--surface-2)}
+.gear-stats button[aria-expanded=true] .stat-label {color:var(--accent-text)}
+.gear-stats .stat-label {display:flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.78rem}
+.gear-stats .stat-label .icon {width:15px;height:15px}
+.gear-stats strong {font:600 clamp(.95rem,3.6vw,1.25rem) var(--mono)}
+.gear-stats small {font:400 .78rem var(--mono);color:var(--muted)}
+#equipment-dialog #gear-explanation {border-radius:8px;background:var(--surface-2);padding:.7rem .85rem;color:var(--text)}
+@media(max-width:560px) {
+  .gear-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gear-stats button:last-child {grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap}
+  .gear-stats button:last-child .stat-label {margin-right:auto}
+}
 .equipment-actions {display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1.25rem}
 @media(max-width:420px) {.equipment-hero {grid-template-columns:1fr;gap:8px}.equipment-hero canvas {max-width:150px;justify-self:center}}
 

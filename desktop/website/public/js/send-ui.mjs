@@ -3,6 +3,7 @@ import { practiceSpeeds } from './shared-sound.mjs';
 import { SendingCoursePicker } from './sending-course-picker.mjs';
 import { MorseAudio, resumePlayback, suspendPlayback } from './audio.mjs';
 import { timing, timeline, rampGain } from './morse.mjs';
+import { renderHelpToggle, renderMorsePattern } from './morse-pattern.mjs';
 import { SENDING_LEVELS, SENDING_CHAPTERS, activeSendingStage, currentSendingRun, lessonsInChapter, sendingLevelLabel, sendingStage, sendingExercise, sendingTokens } from './sending-course.mjs';
 import { DEFAULT_SENDING_SETTINGS, MAX_CAPTURE_EDGES, decodeSending, gradeSending, timingTolerance, letterGapWindow, wordGapWindow, lessonCaptureLimit, matchesSendingTarget, sendingMastery, recordSending, advanceSending, sanitizeSendingSettings } from './sending.mjs';
 import { BuiltInPaddle, NativeSidetone } from './native-paddle.mjs';
@@ -257,7 +258,12 @@ export class SendingUI {
       if (!event.repeat) $(key === 'e' ? 'tx-resume-play' : 'tx-resume-continue').click();
     });
     $('send-listen').addEventListener('click', () => this.playPrompt());
-    $('send-help').addEventListener('click', () => { this.revealed = true; if (!this.stage.guided) this.assisted = true; this.renderExercise(); $('send-feedback').textContent = 'Pattern shown. This attempt is practice; use the next exercise for mastery.'; });
+    $('send-help').addEventListener('click', () => {
+      this.revealed = !this.revealed;
+      this.assisted = true;
+      this.renderExercise();
+      $('send-feedback').textContent = 'Assisted practice · Try the next exercise without help for mastery.';
+    });
     $('send-retry').addEventListener('click', () => { this.clearAnswer(); this.focusKey(); });
     this.bindHold($('send-key'), (down, at) => this.straight(down, at));
     for (const contact of ['dit', 'dah']) this.bindPaddle($('send-' + contact), contact);
@@ -495,17 +501,17 @@ export class SendingUI {
     $('send-listen').querySelector('span').textContent = pending ? 'Next level' : graded ? this.result.passed ? 'Hear next signal' : 'Replay signal' : this.playing ? 'Playing…' : listenLabel;
     $('send-listen').hidden = !!stage.silent && !pending && !graded;
     $('send-listen').disabled = !!this.playing;
-    $('send-help').hidden = !!pending || !!graded || stage.guided || this.revealed;
-    const pattern = $('send-pattern'); pattern.replaceChildren();
+    $('send-help').hidden = !!pending || !!graded || stage.guided;
+    const pattern = $('send-pattern');
     const show = !pending && (stage.guided || this.revealed);
+    renderHelpToggle($('send-help'), show);
     pattern.hidden = !show;
     if (show) {
-      for (const token of sendingTokens(this.item.target)) {
-        const group = make('span', 'send-pattern-character');
-        for (const mark of token.pattern) group.append(make('i', mark === '.' ? 'dot' : 'dash'));
-        pattern.append(group);
-      }
+      renderMorsePattern(pattern, timeline(this.item.target, this.settings));
       pattern.setAttribute('aria-label', sendingTokens(this.item.target).map(t => `${t.value}: ${t.pattern.replaceAll('.', 'dot ').replaceAll('-', 'dash ')}`).join('; '));
+    } else {
+      pattern.replaceChildren();
+      pattern.removeAttribute('aria-label');
     }
     $('send-context').textContent = this.item.context || '';
     $('send-context').hidden = !this.item.context;

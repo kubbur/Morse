@@ -228,6 +228,9 @@
   get('send-help').click();
   expect(get('send-target').textContent==='NAME ANNA' && !get('send-context').hidden && !get('send-pattern').hidden,'Revealed reply with context');
   promptFits('with a wrapped reply and its pattern');
+  get('send-help').click();
+  expect(get('send-target').textContent!=='NAME ANNA' && get('send-pattern').hidden && !get('send-pattern').hasAttribute('aria-label'),
+    'Hiding help left the reply visible');
   prompt.style.removeProperty('max-width');
   change('send-pause',1);
   change('send-level',4); change('send-wpm',30);change('send-farnsworth',30);

@@ -72,16 +72,38 @@
   check(!profile().round.answerRevealed && by('revealed-answer').hidden,'Continue did not start another round');
   check(rect(q('.rx-dials')).top>=rect(by('practice-workspace')).bottom-1,'RX knobs above exercise');
   const rxStage=rect(by('receiver-stage')), weight=getComputedStyle(rxTitle).fontWeight;
-  if (by('show-morse').checked) by('show-morse').click();
-  check(by('show-morse-label').textContent==='Show help' && by('live-morse').hidden && !by('morse-placeholder').textContent,
+  const {timeline}=await import('./js/morse.mjs');
+  function checkPattern(button,text) {
+    const pattern=by(button.getAttribute('aria-controls'));
+    const marks=[...pattern.querySelectorAll('.morse-symbol')];
+    check(button.getAttribute('aria-expanded')==='true' && button.textContent==='Hide help' && rect(button).width,
+      button.id+' should stay available while showing help');
+    check(marks.map(mark=>mark.dataset.symbol).join('')===timeline(text).tones.map(tone=>tone.symbol).join('') &&
+      marks.every(mark=>rect(mark).width && getComputedStyle(mark).visibility==='visible'),button.id+' missing or incorrect signal');
+  }
+  const rxHelp=by('show-morse'), rxTarget=profile().round.target, preference=profile().settings.visualSupport;
+  if (rxHelp.getAttribute('aria-expanded')==='true') rxHelp.click();
+  check(rxHelp.textContent==='Show help' && by('live-morse').hidden && !by('morse-placeholder').textContent,
     'Listening-only RX should show the help control without a placeholder row');
-  by('show-morse').click();
-  check(!by('live-morse').hidden && !by('morse-symbols').hidden,'RX help did not restore the pattern');
+  rxHelp.click();checkPattern(rxHelp,rxTarget);
+  check(by('revealed-answer').hidden && !profile().round.answerRevealed,'RX pattern revealed the answer');
+  rxHelp.click();
+  check(by('morse-symbols').hidden && profile().round.visualUsed && profile().settings.visualSupport===preference,
+    'Hiding help reset assistance or changed the visual preference');
+  rxHelp.click();
   by('answer').blur();
+  await nav('send');await nav('practice');
+  checkPattern(rxHelp,rxTarget);
+  by('answer').blur();
+  const rxPicker=rect(by('choose-lesson'));
+  check(rect(by('learn-letters')).right<=rxPicker.left && rxPicker.width>0,'RX link must precede the course picker');
   await nav('send');
   const txFrame=rect(by('sender'));
   checkSpeedLink('send');
   const txStage=rect(by('send-exercise'));
+  const txPicker=rect(by('tx-course-picker'));
+  check(rect(q('.paddle-guide')).right<=txPicker.left && ['left','top','width','height'].every(k=>Math.abs(txPicker[k]-rxPicker[k])<2),
+    'Course pickers moved at '+innerWidth+' · '+JSON.stringify([rxPicker,txPicker]));
   check(getComputedStyle(by('send-stage-title')).fontWeight===weight,'RX and TX title weights differ');
   check(['left','top','width','height'].every(k=>Math.abs(txStage[k]-rxStage[k])<2),
     'Exercise shifted between RX and TX at '+innerWidth+' · '+JSON.stringify([rxStage,txStage]));
@@ -90,6 +112,12 @@
   check(by('send-stage-title').textContent==='2 · familiar pairs' && !by('send-instruction').textContent &&
     !rect(by('send-instruction')).height && by('send-target').textContent.length===2,'TX still reserves a lesson description');
   check(Math.abs(rect(by('send-exercise')).height-rxStage.height)<2,'TX pairs changed the exercise height at '+innerWidth);
+  const txHelp=by('send-help'), txTarget=by('send-target').textContent;
+  txHelp.click();checkPattern(txHelp,txTarget);
+  check(Math.abs(rect(by('send-exercise')).height-rxStage.height)<2,'TX help changed the exercise height at '+innerWidth);
+  txHelp.click();
+  check(by('send-pattern').hidden && txHelp.textContent==='Show help' && by('send-target').textContent===txTarget,
+    'TX could not hide the pattern and keep the exercise');
   by('tx-skip-playback').click();
   check(by('send-level-path').children.length===10 && by('send-progress-meter').children.length>1,'Missing TX progress path');
   by('send-mastery-info').click();
@@ -173,20 +201,50 @@
   check(JSON.parse(localStorage.getItem('morse.shack.hiss.settings')).level===31,'Hiss preference was lost');
   q('[data-act=tab][data-id=shop]').click();
   const merchant=q('.shopkeeper img');await merchant.decode();
-  check(merchant.naturalWidth>0 && q('.shopkeeper').textContent.includes('Vibroplex'),'Missing shopkeeper or key pitch');
+  const greeting=()=>q('.shopkeeper p').textContent;
+  const firstGreeting=greeting();
+  check(merchant.naturalWidth>0 && firstGreeting.length>2,'Missing shopkeeper or key pitch');
   const bug='vibroplex-original', buy=q('[data-act=buy][data-id="'+bug+'"]');
   const walletBefore=xp.textContent;
   buy.click();
+  check(greeting()===firstGreeting,'Buying a key changed the greeting mid-visit');
   check(profile().shack.orders[bug] && xp.textContent!==walletBefore,'Bug purchase failed to update wallet');
   q('[data-act=tab][data-id=bench]').click();
   q('[data-act=equip][data-id="'+bug+'"]').click();
   check(profile().shack.equipped[0].id===bug,'Bug did not equip');
   q('[data-act=tab][data-id=shop]').click();
-  q('[data-act=category][data-slot="1"]').click();
-  check(q('.shopkeeper p').textContent.includes('KH1'),'Shopkeeper did not switch to radios');
+  check(greeting()!==firstGreeting,'Returning from Workbench repeated the key greeting');
+  const category=slot=>q('[data-act=category][data-slot="'+slot+'"]').click();
+  const previous=[greeting()];
+  for (const slot of [1,2,0,1,2,1]) {
+    const before=greeting();
+    category(slot);
+    check(greeting()!==before && greeting()!==previous[slot],'Repeated shop greeting for category '+slot);
+    previous[slot]=greeting();
+  }
   const radio=q('.catalog [data-act=details]');
   check(radio.querySelector('canvas') && radio.querySelector('.inspect'),'Missing radio artwork or inspection');
-  radio.click();check(by('equipment-dialog').open,'Shop item did not open its capabilities');by('equipment-dialog').close();
+  const detail=by('equipment-dialog'), tip=by('gear-explanation'), beforeStats=JSON.stringify(profile().shack);
+  radio.click();check(detail.open,'Shop item did not open its capabilities');
+  const stats=[...detail.querySelectorAll('[data-gear-stats] button')];
+  check(stats.length===3 && tip.hidden && stats[2].textContent.includes('TX frequencies') && stats[2].textContent.includes('MHz'),
+    'Missing equipment stat buttons or TX frequency preview');
+  for(const stat of stats) {
+    check(stat.scrollWidth<=stat.clientWidth+1 && rect(stat).height>=44 && detail.scrollWidth<=detail.clientWidth+1,
+      'Clipped equipment stat at '+innerWidth+' · '+stat.textContent);
+    stat.querySelector('strong').click();
+    check(!tip.hidden && tip.textContent && stat.getAttribute('aria-expanded')==='true' &&
+      stats.filter(el=>el.getAttribute('aria-expanded')==='true').length===1,'Equipment explanation did not switch');
+  }
+  check(tip.textContent.includes('other players'),'TX explanation did not describe multiplayer access');
+  stats[2].click();
+  check(tip.hidden && stats[2].getAttribute('aria-expanded')==='false','Equipment explanation did not close');
+  stats[0].click();detail.close();
+  q('.catalog [data-act=details][data-id="1-4"]').click();
+  check(tip.hidden && !tip.textContent && q('[data-gear-stats] button:nth-child(2)').textContent.includes('You pay'),
+    'Shop reused the previous explanation or price label');
+  check(JSON.stringify(profile().shack)===beforeStats,'Explaining a stat changed the station');
+  detail.close();
   q('[data-act=tab][data-id=log]').click();
   check(q('.contact-guide').textContent.includes('90 seconds') && q('.log-help').textContent.includes('7.026'),'Missing worked two-way contact');
   window.testComplete=true;

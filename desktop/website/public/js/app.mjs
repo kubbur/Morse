@@ -7,7 +7,8 @@ import { operatorProfile } from './shack-views.mjs';
 import { operatorAchievements } from './operator-achievements.mjs';
 import { drawGear } from './shack-gear.mjs';
 import { syncProfile } from './sync-data.mjs';
-import { MORSE, PROSIGNS, patternFor, LETTERS, DIGITS, PUNCTUATION, KOCH, envelopeAt, gradeAnswer, normalizeText, supportedCharacters } from './morse.mjs';
+import { MORSE, PROSIGNS, patternFor, LETTERS, DIGITS, PUNCTUATION, KOCH, envelopeAt, gradeAnswer, normalizeText, supportedCharacters, timeline } from './morse.mjs';
+import { renderHelpToggle, renderMorsePattern } from './morse-pattern.mjs';
 import { LESSONS, CONTENT, COURSE_LETTERS, COURSE_LEVELS, legacyCourseLevel, earCourseLevelFor, courseStage, courseLevelFor, alphabetFor, isGrowingCourse, isEndless, courseFocus, practiceKey, candidatesFor, randomPrompt, transmissionText } from './lessons.mjs';
 import { practiceSpeeds, previousSounds } from './shared-sound.mjs';
 import { speedEdit, mirrorSendingSpeed, STORAGE_KEY, DEFAULT_SETTINGS, COURSE_FOCUS_COPIES, loadState, saveState, importState, sanitizeSettings, sanitizeCallsign, newState, resetListeningProgress, resetSendingProgress, startRound, finishRound, recordFirstReview, recordTypedMistakes, localDay, dayStreak, masteryFor, prepareListeningReplay, nextPracticeStep, BADGES, collectedBadges } from './progress.mjs';
@@ -176,8 +177,11 @@ function courseByEar(p = profile()) {
 function showsMorse() {
   const p = profile();
   const round = p.round;
-  const feedback = round?.visualRevealed || !round?.visualHidden && round?.visualPhase === 'review' && (round.completed || round.attempts > 0) && p.settings.visualSupport !== 'off';
-  return (feedback || p.settings.showMorse && !round?.earOnly) && !(p.settings.copyMode === 'head' && playing && playingKind === 'round');
+  if (!round || (p.settings.copyMode === 'head' && playing && playingKind === 'round')) return false;
+  if (round.visualRevealed) return true;
+  if (round.visualHidden) return false;
+  const feedback = round.visualPhase === 'review' && (round.completed || round.attempts > 0) && p.settings.visualSupport !== 'off';
+  return feedback || p.settings.showMorse && !round.earOnly;
 }
 
 function clearMorseTrace() {
@@ -192,14 +196,15 @@ function clearMorseTrace() {
 function paintMorseTrace() {
   if (!morseTrace) return;
   const elapsed = morseTrace.finished ? Infinity : morseTrace.elapsed();
+  const reveal = morseTrace.round?.visualRevealed && !morseTrace.round.completed;
   let visible = false;
   for (const entry of morseTrace.entries) {
     const started = elapsed >= entry.tone.start;
-    entry.element.hidden = !started;
+    entry.element.hidden = !started && !reveal;
     const sounding = started && elapsed < entry.tone.start + entry.tone.duration;
     entry.element.classList.toggle('is-current', sounding);
     entry.guidanceElement?.classList.toggle('is-current', sounding);
-    if (started) { entry.group.hidden = false; visible = true; }
+    if (started || reveal) { entry.group.hidden = false; visible = true; }
   }
   $('morse-placeholder').hidden = showsMorse() && visible;
 }
@@ -235,21 +240,34 @@ function animateMorseTrace() {
 function renderMorseVisibility() {
   const p = profile(), show = showsMorse();
   const listening = playing && playingKind === 'round';
+  // Playback is transient. Rebuild a requested or previously heard pattern
+  // from this round after a tab switch, dialog or reload, without replaying it.
+  const round = p.round;
+  if (!playing && morseTrace?.round && morseTrace.round !== round) clearMorseTrace();
+  const restorePattern = playing ? listening && round?.visualRevealed : round?.visualRevealed || round?.heard || round?.completed;
+  if (view === 'practice' && show && restorePattern && morseTrace?.round !== round) {
+    const checkpoint = activeListening(p);
+    const settings = checkpoint ? checkpointSettings(p.settings, checkpoint.level) : p.settings;
+    const text = round.focus ? round.target : transmissionText(round.target, settings);
+    clearMorseTrace();
+    morseTrace = { ...renderMorsePattern($('morse-symbols'), timeline(text, settings)), round, finished: true };
+  }
   const placeholder = $('morse-placeholder');
   if (p.round?.byEar) {
     placeholder.textContent = listening ? 'On air · listen…' : p.round.heard ? 'Your turn · pattern after your answer' : 'By ear · six letters · no time limit';
   } else if (p.settings.copyMode === 'head') {
     placeholder.textContent = listening ? 'Head-copy · listen first…' : p.round?.heard ? 'Now type the whole group' : 'Head-copy · listen first, then type';
   } else {
-    placeholder.textContent = p.round?.visualPhase === 'review' ? 'Listen · pattern after your answer' : p.round?.earOnly ? '' : 'Listen…';
+    placeholder.textContent = round?.visualPhase === 'review' && !round.visualHidden ? 'Listen · pattern after your answer' : '';
   }
-  $('live-morse').hidden = !show && (!placeholder.textContent || (p.settings.visualSupport !== 'auto' && p.settings.copyMode !== 'head' && !courseByEar(p)));
-  $('morse-symbols').hidden = !show;
-  $('show-morse').checked = show;
-  $('show-morse-label').textContent = (show ? 'Hide ' : 'Show ') + (p.round?.earOnly ? 'help' : 'Morse');
-  $('show-morse').title = p.round?.byEar ? 'Reveal the pattern for this answer. This copy becomes guided practice; your earned letters stay saved.' : p.round?.earOnly ? 'Reveal the pattern for this answer.' : 'Show the sounding dots and dashes';
-  if (!show) placeholder.hidden = false;
-  if (show && morseTrace?.round === p.round && !p.round.completed && !p.round.visualUsed) { p.round.visualUsed = true; persist(); }
+  const expanded = show && morseTrace?.round === round;
+  $('live-morse').hidden = !expanded && (!placeholder.textContent || (p.settings.visualSupport !== 'auto' && p.settings.copyMode !== 'head' && !courseByEar(p)));
+  $('morse-symbols').hidden = !expanded;
+  const toggle = $('show-morse');
+  renderHelpToggle(toggle, expanded);
+  toggle.disabled = !round || celebrating || listening && p.settings.copyMode === 'head';
+  if (!expanded) placeholder.hidden = false;
+  if (expanded && !round.completed && !round.visualUsed) { round.visualUsed = true; persist(); }
   if (!show && !morseTrace?.guidance) {
     cancelAnimationFrame(morseFrame);
     morseFrame = null;
@@ -261,34 +279,19 @@ function renderMorseVisibility() {
 
 function startMorseTrace(plan, elapsed) {
   clearMorseTrace();
-  const entries = [];
-  const groups = [];
-  let group;
-  let characterIndex = -1;
+  const { entries, groups } = renderMorsePattern($('morse-symbols'), plan, { live: true });
   const guidance = playingKind === 'guidance' && !!guidanceContext?.repetitions;
-  let guidanceSymbols = [];
-  let symbolIndex = 0;
-  for (const tone of plan.tones) {
-    if ((tone.prosignStart ?? tone.characterIndex) !== characterIndex) {
-      group = document.createElement('span');
-      group.className = `morse-character${plan.text[(tone.prosignStart ?? tone.characterIndex) - 1] === ' ' ? ' word-start' : ''}`;
-      group.hidden = true;
-      group.dataset.responseIndex = plan.text.slice(0, tone.characterIndex).replaceAll(' ', '').length;
-      group.dataset.responseCount = tone.prosign?.length || 1;
-      $('morse-symbols').append(group);
-      groups.push(group);
-      characterIndex = tone.prosignStart ?? tone.characterIndex;
-      const card = guidance ? $$('[data-guidance-character]').find(button => button.dataset.guidanceCharacter === (tone.prosign || tone.character)) : null;
-      guidanceSymbols = card ? [...card.querySelectorAll('.guidance-pattern > i')] : [];
-      symbolIndex = 0;
+  if (guidance) {
+    let group, symbols, index;
+    for (const entry of entries) {
+      if (group !== entry.group) {
+        group = entry.group;
+        const card = $$('[data-guidance-character]').find(button => button.dataset.guidanceCharacter === (entry.tone.prosign || entry.tone.character));
+        symbols = card?.querySelectorAll('.guidance-pattern > i');
+        index = 0;
+      }
+      entry.guidanceElement = symbols?.[index++];
     }
-    const element = document.createElement('span');
-    element.className = 'morse-symbol';
-    element.dataset.symbol = tone.symbol;
-    element.textContent = tone.symbol === '.' ? '·' : '−';
-    element.hidden = true;
-    group.append(element);
-    entries.push({ element, group, tone, guidanceElement: guidanceSymbols[symbolIndex++] });
   }
   morseTrace = { entries, groups, elapsed, guidance, finished: false, round: ['round', 'review'].includes(playingKind) ? profile().round : null };
   renderMorseVisibility();
@@ -2147,27 +2150,6 @@ document.addEventListener('input', event => {
   }
   if (key === 'custom') return; // Apply a custom alphabet on change, after typing.
   const value = control.type === 'checkbox' ? control.checked : control.type === 'range' || ['level', 'courseLevel'].includes(key) ? Number(control.value) : control.value;
-  if (key === 'showMorse') {
-    const p = profile(), round = p.round;
-    if (round && (round.byEar || courseByEar(p) || p.settings.visualSupport === 'auto' && round.visualPhase !== 'live')) {
-      round.visualRevealed = value;
-      round.visualHidden = !value;
-      if (value && !round.completed) {
-        round.visualUsed = true;
-        if (round.byEar || courseByEar(p) || p.settings.copyMode === 'head') round.assisted = true;
-      }
-      persist(); renderMorseVisibility(); renderCopyPace(); focusAnswer();
-      return;
-    }
-    profile().settings.showMorse = value;
-    profile().settings.visualSupport = value ? profile().settings.visualSupport === 'auto' ? 'auto' : 'always' : 'off';
-    if (profile().round) profile().round.earOnly = !value;
-    if (value && profile().settings.copyMode === 'head') markAssisted();
-    persist();
-    renderMorseVisibility();
-    focusAnswer();
-    return;
-  }
   changeSettings({ [key]: value });
 });
 
@@ -2222,6 +2204,20 @@ $('answer').addEventListener('compositionstart', () => { composing = true; pendi
 $('answer').addEventListener('compositionend', () => { composing = false; setTimeout(checkTypedAnswer, 0); });
 $('answer-form').addEventListener('submit', checkAnswer);
 $('play-signal').addEventListener('click', playOrPause);
+$('show-morse').addEventListener('click', () => {
+  const p = profile(), round = p.round;
+  if (!round) return;
+  round.visualRevealed = $('show-morse').getAttribute('aria-expanded') !== 'true';
+  round.visualHidden = !round.visualRevealed;
+  if (round.visualRevealed && !round.completed) {
+    round.visualUsed = true;
+    if (round.byEar || courseByEar(p) || p.settings.copyMode === 'head') round.assisted = true;
+  }
+  persist();
+  renderMorseVisibility();
+  renderCopyPace();
+  focusAnswer();
+});
 $('copy-pace').addEventListener('click', () => {
   $('timing-popup-body').append($('response-timing-controls'));
   openDialog('timing-dialog');
