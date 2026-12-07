@@ -6,8 +6,8 @@ import { sendingLevelLabel, nextSendingLevel, SENDING_LEVELS, sendingStage, less
 import { courseStage, COURSE_LEVELS } from '../../website/public/js/course.mjs';
 import { BandDecoder } from '../../website/public/js/shack-decoder.mjs';
 import { BuiltInPaddle } from '../../website/public/js/native-paddle.mjs';
-import { practiceContact, checkTurn, practiceView } from '../../website/public/js/qso-practice.mjs';
-import { bundleItems, sanitizeShack, purchase, equip, installed, canTransmit, items } from '../../website/public/js/shack-model.mjs';
+import { PracticeContact } from '../../website/public/js/qso-practice.mjs';
+import { sanitizeShack, purchase, equip, installed, canTransmit, items } from '../../website/public/js/shack-model.mjs';
 import { ShackUI } from '../../website/public/js/shack-ui.mjs';
 
 function edges(text,settings) {
@@ -46,17 +46,28 @@ test('WLW at 15 WPM with the reported 371 ms gap passes Easy and preserves timin
   assert.ok(result.parts.some(p=>Math.abs(p.actual-371)<.01));
   assert.equal(gradeSending(signal,'WLM',settings,sendingStage(257)).passed,false);
 });
-test('both solo roles require valid keyed replies through the final joined sign-off',()=>{
-  for(const role of ['call','answer']) for(const wpm of [12,30]) {
-    const q=practiceContact('TF3KBR',role,0), settings={wpm,farnsworth:12};
-    for(const [i,[,rx,tx]] of q.turns.entries()) {
-      assert.equal(q.step,i); assert.match(practiceView(q),/Check reply/);
-      if(rx) assert.ok(timeline(rx,settings).tones.length);
-      assert.equal(checkTurn(q,edges('E',settings),settings),false);
-      assert.equal(q.step,i);assert.equal(checkTurn(q,edges(tx,settings),settings),true,tx);
+test('both sides of a contact accept free exchanges, repeats, changes of pace and a sign-off',()=>{
+  for (const seed of [.01,.31,.55,.96]) {
+    const q=new PracticeContact('TF3KBR',()=>seed);
+    assert.equal(q.reply('QRL?'),'');
+    assert.ok(q.reply('CQ CQ DE TF3KBR K').includes(q.dx));
+    const report=q.reply('R UR 579 K');
+    assert.match(report,/RST/);
+    const initial=q.offset;
+    assert.equal(q.reply('QRS PSE K'),report);assert.ok(q.offset<initial);
+    assert.equal(q.reply('QRQ K'),report);assert.equal(q.offset,initial);
+    for(const [question,topic] of [['NAME?','name'],['QTH?','town'],['PWR?','rig'],['ANT?','antenna'],['WX?','weather']]) {
+      const answer=q.reply(question);
+      assert.ok(answer.includes(q.facts[topic]));
+      assert.equal(q.reply('AGN?'),answer);
+      assert.equal(q.reply('PSE RPT K'),answer);
+      assert.ok(timeline(answer).tones.length);
     }
-    assert.match(practiceView(q),/Contact complete/);
-    assert.ok(!practiceView(q).includes('Check reply'));
+    assert.match(q.reply('TNX 73 <SK>'),/73 .*<SK>/);
+    assert.equal(q.state,'closed');
+    const dx=new PracticeContact('TF3KBR',()=>seed);
+    assert.ok(dx.cq().includes(dx.dx));
+    assert.match(dx.reply(dx.dx+' DE TF3KBR K'),/TF3KBR.*RST/);
   }
 });
 test('decoder uses the sending clock on every group, supports legacy marks and isolates simultaneous stations',()=>{
@@ -91,38 +102,50 @@ test('rapid retunes coalesce repeated speeds and ignore obsolete native replies'
   assert.equal(helper.configured,true);
   assert.equal(helper.captureAfter,12);
 });
-test('long solo replies keep all keyed marks past the signature and lesson time limits',()=>{
+test('offline keying handles long Farnsworth replies with the decoder off and never relays or awards a card',()=>{
   for (const [wpm,farnsworth] of [[15,3],[20,2],[5,1]]) {
-    const settings={wpm,farnsworth}, copy={};
+    const settings={wpm,farnsworth}, practice=new PracticeContact('EA5/TF3KBR/P');
+    const s=sanitizeShack({converted:5000}), ids=['kubbur-paddle','1-0','2-0'];
+    purchase(s,ids,1);ids.forEach((id,i)=>equip(s,id,i,2));
     const ui=Object.assign(Object.create(ShackUI.prototype),{
-      sender:{settings},edges:[],root:{querySelector:selector=>selector==='[data-copy]' ? copy : null}
+      sender:{settings},profile:()=>({shack:s}),active:true,tab:'air',f:7026,practice,decoder:false,
+      txEdges:[],txText:'',edges:[],root:{querySelector:()=>null},updateReceiver(){},
+      band:{edge(){assert.fail('Live mark');},close(){},tune(){assert.fail('Live tune');}},
     });
-    const q=practiceContact('EA5/TF3KBR/P','call',0);
-    q.step=2;
-    const reply=q.turns[q.step][2], signal=edges(reply,settings);
+    const reply='CQ CQ DE EA5/TF3KBR/P EA5/TF3KBR/P K', signal=edges(reply,settings);
     assert.ok(signal.at(-1).at>115000);
-    for(const e of signal) ui.onKey('practice',{...e,at:3600000+e.at});
-    assert.equal(ui.edges.length,signal.length);
-    assert.equal(copy.textContent,reply);
-    assert.equal(checkTurn(q,ui.edges,settings),true);
+    ui.connectBand();
+    for(const e of signal) ui.onKey('air',{...e,at:3600000+e.at});
+    clearTimeout(ui.decodeTimer);ui.cancelPracticeTurn();ui.finishTxCharacter();
+    assert.equal(ui.txText,reply);assert.equal(ui.decodedText,'');
+    ui.receive({type:'contact',f:7026,card:'test',call:'K1ABC',audio:[[50,0]]});
+    assert.deepEqual(s.cards,{});
     if (farnsworth===1) assert.equal(decodeSending(signal,settings).valid,false,'TX lesson guard still applies');
   }
 });
-test('a solo input interruption keeps completed marks, discards a half mark and accepts a new clock',()=>{
-  const settings={wpm:20,farnsworth:10}, copy={};
+test('leaving Practice cancels the next CQ and ignores an unfinished sign-off',async()=>{
+  let finishAudio;
+  const practice=new PracticeContact('TF3KBR');
   const ui=Object.assign(Object.create(ShackUI.prototype),{
-    sender:{settings},edges:[],root:{querySelector:()=>copy}
+    practice,active:true,tab:'air',edges:[],txEdges:[],root:{querySelector:()=>null},
+    sender:{settings:{wpm:15,farnsworth:15},setShackRadio(){},setKeyTarget(){}},
+    band:{cancelKey(){},close(){}},receiver:{stop(){},audio:{
+      play:()=>new Promise(resolve=>{finishAudio=resolve;}),stop(){},release(){},setListening(){},
+    }},
+    updateReceiver(){},qslVisit:0,
   });
-  ui.onKey('practice',{down:true,at:50000});
-  ui.onKey('practice',{down:false,at:50060});
-  ui.onKey('practice',{down:true,at:50120});
-  ui.pauseReply();
-  assert.equal(ui.edges.length,2);
-  assert.equal(copy.textContent,'E');
-  ui.lastReplyUp=performance.now()-400;
-  ui.onKey('practice',{down:true,at:10});
-  ui.onKey('practice',{down:false,at:190});
-  assert.equal(copy.textContent,'ET');
+  Object.defineProperty(ui,'canListen',{value:true});
+  ui.waitForCQ();
+  assert.ok(ui.turnTimer);
+  const playing=ui.playPractice(practice.finish());
+  assert.equal(ui.turnTimer,null);
+  ui.leave();
+  finishAudio({completed:true});
+  await playing;
+  assert.equal(ui.practice,null);
+  assert.equal(ui.turnTimer,null);
+  assert.equal(ui.speaking,false);
+  assert.equal(ui.decodedText,'');
 });
 test('the local radio uses the same Farnsworth word boundaries as TX practice',()=>{
   for (const [wpm,farnsworth] of [[30,15],[12,8],[25,25],[12,30]]) {
@@ -164,11 +187,10 @@ test('receive-only paddle marks stay local even when the keyer supplies their du
   dit(800);
   assert.deepEqual(sent,[[true,800,12,100,12],[false,900]]);
 });
-test('the starter bundle equips a printable paddle and clears the slow station requirement',()=>{
-  const s=sanitizeShack({converted:5000}), ids=bundleItems(s,0).map(i=>i.id);
-  assert.deepEqual(ids,['kubbur-paddle','1-0','2-0']);
-  assert.equal(purchase(s,ids,1),true);
+test('buying the starter items individually equips a printable paddle and clears the slow station requirement',()=>{
+  const s=sanitizeShack({converted:5000}), ids=['kubbur-paddle','1-0','2-0'];
+  for (const id of ids) assert.equal(purchase(s,[id],1),true);
   ids.forEach((id,i)=>equip(s,id,i,2));
-  assert.ok(canTransmit(7026,installed(s)));assert.deepEqual(bundleItems(s,0),[]);
+  assert.ok(canTransmit(7026,installed(s)));
   assert.ok(items.filter(i=>i.slot===1 && i.url).length>=7);
 });

@@ -66,6 +66,7 @@ export class MidiPaddles {
 export function bindMidi(sender) {
   const el = id => document.getElementById(id);
   const status = (ports, message) => {
+    sender.keyTarget?.inputChanged?.();
     if (ports) {
       const select = el('midi-device');
       select.replaceChildren(new Option('Select device',''),...ports.map(p=>new Option(p.name || p.id,p.id)));

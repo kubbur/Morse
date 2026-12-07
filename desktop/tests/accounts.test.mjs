@@ -122,3 +122,34 @@ test('a discoverable ES256 passkey registers, verifies a fresh challenge, and re
   exchange.private.erase(recovered.setToken,null,{requirePrivate:true});
   assert.equal(exchange.private.get('SELECT count(*) AS n FROM account_keys').n,0);
 });
+
+test('badge rates count registered saves once, including private and sold badges, independently per site',t=>{
+  let now=1000;
+  const site=()=>{
+    const exchange=new Exchange(':memory:',{now:()=>now});
+    t.after(()=>exchange.close());
+    new Accounts(exchange.private,accountConfig(env,origin));
+    return exchange;
+  };
+  const dev=site(), stable=site();
+  const board=exchange=>exchange.scores.request('leaderboard',null,null,{});
+  const save=(exchange,id,earned)=>{
+    const p=newProfile();
+    if (earned) {p.stats.badges=['first'];p.shack={sold:['send-group']};}
+    exchange.private.run('INSERT INTO saves VALUES(?,?,?,?,?)',id,id,1,JSON.stringify(syncProfile(p)),now);
+  };
+  for (const id of ['a','b','c','guest']) save(dev,id,id==='a' || id==='guest');
+  for (const id of ['a','b']) dev.private.run('INSERT INTO account_google VALUES(?,?)',id,id);
+  for (const [id,owner] of [['one','a'],['two','a'],['three','c']])
+    dev.private.run('INSERT INTO account_keys VALUES(?,?,?,?,?)',id,owner,Buffer.from([1]),1,id);
+  const result=board(dev);
+  assert.deepEqual(result.entries,[]);
+  assert.equal(result.badgeRates.first,33.3);
+  assert.equal(result.badgeRates['send-group'],33.3);
+  assert.equal(result.badgeRates['send-hundred'],0);
+  assert.ok(Object.values(result.badgeRates).every(v=>typeof v==='number'));
+  assert.equal(board(stable).badgeRates,undefined);
+  dev.private.run('DELETE FROM account_google WHERE subject=?','b');
+  now+=61000;
+  assert.equal(board(dev).badgeRates.first,50);
+});

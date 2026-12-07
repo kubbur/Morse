@@ -32,9 +32,9 @@ body:is([data-active-view=practice],[data-active-view=send]) main{padding-top:24
 :is(#view-practice,#focus-practice) .signal-art{width:28px;height:28px;margin:0}
 :is(#view-practice,#focus-practice) .signal-center{width:28px;height:28px;border:0;box-shadow:none;background:transparent}
 :is(#view-practice,#focus-practice) .signal-center>.icon{width:21px;height:21px}
-:is(#view-practice,#focus-practice) .mastery-celebration{margin:0;max-width:none;min-width:0;text-align:left;line-height:1.2}
-:is(#view-practice,#focus-practice) .mastery-celebration>strong{font-size:14px;letter-spacing:0}
-:is(#view-practice,#focus-practice) .mastery-celebration>p{font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#view-practice,#focus-practice,#view-send) .mastery-celebration{margin:0;max-width:none;min-width:0;text-align:left;line-height:1.2}
+:is(#view-practice,#focus-practice,#view-send) .mastery-celebration>strong{font-size:14px;letter-spacing:0}
+:is(#view-practice,#focus-practice,#view-send) .mastery-celebration>p{font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :is(#view-practice,#focus-practice) .is-celebrating #audio-status{display:none}
 .live-morse{height:44px;min-height:44px;display:flex;align-items:center;justify-content:center;margin:2px auto;max-width:100%;overflow:hidden}
 #morse-placeholder{font-size:11px;color:var(--subtle)}
@@ -54,9 +54,9 @@ body:is([data-active-view=practice],[data-active-view=send]) main{padding-top:24
 .morse-character.is-slow .morse-symbol:not(.is-current){color:var(--orange)}
 .morse-character.is-copied .morse-symbol:not(.is-current){color:var(--orange)}
 .receiver-stage.is-by-ear #morse-placeholder{color:var(--accent-text);font-weight:500}
-:is(#view-practice,#focus-practice) .mastery-dots[data-count="6"]{grid-template-columns:repeat(6,minmax(0,1fr))}
-:is(#view-practice,#focus-practice) .mastery-info:disabled{opacity:1;cursor:default;color:var(--muted)}
-:is(#view-practice,#focus-practice) .mastery-info:disabled>.icon{display:none}
+:is(#view-practice,#focus-practice,#view-send) .mastery-dots[data-count="6"]{grid-template-columns:repeat(6,minmax(0,1fr))}
+:is(#view-practice,#focus-practice,#view-send) .mastery-info:disabled{opacity:1;cursor:default;color:var(--muted)}
+:is(#view-practice,#focus-practice,#view-send) .mastery-info:disabled>.icon{display:none}
 @media(max-width:760px){.receiver[data-listening="true"] .lesson-pill{display:none}}
 .receiver-stage.is-by-ear.is-playing #morse-placeholder:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:8px;box-shadow:0 0 12px color-mix(in srgb,var(--accent) 35%,transparent)}
 .listening-card{padding:24px;margin-bottom:20px}
@@ -102,14 +102,14 @@ body:is([data-active-view=practice],[data-active-view=send]) main{padding-top:24
 .helper-actions>button:disabled{color:var(--subtle)}
 .practice-progress{margin-top:10px;border-top:1px solid var(--border);padding-top:10px;overflow-anchor:none}
 .progress-caption h3{font-size:11px;font-weight:600;letter-spacing:0}
-:is(#view-practice,#focus-practice) .mastery-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:6px;padding-top:0;border-top:0;font-size:10px}
-:is(#view-practice,#focus-practice) .mastery-dots{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:3px}
-:is(#view-practice,#focus-practice) .mastery-dots i{width:100%;height:5px;border-radius:3px}
-:is(#view-practice,#focus-practice) .level-path{grid-template-columns:repeat(10,minmax(0,1fr));gap:0;margin-top:8px}
-:is(#view-practice,#focus-practice) .level-stop{min-height:40px;justify-content:center;padding:3px 0;gap:0}
-:is(#view-practice,#focus-practice) .level-stop>span{width:28px;height:28px;font-size:11px}
-:is(#view-practice,#focus-practice) .level-stop:before{display:block;top:20px}
-:is(#view-practice,#focus-practice) .level-stop:last-child:before{display:none}
+:is(#view-practice,#focus-practice,#view-send) .mastery-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:6px;padding-top:0;border-top:0;font-size:10px}
+:is(#view-practice,#focus-practice,#view-send) .mastery-dots{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:3px}
+:is(#view-practice,#focus-practice,#view-send) .mastery-dots i{width:100%;height:5px;border-radius:3px}
+:is(#view-practice,#focus-practice,#view-send) .level-path{grid-template-columns:repeat(10,minmax(0,1fr));gap:0;margin-top:8px}
+:is(#view-practice,#focus-practice,#view-send) .level-stop{min-height:40px;justify-content:center;padding:3px 0;gap:0}
+:is(#view-practice,#focus-practice,#view-send) .level-stop>span{width:28px;height:28px;font-size:11px}
+:is(#view-practice,#focus-practice,#view-send) .level-stop:before{display:block;top:20px}
+:is(#view-practice,#focus-practice,#view-send) .level-stop:last-child:before{display:none}
 :is(#view-practice,#focus-practice) .helper-actions{margin-top:8px;min-height:44px}
 :is(#view-practice,#focus-practice) .helper-actions>button{padding-block:10px}
 #view-journey .goal-card{padding:22px 24px 0}
@@ -142,8 +142,8 @@ body:is([data-active-view=practice],[data-active-view=send]) main{padding-top:24
   body.practice-keyboard :is(#view-practice,#focus-practice) .signal-center>.icon{width:18px;height:18px}
   body.practice-keyboard .status-pill{font-size:9px;white-space:nowrap}
   body.practice-keyboard .status-pill .live-dot{display:none}
-  body.practice-keyboard :is(#view-practice,#focus-practice) .mastery-celebration>strong{font-size:11px}
-  body.practice-keyboard :is(#view-practice,#focus-practice) .mastery-celebration>p{font-size:9px}
+  body.practice-keyboard :is(#view-practice,#focus-practice,#view-send) .mastery-celebration>strong{font-size:11px}
+  body.practice-keyboard :is(#view-practice,#focus-practice,#view-send) .mastery-celebration>p{font-size:9px}
   body.practice-keyboard .live-morse{grid-column:1/-1;grid-row:2;width:100%;height:56px;min-height:56px;margin-block:0}
   body.practice-keyboard :is(#view-practice,#focus-practice) .signal-settings{grid-column:2;grid-row:1;margin-top:0}
   body.practice-keyboard :is(#view-practice,#focus-practice) .signal-settings>span,body.practice-keyboard :is(#view-practice,#focus-practice) .signal-settings>i{display:none}
@@ -151,7 +151,7 @@ body:is([data-active-view=practice],[data-active-view=send]) main{padding-top:24
   body.practice-keyboard .morse-toggle{min-height:28px}
   body.practice-keyboard .progress-caption,body.practice-keyboard .level-path{display:none}
   body.practice-keyboard .practice-progress{padding:6px 76px 9px 0;margin-top:6px}
-  body.practice-keyboard :is(#view-practice,#focus-practice) .mastery-row{margin-top:0}
+  body.practice-keyboard :is(#view-practice,#focus-practice,#view-send) .mastery-row{margin-top:0}
   body.practice-keyboard :is(#view-practice,#focus-practice) .helper-actions{position:absolute;right:12px;bottom:7px;min-height:32px;margin:0;border:0;gap:4px}
   body.practice-keyboard :is(#view-practice,#focus-practice) .helper-actions>button{width:32px;min-height:32px;padding:0;font-size:0;justify-content:center;gap:0}
   body.practice-keyboard #view-practice #skip-button{display:none}
@@ -161,8 +161,8 @@ body:is([data-active-view=practice],[data-active-view=send]) main{padding-top:24
   .replay-button{min-width:90px;padding:8px 10px;font-size:12px;gap:6px}
   .replay-label{display:none}
   .replay-label-short{display:inline}
-  :is(#view-practice,#focus-practice) .level-stop>span{width:24px;height:24px;font-size:10px}
-  :is(#view-practice,#focus-practice) .level-stop.current>span{box-shadow:none}
+  :is(#view-practice,#focus-practice,#view-send) .level-stop>span{width:24px;height:24px;font-size:10px}
+  :is(#view-practice,#focus-practice,#view-send) .level-stop.current>span{box-shadow:none}
   :is(#view-practice,#focus-practice) .signal-settings{font-size:9px;gap:5px}
   .morse-toggle{font-size:10px;margin-left:0}
 }
@@ -499,7 +499,6 @@ body.practice-keyboard .reward-detail{font-size:9px;max-width:220px}
 .send-heading h2{font-size:clamp(22px,3vw,32px);margin:8px 0}
 .send-heading .signal-level{margin:0;font-size:14px}
 .send-level-select{width:min(290px,40%);font-size:14px}
-#send-instruction{min-block-size:2lh;font-size:15px;line-height:1.5;margin:20px 0}
 .send-exercise{position:relative;text-align:center;padding:16px;background:var(--bg);border:1px solid var(--border);border-radius:18px;min-block-size:clamp(230px,25vh,280px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 .send-exercise>*{flex-shrink:0}
 .send-target-label{font-size:11px;font-weight:700;letter-spacing:.15em;color:var(--muted)}
@@ -513,7 +512,6 @@ body.practice-keyboard .reward-detail{font-size:9px;max-width:220px}
 .send-example-actions .button{padding:10px 17px;min-height:42px;font-size:14px}
 #send-context{margin:0;max-width:600px}
 .send-input-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--muted);font-size:12px;line-height:1.5;margin:20px 0 10px}
-.send-input-bar #send-speed-label{white-space:nowrap;font-family:var(--mono)}
 .send-capture{--gold:#ffda83;--star:polygon(50% 0,63% 36%,100% 50%,63% 64%,50% 100%,37% 64%,0 50%,37% 36%);position:relative;box-sizing:border-box;display:grid;grid-template-rows:16px 38px auto;min-height:194px;min-width:0;padding:12px 18px;border:2px solid var(--border);border-radius:16px;background:var(--bg);transition:border-color .12s}
 [data-theme=light] .send-capture{--gold:#895300}
 .send-capture>.eyebrow{font-size:10px}
@@ -618,18 +616,7 @@ body.practice-keyboard .reward-detail{font-size:9px;max-width:220px}
 @media(max-width:600px){#send-instruction{min-block-size:3lh}.send-capture{min-height:214px}.send-input-state{flex-basis:100%;min-height:2lh}}
 .send-attempt-actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .send-attempt-actions .button{min-height:40px;padding:8px 16px;font-size:14px}
-.send-progress{margin-top:22px;padding-top:20px;border-top:1px solid var(--border)}
-.send-progress .section-heading{gap:12px;margin-bottom:12px;font-size:14px}
-.send-progress .progress-track{height:8px}
 #send-progress-rule{font-size:12px;line-height:1.5;margin:10px 0 0}
-.send-options{padding:22px 30px;max-width:1060px;margin:20px auto 0}
-.send-options details+details{border-top:1px solid var(--border);margin-top:18px;padding-top:18px}
-.send-options summary{font-weight:700;cursor:pointer;min-height:32px;align-content:center}
-.send-options-grid{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:24px;margin-top:20px}
-.send-options .field{margin:0;gap:10px;min-width:0}
-.send-options select{width:100%;font-size:14px}
-.send-options .button{padding:10px 14px;min-height:44px;font-size:14px}
-.send-options p,.send-options small{font-size:12px;line-height:1.6}
 .send-range{display:flex;align-items:center;gap:12px}
 .send-range input{min-width:0;flex:1}
 .send-range output{min-width:62px;text-align:right;font-family:var(--mono);font-size:12px}
@@ -657,10 +644,6 @@ body.practice-keyboard .reward-detail{font-size:9px;max-width:220px}
  .send-capture{padding:10px 12px}
  .send-key-controls .button{min-width:0;min-height:70px}
  .send-feedback{font-size:13px}
- .send-progress .section-heading{align-items:flex-start;flex-wrap:wrap}
- .send-options{padding:18px;margin-top:16px;border-radius:20px}
- .send-options-grid{grid-template-columns:1fr;gap:20px}
- .send-options-grid>.field+.field{border-top:1px solid var(--border);padding-top:20px}
  .send-target.long-target{font-size:26px}
 }
 .send-level-select{font-family:var(--font);color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px;min-height:44px}
@@ -671,11 +654,7 @@ body.practice-keyboard .reward-detail{font-size:9px;max-width:220px}
 @media(max-width:760px){#sending-journey{padding:20px}}
 
 /* Each control has one position marker. Values and units stay visible at all widths. */
-.quick-sound summary{cursor:pointer;font-weight:700}
-.quick-sound-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px;margin:18px 0 8px}
-.quick-sound .lab-control{margin:0}
 .lab-control>.range-limits{display:flex;justify-content:space-between;margin:0;color:var(--muted);font:11px var(--mono)}
-.quick-sound output{white-space:nowrap;font-variant-numeric:tabular-nums}
 .input-settings .field{margin:12px 0;min-width:0}
 .input-settings .field select{width:100%}
 .input-settings .field button,.input-settings .field input[type=checkbox]{width:auto}
@@ -696,7 +675,6 @@ body.practice-keyboard .reward-detail{font-size:9px;max-width:220px}
 #download-recovery{justify-self:start}
 #recovery-issued{display:grid;gap:4px;margin-top:10px}
 #recovery-output{user-select:all;overflow-wrap:anywhere;font-family:var(--mono)}
-@media(max-width:620px){.quick-sound-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* Listen and Send use the same practice card at desktop sizes. Compact typing
    and focused practice keep their existing small-screen layouts. */
@@ -748,12 +726,12 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 @media (max-width: 540px) {
   .tx-resume-actions { grid-template-columns: 1fr; }
 }
-.tx-course-tools,.tx-preferences,.rx-dials,.rotary-controls,.personal-fields,.channel-options{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tx-course-tools,.tx-preferences,.practice-dials,.rotary-controls,.personal-fields,.channel-options{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tx-course-tools{justify-content:flex-end}.tx-course-tools .paddle-guide{margin:0;padding:.25rem 0;min-height:0;border:0;font-size:.85rem}
 #tx-level-row{margin-block:6px}.tx-preferences{justify-content:space-between;margin-block:12px}.tx-preferences select,.personal-fields :is(input,textarea){background:var(--bg);color:var(--text);padding:.5rem;border:1px solid var(--border);border-radius:8px;font:inherit}
 .personal-fields{display:grid;margin-block:14px}.personal-fields label{display:grid;gap:4px}
 .send-exercise{min-block-size:145px}.send-capture{min-height:108px;grid-template-rows:auto auto auto}.send-capture .gap-detail:empty{display:none}.gap-detail{margin:.25rem 0}.missed-gap{background:var(--orange);color:var(--accent-ink);border-radius:.2rem;padding:0 .2rem}
-#send-instruction{min-block-size:0}.rx-dials{justify-content:flex-end;margin-block:6px 14px;gap:20px}.rx-dials label,.rx-dials output{font-size:.82rem}
+#send-instruction{min-block-size:0}.practice-dials{justify-content:flex-end;margin-block:6px 14px;gap:20px}.practice-dials label,.practice-dials output{font-size:.82rem}
 .rotary-controls{flex-wrap:nowrap;gap:4px;margin-top:4px}.rotary-controls + .range-limits{display:none}
 .rotary,.knob { background: radial-gradient(circle,transparent 60%,#111b14 62%,transparent 66%),repeating-conic-gradient(#1b231c 0 4deg,#566050 4deg 7deg,#30392e 7deg 10deg); border-radius: 50%; border: 3px solid #172018; box-shadow: 0 3px 5px #0008,0 0 0 1px #67725e; }
 .rotary::before,.knob::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: radial-gradient(circle at 27% 20%,#59654f,#30392c 76%); box-shadow: inset 0 1px 2px #8b947a7a; }
@@ -765,7 +743,7 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 #native-cal{padding:12px;border:1px solid var(--border);border-radius:10px}#native-cal label{display:block;margin-block:10px}.calibration-actions,.channel-options{display:flex;gap:8px}#native-start{justify-self:start}
 .update-bar .channel-options{flex-wrap:nowrap;gap:2px}.channel-options label{position:relative;cursor:pointer}.channel-options input{position:absolute;opacity:0}.channel-options span{display:inline-block;border:1px solid var(--border);border-radius:8px;padding:5px 12px}.channel-options input:checked+span{background:var(--surface-3);color:var(--accent-text)}.channel-options input:checked+span::before{content:"✓ "}
 .update-bar .update-version{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.update-bar .update-version p{margin:0}.update-bar .pair-actions{margin-inline-start:auto}
-@media(max-width:620px){.tx-course-tools{justify-content:flex-start}.rx-dials{justify-content:flex-start;gap:10px}.calibration-actions{flex-direction:column}.update-bar .pair-actions{margin:0}.send-exercise{min-block-size:130px}.send-capture{min-height:100px}}
+@media(max-width:620px){.tx-course-tools{justify-content:flex-start}.practice-dials{justify-content:flex-start;gap:10px}.calibration-actions{flex-direction:column}.update-bar .pair-actions{margin:0}.send-exercise{min-block-size:130px}.send-capture{min-height:100px}}
 
 #nav-shack.occupied{color:var(--accent-text);text-shadow:0 0 9px var(--green)}
 #nav-shack.arrival{animation:shack-arrival .85s ease-out 1}
@@ -782,7 +760,7 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 @media(pointer:coarse){.tx-course-tools .paddle-guide{min-height:44px;align-content:center}}
 
 /* RX and TX share the practice frame and the transceiver's tuning controls. */
-.sender,.send-options {width:100%;max-width:none}
+.sender {width:100%;max-width:none}
 .practice-level {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:.82rem}
 #rx-level-row {margin:0 clamp(16px,3vw,30px) 16px}
 #tx-level-row {margin:12px 0}
@@ -793,19 +771,18 @@ html[data-theme=black],html[data-theme=black] body{background:#000}
 #response-timing-controls .field {margin:0 0 12px}
 .revealed-answer:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px}
 .revealed-answer strong {display:block;font:650 1.4rem var(--mono);overflow-wrap:anywhere}
-#send-setup-title {margin:0;font-size:1.1rem}
 #send-plan {border-top:1px solid var(--border);margin-top:16px;padding-top:12px}
-.quick-sound-grid,.rx-dials {position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.practice-dials {position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 /* Bridge only the speed cards, even when pitch and volume wrap to row two. */
 .speed-link {position:absolute;grid-area:1 / 1 / 2 / 3;inset:0;margin:auto;z-index:1;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--border);background:var(--surface-2);color:var(--muted);box-shadow:0 0 0 3px var(--surface);touch-action:manipulation}
 .speed-link .icon {width:24px;height:24px;stroke-width:2;pointer-events:none}
 .speed-link[aria-pressed=true] {background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .speed-link:hover {border-color:var(--accent-text)}
 .speed-link:active {transform:scale(.95)}
-.rx-dials {grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--border);margin:0;padding:14px clamp(16px,3vw,30px)}
-:is(.rx-dials,.quick-sound-grid)>.lab-control {display:grid;justify-items:center;align-content:start;gap:7px;margin:0;padding:10px 4px;border:1px solid var(--border);border-radius:12px}
-:is(.rx-dials,.quick-sound-grid)>.lab-control>div:first-child {display:grid;justify-items:center;gap:1px;margin:0;text-align:center}
-:is(.rx-dials,.quick-sound-grid) output {font:600 .9rem var(--mono);color:var(--accent-text)}
+.practice-dials {grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--border);margin:0;padding:14px clamp(16px,3vw,30px)}
+.practice-dials>.lab-control {display:grid;justify-items:center;align-content:start;gap:7px;margin:0;padding:10px 4px;border:1px solid var(--border);border-radius:12px}
+.practice-dials>.lab-control>div:first-child {display:grid;justify-items:center;gap:1px;margin:0;text-align:center}
+.practice-dials output {font:600 .9rem var(--mono);color:var(--accent-text)}
 .rotary-controls {display:inline-flex;align-items:center;flex-direction:column;gap:7px;margin:0}
 .rotary {display:inline-block;width:48px;height:48px;touch-action:pan-y;user-select:none;-webkit-user-select:none;--rotation:var(--angle)}
 .rotary input[data-rotary] {position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;min-height:0;pointer-events:none}
@@ -818,12 +795,11 @@ html[data-theme=black] dialog[open] {background:#000;border-color:#000;transform
 html[data-theme=black] dialog::backdrop {background:#000;backdrop-filter:none}
 @media(pointer:coarse) {.dial-step {min-width:44px;min-height:44px}}
 @media(max-width:700px) {
-  .sender,.send-options {padding:16px}
+  .sender {padding:16px}
   .send-heading {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
   .tx-course-tools {justify-content:flex-start;gap:4px 12px}
   .tx-course-tools .paddle-guide {font-size:.78rem;min-height:36px}
   .practice-level .send-level-select {width:100%}
-  .quick-sound-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
   #send-instruction {min-block-size:2lh;margin:8px 0}
   .send-exercise {min-block-size:122px;padding:10px;gap:4px}
   .send-capture {min-height:172px;padding:6px 12px;grid-template-rows:14px 28px auto}
@@ -886,12 +862,7 @@ body {padding-top:var(--header-height)}
 .trace-space[data-hit=miss]{background:color-mix(in srgb,var(--orange,#ed976d) 23%,transparent);border-bottom:3px solid var(--orange,#ed976d)}
 .trace-inspect:hover{outline:1px solid var(--text)}
 #send-gap-detail:empty{display:none}
-.global-sound{grid-column:1/-1}
-.global-sound .activity-switch{margin-top:12px;background:var(--bg);max-width:100%}
-.global-sound .activity-switch button{min-height:44px;padding-inline:clamp(10px,3vw,18px)}
-.global-sound .activity-switch button[aria-pressed=true]{background:var(--surface-3)}
-@media(min-width:800px){.rx-dials{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-width:799px){.global-sound .quick-sound-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:800px){.practice-dials{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
 .badge-card[data-metal=copper]{--alloy:#ef9965}
 .badge-card[data-metal=steel]{--alloy:#b5cdda}
@@ -915,3 +886,42 @@ body {padding-top:var(--header-height)}
 .badge-card:not(.earned) .badge-symbol{opacity:.62}
 [data-kind=badge] .reward-eyebrow{font-size:clamp(13px,1.6vw,16px);font-weight:800;letter-spacing:.08em}
 [data-kind=badge] .reward-title{font-size:clamp(20px,2.6vw,29px)}
+
+/* Match the two course frames, including the space above the exercise. */
+#view-practice .receiver-title h2,.send-heading h2 {font-weight:500;letter-spacing:-.02em}
+#view-practice .receiver-title {margin-right:auto}
+#view-practice .receiver-top .learn-letters {margin:0}
+#view-practice .receiver-title .signal-level,.send-heading .signal-level {margin:0}
+#view-practice .receiver-title .eyebrow,.send-heading .eyebrow {font-size:10px}
+.send-heading .signal-level,.tx-course-tools .paddle-guide,.learn-letters {font-weight:400}
+.tx-course-tools .paddle-guide,.learn-letters {font-size:.78rem;line-height:1.3;min-height:32px}
+.tx-course-tools {gap:12px}
+#send-instruction {margin:0;min-block-size:2lh;color:var(--muted);line-height:1.4;font-size:.85rem;max-width:64ch}
+#send-instruction:empty {display:none}
+#send-setup {margin-top:12px}
+.signal-settings .morse-toggle,#send-help {font:400 .8rem var(--font);margin:0;padding:6px;color:var(--muted);min-height:36px}
+.signal-settings .morse-toggle input {position:absolute;opacity:0;pointer-events:none}
+.signal-settings .morse-toggle:focus-within {outline:2px solid var(--accent);border-radius:6px}
+.signal-settings .morse-toggle:has(:checked) {color:var(--accent-text);text-decoration:underline;text-underline-offset:4px}
+@media(max-width:760px) {
+  .sender {padding:16px}
+  .send-heading {display:grid;gap:8px}
+  .tx-course-tools {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center}
+  .tx-course-tools .paddle-guide {font-size:.75rem;min-height:32px;white-space:normal}
+  #tx-level-row {margin:16px 0}
+  #send-setup {padding-inline:0}
+}
+
+.badge-card .badge-rate {display:block;color:var(--muted);font-size:.75rem;margin-top:.2rem}
+
+@media(max-width:760px) {
+  body:not(.practice-keyboard) #view-practice .receiver-top {grid-template-rows:auto minmax(38px,auto)}
+  body:not(.practice-keyboard) #view-practice .receiver-stage {margin-inline:16px;padding:10px;border:1px solid var(--border);border-radius:18px;background:var(--bg)}
+  .tx-course-tools {min-height:38px}
+  #send-instruction {min-block-size:3lh}
+  .tx-course-tools .paddle-guide {line-height:1.25;padding:0}
+}
+@media(max-width:370px) {
+  .site-header .main-nav {display:flex;justify-content:space-between}
+  .site-header .main-nav button {flex:0 1 auto;padding-inline:3px;font-size:11px}
+}

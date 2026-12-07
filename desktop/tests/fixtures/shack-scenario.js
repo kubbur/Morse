@@ -52,11 +52,16 @@
   tab('log');check(q('.empty').textContent.includes('first card'),'QSL wall');
   click('[data-act="progress"]');check(view('journey') && q('#progress-return').textContent.includes('The Shack'),'Missing return from Progress');
   click('#progress-return');check(view('shack') && q('.shack-nav [aria-current]').dataset.id==='log','Return lost the logbook');
-  tab('shop');click('[data-act="bundle"]');
+  tab('shop');
+  check(!q('[data-act="bundle"]'),'Equipment sets are still for sale');
+  for (const id of ['kubbur-paddle','1-0','2-0']) {
+    click('[data-act="category"][data-slot="'+(id==='kubbur-paddle'?0:id[0])+'"]');
+    click('[data-act="buy"][data-id="'+id+'"]');
+  }
   check(q('.wallet strong').textContent===(8666).toLocaleString()+' coins','Checkout did not debit 4,667 coins');
   click('[data-act="progress"]');check(q('.shack-xp strong').textContent===(8666).toLocaleString()+' coins','Progress balance');
   click('#my-operator-profile');check(q('#operator-profile-dialog').open && q('.operator-xp').textContent.includes((13333).toLocaleString()),'Lifetime coins on My profile');
-  check(q('.operator-milestones').textContent.includes('QSL cards') && q('.operator-awards h3').textContent.includes('earned'),'Missing operator achievements');
+  check(q('#operator-profile-dialog .operator-milestones').textContent.includes('QSL cards') && q('.operator-awards h3').textContent.includes('earned'),'Missing operator achievements');
   click('[data-close="operator-profile-dialog"]');click('#progress-return');
   const learner=()=>testState().profiles[0], startCount=learner().sending.attempts;
   check(learner().stats.xp===13333,'Checkout changed lifetime coins');
@@ -126,7 +131,7 @@
   }
   const pitchBefore=learner().settings.tone, toneKnob=q('.pitch-knob');
   const minus=q('[data-act="pitch-step"][data-step="-50"]').getBoundingClientRect(), knobRect=toneKnob.getBoundingClientRect();
-  check(minus.left-knobRect.right>=0 && minus.left-knobRect.right<=10 && minus.width>=44 && minus.height>=44,'Pitch step buttons too far from the dial or too small');
+  check(minus.top>=knobRect.bottom-1 && minus.top-knobRect.bottom<=10 && minus.width>=44 && minus.height>=44,'Pitch step buttons must sit under the dial and fit a fingertip');
   click('[data-act="pitch-step"][data-step="50"]');
   check(q('[data-face="pitch"]').textContent===pitchBefore+50+' Hz' && learner().settings.tone===pitchBefore+50,'Radio pitch did not save to the profile');
   if(mac) await wait(()=>testSound()?.pitch===pitchBefore+50,'Radio pitch did not reach the native sidetone');
@@ -324,7 +329,12 @@
     await wait(()=>q('[data-face="decoded"]').textContent==='E','Underpowered station dropped local decoding');
     check(!testTransmissions.some(tx=>tx.f===7031),'Underpowered station transmitted');
   }else key('keyup','Space',' ');
-  tab('shop');click('[data-act="bundle"]');
+  tab('shop');
+  check(!q('[data-act="bundle"]'),'Equipment sets are still for sale');
+  for (const id of ['1-1','2-1']) {
+    click('[data-act="category"][data-slot="'+(id==='kubbur-paddle'?0:id[0])+'"]');
+    click('[data-act="buy"][data-id="'+id+'"]');
+  }
   check(!q('#nav-shack').hidden && q('.wallet strong').textContent==='0 coins','Spending all coins relocked the Shack');
   tab('bench');
   for(const slot of [0,1,2])click('[data-act="equip"][data-id="'+slot+'-1"]');
@@ -363,12 +373,12 @@
   check(learner().settings.shackWpm===37 && learner().settings.wpm===listenWpm && learner().sending.settings.wpm===lessonSettings.wpm,'Tuning overwrote a training speed');
   await closeSpeed(); callOn(7031);
   if (mac) {
-    const note=()=>q('[data-face="note"]').textContent;
-    await wait(()=>note().includes('Ready to send') && testSound().wpm===25,'Medium channel not ready');
+    const connected=()=>!q('.station-key').classList.contains('disconnected');
+    await wait(()=>connected() && testSound().wpm===25,'Medium channel not ready');
     testPaddleReconnect();
-    check(note().includes('Connect your paddle adapter'),'Disconnected paddle still shown ready');
+    check(!connected() && !q('.radio-note').textContent.includes('Connect your'),'Disconnected paddle still shown ready');
     testPaddleReady();
-    check(note().includes('Ready to send'),'Reconnected paddle still shown disconnected');
+    check(connected(),'Reconnected paddle still shown disconnected');
     click('#open-progress');
     document.dispatchEvent(new Event('visibilitychange'));
     check(!testShackRadio.listening,'Saved progress did not suspend reception');
@@ -381,29 +391,50 @@
   click('[data-act="decoder"]');callOn(7036);
   check(q('[data-act="decoder"]').getAttribute('aria-pressed')==='false','Retuning lost decoder switch');
   click('[data-act="decoder"]');
-  click('[data-act="qso-call"]');
+  const beforePractice=testTransmissions.length, soloAudio=[];
+  const {MorseAudio}=await import('./js/audio.mjs');
+  const play=MorseAudio.prototype.play;
+  MorseAudio.prototype.play=async (text,settings)=>{soloAudio.push({text,settings});return {completed:true};};
+  click('[data-act="practice"]');
   await wait(()=>!testBandMembers.size,'QSO practice stayed connected to a live station');
-  check(q('.qso-trainer strong').textContent==='QRL?' && !q('.instrument'),'Practice should begin by checking the frequency');
-  click('[data-act="qso-check"]');
-  check(q('.qso-trainer strong').textContent==='QRL?','An empty answer advanced practice');
-  click('[data-act="qso-hint"]');check(!q('.qso-trainer strong'),'Memory mode exposed the answer');
+  check(q('.instrument [data-act=practice]').getAttribute('aria-pressed')==='true' && !q('.qso-trainer,.beacon-card'),'Practice should stay on the radio');
   if (mac) {
     const {timeline}=await import('./js/morse.mjs');
     await wait(()=>testSound().wpm===preferred && testPaddleMuted()===false,'Solo keyer not ready');
     testPaddleElement(0,0);
-    for (const t of timeline('QRL?',{wpm:preferred,farnsworth:preferred}).tones) {
-      const at=100+Math.round(t.start*1000);
-      testPaddleElement(1,at);testPaddleElement(2,at+Math.round(t.duration*1000));
+    let cursor=100;
+    function send(text) {
+      const plan=timeline(text,{wpm:preferred,farnsworth:preferred});
+      for (const t of plan.tones) {
+        const at=cursor+Math.round(t.start*1000);
+        testPaddleElement(1,at);testPaddleElement(2,at+Math.round(t.duration*1000));
+      }
+      cursor+=Math.ceil(plan.duration*1000)+3000;
     }
-    check(q('[data-copy]').textContent==='QRL?','Solo paddle copy');
-    click('[data-act="settings"]');await closeSpeed();
-    check(q('[data-copy]').textContent==='QRL?','Settings erased the reply');
-    click('[data-act="qso-check"]');
-    check(q('.qso-trainer .label').textContent.includes('2 /') && q('[data-copy]').textContent==='Ready to send','Shown reply could not be graded after closing settings');
+    send('QRL?');
+    await wait(()=>q('[data-face="decoded"]').textContent==='QRL?','Solo paddle copy');
+    await new Promise(resolve=>setTimeout(resolve,2650));
+    check(!soloAudio.length,'A clear practice frequency must remain silent after QRL?');
+    send('CQ CQ DE TF3KBR K');
+    await wait(()=>soloAudio.length,'No audible answer to the keyed CQ');
+    check(soloAudio[0].text.startsWith('TF3KBR DE '),'Practice did not address the calling operator');
+    click('[data-act="decoder"]');
+    send('QTH? K');
+    await wait(()=>soloAudio.length===2,'Turning the decoder off stopped the contact');
+    check(soloAudio[1].text.includes('QTH') && !q('[data-face="decoded"]').textContent,'QTH request or blind reception failed');
+    click('[data-act="decoder"]');
+  } else {
+    await new Promise(resolve=>setTimeout(resolve,5800));
+    check(soloAudio[0]?.text.startsWith('CQ '),'An idle operator did not hear a CQ');
+    key('keydown','Space',' ');key('keyup','Space',' ');
   }
+  MorseAudio.prototype.play=play;
+  check(testTransmissions.length===beforePractice,'Offline practice sent a live signal');
+  click('[data-act="practice"]');
+  await wait(()=>testBandMembers.size,'Ending practice did not restore live reception');
   tab('air');callOn(7031);
   tab('bench');click('[data-act="equip"][data-id="1-0"]');tab('air');
-  check(q('.instrument').dataset.rig==='0' && q('[data-face="note"]').textContent.includes((13333).toLocaleString()+' coins to transmit'),'Downgrade must change face and frequencies');
+  check(q('.instrument').dataset.rig==='0' && q('[data-face="note"]').textContent.includes('upgrade your station'),'Downgrade must change face and frequencies');
   click('[data-act="progress"]');click('.progress-practice-actions [data-view="send"]');check(view('send'),'Practice sending route');
   go('journey');click('.progress-practice-actions [data-view="practice"]');check(view('practice'),'Practice listening route');
   window.testComplete=true;

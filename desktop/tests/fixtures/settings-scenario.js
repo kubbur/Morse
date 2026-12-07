@@ -84,7 +84,7 @@
   };
   const original=current().settings;
   if (!original.linkSpeeds) get('send-link-speeds').click();
-  expect(linked('send',true) && linked('rx',false) && linked('global',false),'TX link changed RX or Settings');
+  expect(linked('send',true) && linked('rx',false),'TX link changed RX or Settings');
   change('send-wpm',27);
   expect(get('rx-spacing').valueAsNumber===original.farnsworth && current().sending.settings.farnsworth===27,'TX link changed the RX spacing');
   change('send-farnsworth',21);
@@ -100,29 +100,30 @@
   expect(get('send-farnsworth').value==='42' && current().sending.settings.farnsworth===42,'Restored spacing preference');
   change('send-wpm',32);
   tab('practice');
-  expect(get('view-send').contains(quick) && get('summary-tone').textContent==='1150 Hz','Listening did not use the sending controls');
+  expect(get('view-send').contains(quick) && get('rx-tone').value==='1150','Listening did not use the sending controls');
   const oldListenSpeed = current().settings.wpm;
-  expect(get('summary-wpm').textContent===oldListenSpeed+' WPM' && oldListenSpeed===original.wpm,'Sending changed RX speed');
-  tab('lab'); change('lab-listen-wpm',36); change('lab-curve','exponential'); change('lab-rise',8); change('lab-fall',11);
-  const mode=name=>document.querySelector('[data-speed-mode="'+name+'"]').click();
-  mode('shack');
-  expect(get('global-wpm').valueAsNumber===original.wpm && get('global-farnsworth').valueAsNumber===original.farnsworth,'Shack did not retain the original pair');
-  get('global-link-speeds').click(); change('global-farnsworth',14);
-  expect(current().settings.shackWpm===14 && current().settings.shackFarnsworth===14 && linked('global',true),'Settings missed the Shack pair');
-  mode('tx');
-  expect(get('global-wpm').value==='32' && get('global-farnsworth').value==='42' && linked('global',false),'Settings missed the TX pair');
-  change('global-farnsworth',19);
-  expect(get('send-farnsworth').value==='19' && get('send-speed-label').textContent.includes('19 WPM spacing'),'TX did not use its Settings spacing');
-  mode('rx');
-  expect(get('global-wpm').value==='36' && get('global-farnsworth').valueAsNumber===original.farnsworth && linked('global',false),'Settings missed RX');
+  expect(get('rx-speed').valueAsNumber===oldListenSpeed && oldListenSpeed===original.wpm,'Sending changed RX speed');
+  tab('lab');
+  expect(!get('practice-sound') && !get('summary-tone') && !get('send-speed-label'),'Duplicate sound controls or readouts');
+  tab('practice'); change('rx-speed',36);
+  expect(get('rx-speed').value==='36' && current().settings.wpm===36,'RX did not save the dial speed');
+  tab('lab');change('lab-curve','exponential'); change('lab-rise',8); change('lab-fall',11);
+  expect(current().settings.shackWpm===original.wpm,'RX changed the Shack speed');
+  tab('send');
+  expect(get('send-wpm').value==='32' && get('send-farnsworth').value==='42' && linked('send',false),'Sending lost dial preferences');
+  change('send-farnsworth',19);
+  expect(current().settings.sendFarnsworth===19 && get('rx-speed').value==='36' && linked('rx',false),'TX changed RX');
+  tab('lab');
   expect(current().settings.curve==='exponential' && current().sending.settings.wpm===32,'Listening changed TX');
   if(mac) await wait(()=>{const n=testSound();return n?.pitch===1150 && n.volume===64 && n.curve===2 && n.rise===8 && n.fall===11 && n.wpm===32 && n.farnsworth===19;},'Helper missed TX timing or shared sound');
   get('reset-audio').click();
-  expect(current().settings.tone===1150 && current().settings.wpm===36 && current().sending.settings.wpm===32 && current().settings.shackWpm===14 && current().settings.curve==='smooth','Envelope reset changed speeds');
+  expect(current().settings.tone===1150 && current().settings.wpm===36 && current().sending.settings.wpm===32 && current().settings.shackWpm===original.wpm && current().settings.curve==='smooth','Envelope reset changed speeds');
   tab('journey');
   if(fixture.mode==='mac-local') expect(get('leaderboard-message').textContent==='Offline practice' && !testRequests.includes('scores/leaderboard'),'Live leaderboard claimed locally');
   else {
     await wait(()=>testRequests.includes('scores/leaderboard'),'Public ranking read');
+    await wait(()=>document.querySelector('[data-badge="first"] .badge-rate')?.textContent==='32.7% of players earned this' &&
+      document.querySelector('[data-badge="send-first"] .badge-rate')?.textContent==='0.0% of players earned this','Missing RX or TX earn rate');
     if(fixture.mode==='mac-staging') expect(get('leaderboard-title').textContent==='Local test leaderboard','Test board source missing');
     if(fixture.mode==='mac-dev') expect(get('leaderboard-title').textContent==='Dev leaderboard','Dev board source missing');
   }

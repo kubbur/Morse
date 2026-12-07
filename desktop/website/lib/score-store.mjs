@@ -3,7 +3,7 @@ import { sanitizeCallsign, dayStreak } from '../public/js/progress.mjs';
 import { validSendingXP } from '../public/js/sending.mjs';
 import { balances, equipmentSnapshot, mergeShack, sanitizeShack, QSL_XP } from '../public/js/shack-model.mjs';
 import { SyncError } from './sync-store.mjs';
-import { operatorBadges, validAchievements } from '../public/js/operator-achievements.mjs';
+import { operatorAchievements, operatorBadges, validAchievements } from '../public/js/operator-achievements.mjs';
 
 export const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw new SyncError(status, message); };
@@ -232,6 +232,28 @@ export class ScoreStore {
     return { revision:nextRevision, visible, xp:Math.max(best,ledger()), ...(cards ? {qslCards:cards} : {}), ...(absoluteOnly ? {absoluteOnly:true} : {}), ...(visible ? {covered:covered()} : {}),
       ...(!toggle ? {acknowledged:body.results.map(r=>r.id)} : {}) };
   }
+  badgeRates() {
+    const s=this.store;
+    if (this.badgeCache?.expires>s.now()) return this.badgeCache.rates;
+    if (!s.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_keys'")) return null;
+    // An account may have several passkeys, a Google login and many devices.
+    // UNION counts its save just once, regardless of leaderboard visibility.
+    const rows=s.db.prepare(`SELECT profile FROM saves JOIN (
+      SELECT save_id FROM account_keys UNION SELECT save_id FROM account_google
+    ) accounts ON accounts.save_id=saves.id`).iterate();
+    const counts=new Map([...operatorBadges.keys()].map(id=>[id,0]));
+    let total=0;
+    for (const {profile} of rows) {
+      const player=JSON.parse(profile);
+      const earned=new Set([...operatorAchievements(player).badges,...(player.shack?.sold || [])]);
+      for (const id of earned) if (counts.has(id)) counts.set(id,counts.get(id)+1);
+      total++;
+    }
+    // Only rounded percentages leave the server. No per-player records or IDs.
+    const rates=total ? Object.fromEntries([...counts].map(([id,n])=>[id,Math.round(1000*n/total)/10])) : null;
+    this.badgeCache={rates,expires:s.now()+60000};
+    return rates;
+  }
   request(action, token, privateToken, body) {
     const s = this.store;
     return s.transaction(() => {
@@ -244,7 +266,8 @@ export class ScoreStore {
           const legacy=s.get('SELECT days FROM original_days WHERE call=?',row.callsign);
           return { ...row, ...(summary ? {achievements:JSON.parse(summary)} : {}), rank: i + 1, streak: dayStreak({ days:{...(legacy?JSON.parse(legacy.days):{}),...days} }, new Date(s.now())) };
         });
-        return { entries: entries.slice(0,50), me: entries.find(e => e.callsign === publisher?.call) || null };
+        const badgeRates=this.badgeRates();
+        return { ...(badgeRates ? {badgeRates} : {}), entries: entries.slice(0,50), me: entries.find(e => e.callsign === publisher?.call) || null };
       }
       if (!key) fail(401, 'Publisher credential required.');
       if (s.get('SELECT key FROM revoked_publishers WHERE key=?',key)) fail(403,'This device was revoked.');
@@ -285,7 +308,7 @@ export class ScoreStore {
               receipts.some(id=>typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id))) fail(400,'Invalid QSL card receipts.');
           return recordAchievements(s,callsign,achievements,receipts);
         }
-        if (!exact(body,['callsign','generation','revision','station']) || !station || !(exact(station,['converted','orders','equipped','sold','soldAt']) || exact(station,['converted','orders','equipped','sold','soldAt','trades','originalOrders'])))
+        if (!exact(body,['callsign','generation','revision','station']) || !station || !(exact(station,['converted','orders','equipped','sold','soldAt','pricedSales']) || exact(station,['converted','orders','equipped','sold','soldAt','pricedSales','trades','originalOrders'])))
           fail(400,'Invalid station equipment.');
         const incoming=equipmentSnapshot(sanitizeShack(station));
         if (!incoming) fail(400,'Missing equipment receipts.');

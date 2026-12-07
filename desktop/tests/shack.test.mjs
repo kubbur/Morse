@@ -5,7 +5,8 @@ import { configuration, createApp } from '../website/server.mjs';
 import { Exchange } from '../website/lib/exchange.mjs';
 import { newProfile, sanitizeState } from '../website/public/js/progress.mjs';
 import { mergeProgress, syncProfile, hasLocalChanges } from '../website/public/js/sync-data.mjs';
-import { items, equipment, cost, resalePrice, sanitizeShack, mergeShack, purchase, equip, wallet, balances, sellBadge, installed, receiving, assembled, invested, canTransmit, certify, alphabet, qualificationCredit, shackUnlocked, tiers, equipmentSnapshot, qslCount, QSL_XP, localLifetimeXP } from '../website/public/js/shack-model.mjs';
+import { operatorBadges } from '../website/public/js/operator-achievements.mjs';
+import { badgePrice, items, equipment, cost, resalePrice, sanitizeShack, mergeShack, purchase, equip, wallet, balances, sellBadge, installed, receiving, assembled, invested, canTransmit, certify, alphabet, qualificationCredit, shackUnlocked, tiers, equipmentSnapshot, qslCount, QSL_XP, localLifetimeXP } from '../website/public/js/shack-model.mjs';
 import { ShackUI } from '../website/public/js/shack-ui.mjs';
 import { decodeSending } from '../website/public/js/sending.mjs';
 import { SendingUI } from '../website/public/js/send-ui.mjs';
@@ -173,7 +174,10 @@ test('Progress routes target real practice views; Workbench contains only owned 
   const fresh=bench(ui);assert.doesNotMatch(fresh,/data-act="(?:buy|bundle|convert|sell)"/);assert.doesNotMatch(fresh,/data-portrait/);
   purchase(ui.s,['0-0'],10);assert.match(bench(ui),/data-portrait="0-0"/);
   assert.match(shop(ui),/data-act="buy"/);assert.doesNotMatch(air(ui),/Hold to key|data-key=/i);
-  assert.match(air(ui),/data-act="qso-call"/);
+  purchase(ui.s,['1-0'],11);equip(ui.s,'1-0',1,12);
+  assert.match(air(ui),/data-act="practice"/);
+  assert.doesNotMatch(air(ui),/qso-call|qso-answer|beacon-card/);
+  assert.doesNotMatch(shop(ui),/Equipment set|Buy set/);
   assert.match(logbook(ui),/QSL wall/);
 });
 
@@ -185,9 +189,9 @@ test('checkout spends coins once and adds unspent badge proceeds to the same bal
   assert.equal(purchase(s,starter,10,6000),true);
   assert.deepEqual(balances(s,6000),{xp:1000,spent:5000});
   sellBadge(s,'send-first',10);
-  assert.deepEqual(balances(s,6000),{xp:1035,spent:4965});
+  assert.deepEqual(balances(s,6000),{xp:1025,spent:4975});
   assert.equal(purchase(s,['0-1'],20,6000),true);
-  assert.deepEqual(balances(sanitizeShack(s),6020),{xp:221,spent:5799});
+  assert.deepEqual(balances(sanitizeShack(s),6020),{xp:211,spent:5809});
   const legacy=sanitizeShack({converted:800,sold:['send-first'],orders:{'1-0':1,'0-0':1,'2-0':1}});
   assert.deepEqual(balances(legacy,800),{xp:535,spent:265});
   const beforeUpgrade=structuredClone(legacy);
@@ -266,10 +270,26 @@ test('legacy unspent proceeds and signed-in badge sales use one wallet across de
   const second=structuredClone(s);
   sellBadge(s,'send-first',2);sellBadge(second,'send-first',3);
   const merged=mergeShack(s,second);
-  assert.equal(wallet(merged),5060);
+  assert.equal(wallet(merged),5050);
   assert.ok(purchase(merged,['0-0','1-0','2-0'],4));
-  assert.equal(wallet(mergeShack(merged,s)),60);
+  assert.equal(wallet(mergeShack(merged,s)),50);
   const p=newProfile();p.shackIntroSeen=true;
   const empty=syncProfile(newProfile());
   assert.equal(mergeProgress(empty,syncProfile(p),empty).shackIntroSeen,true);
+});
+
+test('every badge has a price and a prior sale keeps its amount through merge, snapshot and restore',()=>{
+  for (const id of operatorBadges.keys()) assert.ok(badgePrice(id)>0,id);
+  assert.deepEqual(['send-first','send-ten','send-clean-25','send-clean-50','send-hundred','send-clean-250'].map(badgePrice),[25,75,150,250,500,1000]);
+  const old=sanitizeShack({converted:5000,sold:['send-first','send-hundred'],soldAt:{'send-first':1,'send-hundred':2}});
+  const fresh=sanitizeShack({converted:5000});
+  assert.equal(wallet(old),5060);
+  assert.ok(sellBadge(fresh,'send-hundred',3));
+  assert.equal(wallet(fresh),5500);
+  assert.ok(sellBadge(fresh,'send-alphabet',4));
+  assert.equal(sellBadge(fresh,'send-alphabet',5),false);
+  for(const merged of [mergeShack(old,fresh),mergeShack(fresh,old)]) {
+    assert.equal(wallet(merged),6560);
+    assert.equal(wallet(sanitizeShack(equipmentSnapshot(merged))),6560);
+  }
 });

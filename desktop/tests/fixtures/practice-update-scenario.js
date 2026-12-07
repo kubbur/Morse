@@ -35,7 +35,7 @@
   } else {
     check(q('.station-key [data-id=kubbur-paddle]') && q('.station-aerial [data-id="2-0"]'),'Missing equipped desk gear');
     q('.station-key [data-id=kubbur-paddle]').click();
-    check(by('equipment-dialog').open && by('equipment-dialog').textContent.includes('In-game capabilities'),'Desk gear details');
+    check(by('equipment-dialog').open && by('equipment-dialog').querySelector('[data-access]').textContent.includes('Transmit range') && by('equipment-dialog').querySelector('canvas').dataset.portrait==='kubbur-paddle','Desk gear details');
     by('equipment-dialog').close();
   }
   const limits=by('air-speed');check(limits.min==='8' && limits.max==='12','Slow WPM limits');

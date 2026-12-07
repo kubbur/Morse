@@ -79,7 +79,7 @@
 
       <div class="practice-grid">
         <section class="receiver card" aria-labelledby="receiver-heading">
-          <div class="receiver-top"><div class="receiver-title"><span class="eyebrow" id="listen-chapter">Listening</span><h2 id="receiver-heading">Listening practice</h2><p class="signal-level" id="signal-level">Level 1</p></div><button type="button" class="learn-letters" id="learn-letters" aria-haspopup="dialog" aria-controls="guidance-dialog"><svg class="icon small" aria-hidden="true"><use href="#i-book"/></svg><span id="learn-label">Learn letters</span></button><button type="button" class="learn-letters" id="return-course" hidden>Back to course</button><button type="button" class="lesson-pill" id="choose-lesson" aria-label="Choose listening activity" aria-haspopup="dialog" aria-controls="activity-dialog"><span id="lesson-name">Course</span><svg class="icon small"><use href="#i-down"/></svg></button></div>
+          <div class="receiver-top"><div class="receiver-title"><span class="eyebrow" id="listen-chapter">Listening</span><h2 id="receiver-heading">Listening practice</h2><p class="signal-level" id="signal-level">Level 1</p></div><button type="button" class="lesson-pill" id="choose-lesson" aria-label="Choose listening activity" aria-haspopup="dialog" aria-controls="activity-dialog"><span id="lesson-name">Course</span><svg class="icon small"><use href="#i-down"/></svg></button><button type="button" class="learn-letters" id="learn-letters" aria-haspopup="dialog" aria-controls="guidance-dialog"><svg class="icon small" aria-hidden="true"><use href="#i-book"/></svg><span id="learn-label">Learn letters</span></button><button type="button" class="learn-letters" id="return-course" hidden>Back to course</button></div>
           <div class="practice-level" id="rx-level-row"><label for="rx-level">Course level</label><select id="rx-level" class="send-level-select"></select></div>
           <div id="practice-workspace">
           <div class="receiver-stage" id="receiver-stage">
@@ -88,7 +88,7 @@
 
             <p class="training-instruction" id="practice-instruction" hidden></p>
             <div id="reward-burst" class="reward-burst" aria-hidden="true" hidden></div>
-            <div class="signal-settings"><span id="summary-wpm">30 WPM</span><i></i><span id="summary-farnsworth">15 Farnsworth</span><i></i><span id="summary-tone">600 Hz</span><label class="morse-toggle"><input type="checkbox" id="show-morse" data-setting="showMorse" checked><span id="show-morse-label">Show Morse</span></label></div>
+            <div class="signal-settings"><label class="morse-toggle"><input type="checkbox" id="show-morse" data-setting="showMorse" checked><span id="show-morse-label">Show Morse</span></label></div>
           </div>
 
           <div class="copy-area">
@@ -114,7 +114,7 @@
             <div class="revealed-answer" id="revealed-answer" hidden><div><span class="eyebrow">The signal was</span><strong id="revealed-target"></strong></div><button class="button primary" type="button" id="revealed-continue">Continue</button></div>
           </div>
           </div>
-          <div class="rx-dials"><div class="lab-control"><div><label for="rx-speed">Character speed</label> <output for="rx-speed"><span data-value="wpm"></span> WPM</output></div><input type="range" id="rx-speed" data-setting="wpm" min="5" max="80" step="1" data-rotary></div><button id="rx-link-speeds" type="button" class="speed-link" data-setting="linkSpeeds" aria-label="Link speeds" aria-pressed="true" title="Unlink speeds"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button><div class="lab-control"><div><label for="rx-spacing">Spacing speed</label> <output for="rx-spacing"><span data-value="farnsworth"></span> WPM</output></div><input type="range" id="rx-spacing" data-setting="farnsworth" min="1" max="80" step="1" data-rotary></div><div class="lab-control"><div><label for="rx-tone">Pitch</label> <output for="rx-tone"><span data-value="tone"></span> Hz</output></div><input type="range" id="rx-tone" data-setting="tone" min="200" max="2000" step="50" data-rotary></div><div class="lab-control"><div><label for="rx-volume">Volume</label> <output for="rx-volume"><span data-value="volume"></span> %</output></div><input type="range" id="rx-volume" data-setting="volume" min="0" max="100" step="1" data-rotary></div></div>
+          <div class="rx-dials practice-dials"><div class="lab-control"><div><label for="rx-speed">Character speed</label> <output for="rx-speed"><span data-value="wpm"></span> WPM</output></div><input type="range" id="rx-speed" data-setting="wpm" min="5" max="80" step="1" data-rotary></div><button id="rx-link-speeds" type="button" class="speed-link" data-setting="linkSpeeds" aria-label="Link speeds" aria-pressed="true" title="Unlink speeds"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button><div class="lab-control"><div><label for="rx-spacing">Spacing speed</label> <output for="rx-spacing"><span data-value="farnsworth"></span> WPM</output></div><input type="range" id="rx-spacing" data-setting="farnsworth" min="1" max="80" step="1" data-rotary></div><div class="lab-control"><div><label for="rx-tone">Pitch</label> <output for="rx-tone"><span data-value="tone"></span> Hz</output></div><input type="range" id="rx-tone" data-setting="tone" min="200" max="2000" step="50" data-rotary></div><div class="lab-control"><div><label for="rx-volume">Volume</label> <output for="rx-volume"><span data-value="volume"></span> %</output></div><input type="range" id="rx-volume" data-setting="volume" min="0" max="100" step="1" data-rotary></div></div>
           <div class="empty-practice" id="empty-practice" hidden><svg class="icon"><use href="#i-sliders"/></svg><h3>No matching exercises</h3><p id="empty-copy"></p><button type="button" class="button primary" id="fix-lesson">Adjust lesson</button></div>
         </section>
 
@@ -126,16 +126,16 @@
       <h1 id="send-title" class="sr-only">Morse sending course</h1>
       <section class="card sender" id="sender" aria-labelledby="send-stage-title">
         <div class="send-heading"><div><span class="eyebrow" id="send-chapter">KEY TIMING</span><h2 id="send-stage-title">A dot · E</h2><p class="signal-level" id="send-level-label">TX · level 1/323</p></div><div class="tx-course-tools"><button type="button" id="tx-course-picker" class="lesson-pill" aria-haspopup="dialog" aria-controls="tx-courses-dialog"><span id="tx-course-name">Guided course</span><svg class="icon small" aria-hidden="true"><use href="#i-down"/></svg></button><button id="tx-personalise" class="text-button" hidden></button><a class="paddle-guide" href="https://github.com/kubbur/Morse/tree/main/docs/assembly" target="_blank" rel="noopener noreferrer">Build your own Morse paddle <span aria-hidden="true">↗</span></a></div></div><div class="practice-level" id="tx-level-row"><label for="send-level">Course level</label><select id="send-level" class="send-level-select"></select></div>
-        <p id="send-instruction" class="muted"></p>
         <div class="send-exercise" id="send-exercise">
+          <p id="send-instruction" class="training-instruction"></p>
           <div class="send-target-label" id="send-target-label">SEND</div><div id="send-target" class="send-target">E</div>
           <div id="send-pattern" class="send-pattern" role="img" aria-label="One dot"></div>
           <p id="send-context" class="muted small-copy" hidden></p>
-          <div class="send-example-actions"><button type="button" class="button secondary" id="send-listen"><svg class="icon small" aria-hidden="true"><use href="#i-play"/></svg><span>Hear example</span></button><button type="button" class="text-button" id="send-help">Show pattern and timing</button></div>
+          <div class="send-example-actions"><button type="button" class="button secondary" id="send-listen"><svg class="icon small" aria-hidden="true"><use href="#i-play"/></svg><span>Hear example</span></button><button type="button" class="text-button" id="send-help" title="Show pattern and timing">Show help</button></div>
           <div id="send-reward" class="reward-burst" aria-hidden="true" hidden></div>
         </div>
         <div class="tx-preferences"><label>Timing difficulty <select id="tx-difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label><label class="morse-toggle"><input type="checkbox" id="tx-skip-playback">Skip playback</label></div>
-        <div class="send-input-bar"><div class="send-input-state"><span id="send-input-status" role="status">Choose a paddle adapter or keyboard input.</span></div><button type="button" class="text-button" id="send-timing-choice" data-view="lab" hidden>Choose saved sound settings</button><span id="send-speed-label">30 WPM · standard spacing</span></div>
+        <div class="send-input-bar"><div class="send-input-state"><span id="send-input-status" role="status">Choose a paddle adapter or keyboard input.</span></div><button type="button" class="text-button" id="send-timing-choice" data-view="lab" hidden>Choose saved sound settings</button></div>
         <div class="send-capture" id="send-capture" role="group" aria-label="Your transmission">
           <span class="eyebrow">YOUR SENDING</span>
           <div class="send-readout"><output id="send-decoded" aria-label="Decoded Morse"></output><span id="send-hit" class="trace-verdict" hidden><strong class="trace-call"></strong><span class="trace-streak"></span></span></div>
@@ -150,23 +150,28 @@
         <p id="send-feedback" class="send-feedback" role="status">Your answer is checked after you release the key and pause.</p>
         <div class="send-metrics" id="send-metrics" hidden></div>
         <div class="send-attempt-actions"><button type="button" class="text-button" id="send-retry">Clear · Esc</button></div>
-        <div class="send-progress"><div class="section-heading"><strong id="send-progress-copy">0/3 clean transmissions</strong><span id="send-completed-count" class="muted small-copy">0/323 completed</span></div><div class="progress-track" id="send-progress-meter" role="progressbar" aria-label="Sending level progress" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"><div></div></div><p id="send-progress-rule" class="muted small-copy"></p></div>
-      </section>
-      <section class="card send-options" aria-label="Sending setup">
-        <section id="send-setup" class="quick-sound" data-speed-scope="tx" aria-labelledby="send-setup-title"><h2 id="send-setup-title">Input and speed</h2>
-          <div class="quick-sound-grid">
-            <div class="lab-control"><div><label for="send-wpm">Sending speed</label><output for="send-wpm"><span data-value="wpm">30</span> WPM</output></div>
-              <input id="send-wpm" type="range" data-rotary data-setting="wpm" min="5" max="80" step="1" value="30"><div class="range-limits" aria-hidden="true"><span>5</span><span>80</span></div></div>
-            <button id="send-link-speeds" type="button" class="speed-link" data-setting="linkSpeeds" aria-label="Link speeds" aria-pressed="true" title="Unlink speeds"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button>
-            <div class="lab-control"><div><label for="send-farnsworth">Spacing speed</label><output for="send-farnsworth"><span data-value="farnsworth">30</span> WPM</output></div>
-              <input id="send-farnsworth" type="range" data-rotary data-setting="farnsworth" min="1" max="80" step="1" value="15" aria-describedby="send-speed-hint"><div class="range-limits" aria-hidden="true"><span>1</span><span>80</span></div></div>
-            <div class="lab-control"><div><label for="send-pitch">Pitch</label><output for="send-pitch"><span data-value="tone">600</span> Hz</output></div>
-              <input id="send-pitch" type="range" data-rotary data-setting="tone" min="200" max="2000" step="50" value="600"><div class="range-limits" aria-hidden="true"><span>200</span><span>2000</span></div></div>
-            <div class="lab-control"><div><label for="send-volume">Volume</label><output for="send-volume"><span data-value="volume">55</span> %</output></div>
-              <input id="send-volume" type="range" data-rotary data-setting="volume" min="0" max="100" step="1" value="55"><div class="range-limits" aria-hidden="true"><span>0</span><span>100</span></div></div>
-          </div><p id="send-speed-hint" class="muted small-copy">Lower the spacing speed for longer gaps between letters and words.</p>
+        <section class="practice-progress" aria-labelledby="send-path-title">
+          <div class="progress-caption"><h3 id="send-path-title">Course progress</h3></div>
+          <div class="mastery-row">
+            <button type="button" class="mastery-info" id="send-mastery-info" aria-haspopup="dialog" aria-controls="send-mastery-dialog">
+              <span id="send-progress-copy"></span><svg class="icon small" aria-hidden="true"><use href="#i-help"/></svg>
+            </button>
+            <div class="mastery-dots" id="send-progress-meter" aria-hidden="true"></div>
+          </div>
+          <div class="level-path" id="send-level-path" aria-label="Choose sending level"></div>
         </section>
-        <details id="send-plan"><summary id="send-course-count">339-level course plan</summary><div id="send-course-plan"></div><p class="muted small-copy">Choose any level above. Sending achievements are saved separately from listening. A clean send earns 10 coins, plus 2 per additional character up to 10 extra characters. On multi-character sends, 90% timing accuracy adds 4 coins. Measured speed then adds 1 coin at 20 WPM or 2 at 30 WPM. Mastering a level adds 30 coins. These are practice contacts.</p></details>
+        <section id="send-setup" class="practice-dials" data-speed-scope="tx" aria-label="Sending speed and sound">
+          <div class="lab-control"><div><label for="send-wpm">Character speed</label><output for="send-wpm"><span data-value="wpm">30</span> WPM</output></div>
+            <input id="send-wpm" type="range" data-rotary data-setting="wpm" min="5" max="80" step="1" value="30"></div>
+          <button id="send-link-speeds" type="button" class="speed-link" data-setting="linkSpeeds" aria-label="Link speeds" aria-pressed="true" title="Unlink speeds"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button>
+          <div class="lab-control"><div><label for="send-farnsworth">Spacing speed</label><output for="send-farnsworth"><span data-value="farnsworth">30</span> WPM</output></div>
+            <input id="send-farnsworth" type="range" data-rotary data-setting="farnsworth" min="1" max="80" step="1" value="15" aria-describedby="send-speed-hint"></div>
+          <div class="lab-control"><div><label for="send-pitch">Pitch</label><output for="send-pitch"><span data-value="tone">600</span> Hz</output></div>
+            <input id="send-pitch" type="range" data-rotary data-setting="tone" min="200" max="2000" step="50" value="600"></div>
+          <div class="lab-control"><div><label for="send-volume">Volume</label><output for="send-volume"><span data-value="volume">55</span> %</output></div>
+            <input id="send-volume" type="range" data-rotary data-setting="volume" min="0" max="100" step="1" value="55"></div>
+          <p id="send-speed-hint" class="muted small-copy sr-only">Lower the spacing speed for longer gaps between letters and words.</p>
+        </section>
       </section>
       <p id="send-announcement" class="sr-only" role="status"></p>
     </section>
@@ -220,22 +225,11 @@
           <div id="paddle-settings"></div>
           <section id="sound-choice" class="help-panel" hidden aria-labelledby="sound-choice-title"><h3 id="sound-choice-title">Choose your starting sound settings</h3><p>Your previous settings differ. Choose a starting speed and sound. You can adjust speeds separately for RX, TX and The Shack.</p><div id="sound-choices"></div></section>
         </section>
-        <section class="card lab-card global-sound" id="practice-sound" data-speed-scope="rx">
-          <h2>Practice sound</h2>
-          <p class="muted">Set speeds separately for each mode. Pitch and volume are shared. Channels in The Shack temporarily limit both speeds.</p>
-          <div class="activity-switch" role="group" aria-label="Adjust speeds for">
-            <button type="button" data-speed-mode="rx" aria-pressed="true">RX</button>
-            <button type="button" data-speed-mode="tx" aria-pressed="false">TX</button>
-            <button type="button" data-speed-mode="shack" aria-pressed="false">The Shack</button>
-          </div>
-          <div class="quick-sound-grid"><div class="lab-control"><div><label for="global-wpm">Character speed</label> <output for="global-wpm"><span data-value="wpm"></span> WPM</output></div><input type="range" id="global-wpm" data-setting="wpm" min="5" max="80" step="1" data-rotary></div><button id="global-link-speeds" type="button" class="speed-link" data-setting="linkSpeeds" aria-label="Link speeds" aria-pressed="true" title="Unlink speeds"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button><div class="lab-control"><div><label for="global-farnsworth">Spacing speed</label> <output for="global-farnsworth"><span data-value="farnsworth"></span> WPM</output></div><input type="range" id="global-farnsworth" data-setting="farnsworth" min="1" max="80" step="1" data-rotary></div><div class="lab-control"><div><label for="global-tone">Pitch</label> <output for="global-tone"><span data-value="tone"></span> Hz</output></div><input type="range" id="global-tone" data-setting="tone" min="200" max="2000" step="50" data-rotary></div><div class="lab-control"><div><label for="global-volume">Volume</label> <output for="global-volume"><span data-value="volume"></span> %</output></div><input type="range" id="global-volume" data-setting="volume" min="0" max="100" step="1" data-rotary></div></div></section>
         <section class="card lab-card envelope-card"><div class="section-heading"><h2><svg class="icon"><use href="#i-sliders"/></svg>Tone envelope</h2></div><p class="muted">The same rise, fall and curve apply to lesson audio and the paddle sidetone.</p><div class="envelope-preview"><svg viewBox="0 0 420 140" role="img" aria-label="Preview of the tone amplitude envelope"><path class="envelope-grid" d="M20 25H400M20 75H400M20 125H400M20 15V125M115 15V125M210 15V125M305 15V125M400 15V125"/><path id="envelope-fill" d=""/><path id="envelope-line" d=""/></svg><div><span>RISE</span><span>HOLD</span><span>FALL</span></div></div><div class="preset-row" aria-label="Envelope presets"><button type="button" data-envelope="crisp">Crisp · 2 ms</button><button type="button" data-envelope="balanced" aria-pressed="true">Balanced · 5 ms</button><button type="button" data-envelope="soft">Soft · 10 ms</button></div>
           <div class="lab-control"><div><label for="lab-rise">Rise / attack</label><output for="lab-rise"><span data-value="rise">5</span> ms</output></div><input type="range" id="lab-rise" data-setting="rise" min="1" max="30" step="1" value="5"></div><div class="lab-control"><div><label for="lab-fall">Fall / release</label><output for="lab-fall"><span data-value="fall">5</span> ms</output></div><input type="range" id="lab-fall" data-setting="fall" min="1" max="30" step="1" value="5"></div><div class="field"><label for="lab-curve">Curve shape</label><select id="lab-curve" data-setting="curve"><option value="smooth">Smooth · raised cosine</option><option value="linear">Linear</option><option value="exponential">Exponential</option></select></div>
           <div class="pair-actions"><button type="button" class="button secondary" id="lab-test">Preview “PARIS”</button><button type="button" class="text-button" id="reset-audio">Reset envelope</button><span id="preview-status" role="status"></span></div>
         </section>
         <section class="card lab-card learning-card"><div class="section-heading"><h2><svg class="icon"><use href="#i-compass"/></svg>Listening preferences</h2></div>
-          <div class="lab-control"><div><label for="lab-listen-wpm">Listening character speed</label><output for="lab-listen-wpm"><span data-value="wpm">30</span> WPM</output></div>
-            <input id="lab-listen-wpm" type="range" data-setting="wpm" min="5" max="80" step="1" value="30" aria-describedby="listen-speed-hint"><small id="listen-speed-hint">Full speed credit starts at 30 WPM. Use spacing speed to leave more time between characters.</small></div>
           <div class="field"><label for="lab-copy-mode">When to type</label><select id="lab-copy-mode" data-setting="copyMode"><option value="flexible">Type along or listen first</option><option value="head">Listen to the whole signal before typing</option></select><small>Listening to the whole signal uses a separate course checkpoint and response timer.</small></div><div class="field"><label for="lab-visual-support">Visual help</label><select id="lab-visual-support" data-setting="visualSupport"><option value="auto">Gradual · learn, try by ear, then review</option><option value="always">Always show Morse</option><option value="off">Listening only</option></select><small>Gradual help shows the pattern less often as your accuracy improves.</small></div><label class="toggle-row" for="lab-adaptive"><span><strong>Adaptive character practice</strong><small>Repeats missed characters and adds focus exercises after three recent errors with the same character.</small></span><input type="checkbox" id="lab-adaptive" data-setting="adaptive" checked><span class="toggle-track" aria-hidden="true"></span></label><div class="lab-control"><div><label for="lab-goal">Daily goal for RX and TX</label><output for="lab-goal"><span data-value="goal">1000</span> signals</output></div><input type="range" id="lab-goal" data-setting="goal" min="5" max="1000" step="1" value="1000"></div><div id="settings-timing"><div id="response-timing-controls"><div class="field timing-mode-control"><label for="lab-timing-mode">Response timing</label><select id="lab-timing-mode" data-setting="timingMode"><option value="adaptive">Adaptive · automatic timing</option><option value="fixed">Fixed · manual timing</option></select><small data-timing-description></small></div><div class="lab-control"><div><label for="lab-recall">Quick copy window</label><output for="lab-recall"><span data-value="recallSeconds">1.5</span> s per character</output></div><input type="range" id="lab-recall" data-setting="recallSeconds" min="0.5" max="4" step="0.1" value="1.5"><p>Type along: each letter has this long after its last beep. Head-copy: listen to the full group, then finish typing within this time × its length. Both count. Move the slider for a fixed goal; slower answers are always accepted.</p></div></div></div></section>
       </div>
     </section>
@@ -272,6 +266,11 @@
     <button type="button" class="text-button guidance-skip" id="guidance-skip">I know these · skip introduction</button>
   </dialog>
   <dialog id="chart-dialog" aria-labelledby="chart-title"><div class="dialog-heading"><div><p class="eyebrow">LEARN THE SOUND</p><h2 id="chart-title">Morse chart</h2></div><button class="icon-button" data-close="chart-dialog" type="button" aria-label="Close Morse chart"><svg class="icon"><use href="#i-close"/></svg></button></div><p class="muted">Tap a character to hear it.</p><div id="chart-content"></div><p class="dialog-note">Using the chart marks the current copy as assisted.</p></dialog>
+  <dialog id="send-mastery-dialog" class="mastery-dialog" aria-labelledby="send-mastery-title">
+    <div class="dialog-heading"><h2 id="send-mastery-title">How you level up</h2><button type="button" class="text-button" data-close="send-mastery-dialog">Done</button></div>
+    <p id="send-completed-count"></p><p id="send-progress-rule" class="muted small-copy"></p>
+    <details id="send-plan"><summary id="send-course-count">339-level course plan</summary><div id="send-course-plan"></div><p class="muted small-copy">Sending achievements are saved separately from listening. A clean send earns 10 coins, plus 2 per additional character up to 10 extra characters. On multi-character sends, 90% timing accuracy adds 4 coins. Measured speed then adds 1 coin at 20 WPM or 2 at 30 WPM. Mastering a level adds 30 coins. These are practice contacts.</p></details>
+  </dialog>
   <dialog id="mastery-dialog" class="mastery-dialog" aria-labelledby="mastery-title">
     <div class="dialog-heading"><h2 id="mastery-title">How you level up</h2><button class="icon-button" data-close="mastery-dialog" type="button" aria-label="Close level-up explanation"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div class="mastery-details" tabindex="0" role="region" aria-label="Timing and advancement requirements">
@@ -365,7 +364,14 @@
     <button type="button" class="button primary" id="explore-shack">Explore The Shack</button>
     <button type="button" class="text-button" data-close="shack-unlocked">Maybe later</button>
   </dialog>
-  <dialog id="equipment-dialog" aria-labelledby="equipment-name"><div class="section-heading"><h2 id="equipment-name"></h2><button type="button" class="text-button" data-close="equipment-dialog">Close</button></div><h3>In-game capabilities</h3><p data-game></p><section data-reference hidden><h3>Real-world specs</h3><small>For reference only</small><p></p><a class="button primary" target="_blank" rel="noopener noreferrer">View equipment reference ↗</a> <a class="button secondary" data-printables target="_blank" rel="noopener noreferrer" hidden>View on Printables ↗</a></section><button class="button secondary" data-sell hidden></button></dialog>
+  <dialog id="equipment-dialog" aria-labelledby="equipment-name">
+    <div class="dialog-heading"><span class="eyebrow" data-gear-type></span><button type="button" class="text-button" data-close="equipment-dialog">Close</button></div>
+    <div class="equipment-hero"><canvas width="144" height="72" aria-hidden="true"></canvas><div><h2 id="equipment-name"></h2><p data-game></p></div></div>
+    <dl class="operator-milestones" data-gear-stats></dl>
+    <h3>On the air</h3><p data-access></p>
+    <section data-reference hidden><h3>Real-world specs</h3><p></p><a class="button secondary" target="_blank" rel="noopener noreferrer">View equipment reference ↗</a> <a class="button secondary" data-printables target="_blank" rel="noopener noreferrer" hidden>View on Printables ↗</a></section>
+    <div class="equipment-actions"><button type="button" class="button primary" data-gear-action></button><button type="button" class="button secondary" data-sell hidden></button></div>
+  </dialog>
   <dialog id="shack-input-dialog" aria-labelledby="input-title"><div class="shack-dialog-bar"><button type="button" class="text-button" data-close="shack-input-dialog">Done</button></div><div id="shack-input-body"></div>
     <div id="shack-background-options" class="field" hidden><label class="morse-toggle"><input id="shack-background-keys" type="checkbox" aria-describedby="shack-background-hint">Use paddle keystrokes when Morse is in the background</label>
       <small id="shack-background-hint" role="status"></small></div></dialog>

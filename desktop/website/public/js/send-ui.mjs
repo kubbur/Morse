@@ -3,7 +3,7 @@ import { practiceSpeeds } from './shared-sound.mjs';
 import { SendingCoursePicker } from './sending-course-picker.mjs';
 import { MorseAudio } from './audio.mjs';
 import { timing, timeline, rampGain } from './morse.mjs';
-import { SENDING_LEVELS, SENDING_CHAPTERS, activeSendingStage, lessonsInChapter, sendingLevelLabel, sendingStage, sendingExercise, sendingTokens } from './sending-course.mjs';
+import { SENDING_LEVELS, SENDING_CHAPTERS, activeSendingStage, currentSendingRun, lessonsInChapter, sendingLevelLabel, sendingStage, sendingExercise, sendingTokens } from './sending-course.mjs';
 import { DEFAULT_SENDING_SETTINGS, MAX_CAPTURE_EDGES, decodeSending, gradeSending, timingTolerance, letterGapWindow, wordGapWindow, lessonCaptureLimit, matchesSendingTarget, sendingMastery, recordSending, advanceSending, sanitizeSendingSettings } from './sending.mjs';
 import { BuiltInPaddle, NativeSidetone } from './native-paddle.mjs';
 import { VBandKeys, loadInput, saveInput } from './vband.mjs';
@@ -152,7 +152,7 @@ export class SendingUI {
     for (const chapter of SENDING_CHAPTERS) {
       const group = make('optgroup'); group.label = chapter.name;
       for (const level of lessonsInChapter(chapter)) {
-        const option = make('option'); option.dataset.title = `${sendingLevelLabel(level)}. ${sendingStage(level).title}`; option.value = level; group.append(option);
+        const option = make('option'); option.dataset.title = `${sendingLevelLabel(level)} · ${sendingStage(level).title}`; option.value = level; group.append(option);
       }
       if (group.childElementCount) select.append(group);
     }
@@ -160,6 +160,11 @@ export class SendingUI {
       const path=lessonsInChapter(c);
       const row = make('div', 'send-plan-row'); row.append(make('strong', '', `${sendingLevelLabel(path[0])}–${sendingLevelLabel(path.at(-1))} · ${c.name}`), make('p', 'muted small-copy', c.description)); return row;
     }));
+    $('send-mastery-info').onclick = () => $('send-mastery-dialog').showModal();
+    $('send-level-path').onclick = event => {
+      const button = event.target.closest('[data-send-level]');
+      if (button) this.selectLevel(Number(button.dataset.sendLevel));
+    };
     select.addEventListener('change', () => this.selectLevel(Number(select.value)));
     $('send-course-count').textContent = `${SENDING_LEVELS}-level course plan`;
     $('send-source').addEventListener('change', () => {
@@ -414,7 +419,7 @@ export class SendingUI {
     $('send-chapter').textContent = stage.chapter;
     $('send-stage-title').textContent = stage.title;
     this.courses.render(stage);
-    $('send-level-label').textContent = stage.level ? `TX · level ${sendingLevelLabel(stage.level)} · ${completed(s)}/${SENDING_LEVELS} cleared` : 'TX · Custom callsigns';
+    $('send-level-label').textContent = stage.level ? `Level ${sendingLevelLabel(stage.level)}/${SENDING_LEVELS} · ${completed(s)} cleared` : 'Custom callsigns';
     $('send-level').value = s.level;
     for (const option of $('send-level').options) {
       const mastered = s.records[option.value]?.mastered === true;
@@ -437,13 +442,32 @@ export class SendingUI {
       if (this.keyer.busy) this.pauseInput();
       else this.keyer = null;
     }
-    $('send-speed-label').textContent = `${wpm} WPM · ${farnsworth >= wpm ? 'standard spacing' : farnsworth + ' WPM spacing'}`;
     const mastery = sendingMastery(s);
     $('send-progress-copy').textContent = this.pending ? 'Level complete · ready for the next level' : `${mastery.mastered ? 'Replay · ' : ''}${mastery.good}/${mastery.required} clean transmissions${stage.focusCopies ? ` · ${stage.focus}: ${mastery.focusGood}/${stage.focusCopies}` : ''}`;
     $('send-completed-count').textContent = `${completed(s)}/${SENDING_LEVELS} completed`;
     const meter = $('send-progress-meter');
-    meter.setAttribute('aria-valuemax', mastery.required); meter.setAttribute('aria-valuenow', mastery.good);
-    meter.firstElementChild.style.width = `${100 * mastery.good / mastery.required}%`;
+    const recent = (currentSendingRun(s, stage.level)?.history || []).slice(-stage.window);
+    meter.style.gridTemplateColumns = `repeat(${stage.window}, minmax(0,1fr))`;
+    meter.replaceChildren(...Array.from({length:stage.window}, (_,i) => make('i', i >= recent.length ? '' : recent[i] ? 'good' : 'missed')));
+    const path = $('send-level-path');
+    path.hidden = !stage.level;
+    if (stage.level) {
+      const options = $('send-level').options;
+      const start = Math.max(0, Math.min(options.length - 10, $('send-level').selectedIndex - 4));
+      path.replaceChildren(...Array.from({length:10}, (_,i) => {
+        const option = options[start+i], id = Number(option.value);
+        const current = id === stage.level, done = s.records[id]?.mastered && !current;
+        const button = make('button', 'level-stop' + (current ? ' current' : done ? ' mastered' : ''));
+        button.type = 'button';
+        button.dataset.sendLevel = id;
+        button.setAttribute('aria-label', 'Level ' + option.getAttribute('aria-label'));
+        if (current) button.setAttribute('aria-current','step');
+        const label = make('span', '', sendingLevelLabel(id));
+        if (done) label.innerHTML = '<svg class="icon small" aria-hidden="true"><use href="#i-check"/></svg>';
+        button.append(label);
+        return button;
+      }));
+    }
     const letters = letterGapWindow(timing(wpm,farnsworth),this.tolerance);
     const words = wordGapWindow(timing(wpm,farnsworth),this.tolerance);
     const lastLetterMs = Math.min(Math.floor(letters.max + 1e-6), Math.ceil(letters.wordBoundary - 1e-6) - 1);

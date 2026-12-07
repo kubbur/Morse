@@ -63,7 +63,23 @@ export function channelSpeeds(group, preferred, spacing, linked = false) {
 export const paceLabel = group => (group.max===80 ? group.min+'+' : group.min+'–'+group.max)+' WPM';
 export const frequency = f => (f / 1000).toFixed(3);
 export const validFrequency = f => Number.isInteger(f) && f >= 7020 && f <= 7050;
-export const badgePrice = id => id === 'send-first' ? 35 : id === 'send-ten' ? 75 : 25;
+// Prices are derived from a known catalogue, never an amount supplied in a save.
+const legacyPrice = id => id === 'send-first' ? 35 : id === 'send-ten' ? 75 : 25;
+const badgePrices = new Map(Object.entries({
+  first:25, five:50, twenty:150, double:75, rhythm:100, explorer:125,
+  'ten-copies':60, 'hundred-copies':350, 'five-hundred':1000, 'thousand-copies':1750,
+  'first-quick':40, 'quick-25':175, 'quick-100':550, 'clean-20':200,
+  'session-20':80, 'session-five':55, 'sessions-three':90, week:350, month:2000,
+  'head-ten':125, alphabet:1500, focus:225, graduate:5000, 'radio-contact':400,
+  'send-first':25, 'send-group':50, 'send-ten':75, 'send-hundred':500,
+  'send-alphabet':1500, 'send-thousand':750, 'send-clean-25':150, 'send-clean-50':250,
+  'send-clean-250':1000, 'send-clean-500':1750, 'send-clean-1000':3000,
+  'send-characters-50':100, 'send-characters-250':250, 'send-characters-500':450,
+  'send-characters-2500':1500, 'send-characters-5000':2500, 'send-dit-dah':45,
+  'send-vowels':100, 'send-cq':80, 'send-report':175, 'send-digits':550,
+  'send-punctuation':850, 'send-first-try-10':125, 'send-first-try-50':450, 'send-first-try-100':800,
+}));
+export const badgePrice = id => badgePrices.get(id) ?? 0;
 const symbols = text => [...alphabet].filter(c => typeof text === 'string' && text.includes(c)).join('');
 const time = n => Number.isSafeInteger(n) && n > 0 && n <= 8640000000000000 ? n : 0;
 // The first Dev release stored a timestamp alone. Each new receipt identifies its price list.
@@ -100,7 +116,7 @@ function checkoutPrice(item,owned,version) {
 }
 function ledger(s, orders = s?.originalOrders || s?.orders, trades = s?.trades, acceptedTrades) {
   const accepted = {}, originals = {}, paid = {};
-  const sales = (s?.sold || []).map(id => ({at:time(s?.soldAt?.[id]),amount:badgePrice(id)})).sort((a,b)=>a.at-b.at);
+  const sales = (s?.sold || []).map(id => ({at:time(s?.soldAt?.[id]),amount:s.pricedSales?.includes(id) ? badgePrice(id) : legacyPrice(id)})).sort((a,b)=>a.at-b.at);
   let issued=0, used=0, spent=0, refunds=0, nextSale=0, peakSpent=0;
   const events = entries(orders).filter(([id,r])=>catalog.has(id) && orderTime(r))
     .map(([id,receipt])=>({id,at:orderTime(receipt),receipt,kind:'buy'}));
@@ -154,6 +170,8 @@ export function sanitizeShack(raw = {}) {
   const sold = [...new Set(Array.isArray(raw?.sold) ? raw.sold.filter(s => typeof s === 'string' && /^[a-z0-9-]{1,60}$/.test(s)).slice(0,240) : [])].sort();
   const state = { converted, sold, orders: {}, equipped: [null,null,null], copied: symbols(raw?.copied), sent: symbols(raw?.sent), cards: {} };
   state.soldAt = Object.fromEntries(sold.filter(id=>time(raw?.soldAt?.[id])).map(id=>[id,raw.soldAt[id]]));
+  const priced=sold.filter(id=>state.soldAt[id] && badgePrices.has(id) && Array.isArray(raw?.pricedSales) && raw.pricedSales.includes(id));
+  if (priced.length) state.pricedSales=priced;
   const trades=tradeHistory(raw?.trades);
   const book=ledger(state,raw?.originalOrders || raw?.orders,trades);
   if (Number.isSafeInteger(raw?.prepaidXP) && raw.prepaidXP>0 && book.spent>0)
@@ -191,6 +209,10 @@ export function mergeShack(a,b,{combineAccounts=false}={}) {
     ? Math.min(left.soldAt[id] || 0,right.soldAt[id] || 0) : right.soldAt[id];
   const merged={converted:Math.max(left.converted,right.converted), sold:[...new Set([...left.sold,...right.sold])], soldAt, orders,equipped,cards,trades:{...left.trades,...right.trades},
     qslReceipts:[...(left.qslReceipts || []),...(right.qslReceipts || [])], copied:left.copied+right.copied, sent:left.sent+right.sent};
+  // Earliest sale wins. Preserve its price version on all devices, including
+  // a round trip through an older client which omitted the version marker.
+  merged.pricedSales=merged.sold.filter(id=>[left,right].some(side=>
+    side.pricedSales?.includes(id) && side.soldAt[id]===soldAt[id]));
   merged.prepaidXP=Math.max(left.prepaidXP || 0,right.prepaidXP || 0);
   if (combineAccounts) {
     // The two accounts each paid for their own inventory. The receipt replay
@@ -215,10 +237,6 @@ export function mergeShack(a,b,{combineAccounts=false}={}) {
   }
   return sanitizeShack(merged);
 }
-export function bundleItems(s,level) {
-  return items.filter(i=>i.level===level && (level===0 && i.slot===0 ? i.id==='kubbur-paddle' : !i.spec)
-    && !s.orders[i.id] && i.price>highestPrice(s,i.slot));
-}
 export function highestPrice(s,slot) {
   return Math.max(0,...items.filter(i => i.slot === slot && s.orders[i.id]).map(i => i.price));
 }
@@ -229,7 +247,7 @@ export const stationTier = s => tiers.filter(([,prices])=>installed(s)>=prices.r
 export function equipmentSnapshot(s) {
   if (!s || !Object.keys(s.orders).length && !s.trades && !s.sold?.length) return null;
   const {orders,equipped,sold,soldAt} = s;
-  return {converted:s.converted, orders,equipped,sold,soldAt:soldAt || {}, ...(s.trades ? {originalOrders:s.originalOrders,trades:s.trades} : {})};
+  return {converted:s.converted, orders,equipped,sold,soldAt:soldAt || {}, ...(s.pricedSales?.length ? {pricedSales:s.pricedSales} : {}), ...(s.trades ? {originalOrders:s.originalOrders,trades:s.trades} : {})};
 }
 export function wallet(s, lifetime=s.converted) {
   return balances(s,lifetime).xp;
@@ -239,9 +257,10 @@ function nextReceipt(s,at) {
   return Math.max(at,1+Math.max(0,...Object.values(s.trades || {}).map(r=>r.at),...Object.values(s.orders).map(orderTime),...Object.values(s.soldAt || {})));
 }
 export function sellBadge(s,id,at=Date.now()) {
-  if (s.sold.includes(id)) return false;
+  if (!badgePrices.has(id) || s.sold.includes(id)) return false;
   const stamp=nextReceipt(s,at);
   s.sold.push(id);
+  (s.pricedSales ||= []).push(id);
   (s.soldAt ||= {})[id]=stamp;
   return true;
 }

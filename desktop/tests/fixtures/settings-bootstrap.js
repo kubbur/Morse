@@ -79,7 +79,7 @@ function exchange(action,body) {
     if (action==='scores/total') return {...listing,acknowledged:body.results.map(r=>r.id)};
     if (action==='scores/achievements') return {achievements:body.achievements};
   }
-  if (action==='scores/leaderboard') return {entries:[{rank:1,callsign:'TEST1',xp:30,streak:1}],me:null};
+  if (action==='scores/leaderboard') return {entries:[{rank:1,callsign:'TEST1',xp:30,streak:1}],me:null,badgeRates:{first:32.7,'send-first':0}};
   if (action==='private/adopt') return {status:403,error:'No earlier browser credential.'};
   if (action==='private/start') {
     serverProfile=body.profile;

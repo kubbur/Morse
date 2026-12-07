@@ -63,7 +63,7 @@ export class SendingCoursePicker {
     this.key = stage.level === 0 ? 'list' : fields.get(stage.level);
     byId('tx-personalise').hidden = !this.key;
     byId('tx-personalise').textContent = titles[this.key] || '';
-    byId('tx-course-name').textContent = stage.level === 0 ? 'Custom callsigns' : 'Guided courses';
+    byId('tx-course-name').textContent = stage.level === 0 ? 'Custom callsigns' : 'Guided course';
     byId('tx-level-row').hidden = stage.level === 0;
   }
   offer(level) {

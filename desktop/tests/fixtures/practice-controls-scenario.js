@@ -71,9 +71,18 @@
   by('revealed-continue').click();
   check(!profile().round.answerRevealed && by('revealed-answer').hidden,'Continue did not start another round');
   check(rect(q('.rx-dials')).top>=rect(by('practice-workspace')).bottom-1,'RX knobs above exercise');
+  const rxStage=rect(by('receiver-stage')), weight=getComputedStyle(rxTitle).fontWeight;
   await nav('send');
   const txFrame=rect(by('sender'));
   checkSpeedLink('send');
+  const txStage=rect(by('send-exercise'));
+  check(getComputedStyle(by('send-stage-title')).fontWeight===weight,'RX and TX title weights differ');
+  check(['left','top','width'].every(k=>Math.abs(txStage[k]-rxStage[k])<2),'Exercise shifted between RX and TX at '+innerWidth+' · '+rxStage.top+' / '+txStage.top);
+  check(by('send-level-path').children.length===10 && by('send-progress-meter').children.length>1,'Missing TX progress path');
+  by('send-mastery-info').click();
+  check(by('send-mastery-dialog').open && by('send-progress-rule').textContent,'Sending requirements unavailable');
+  by('send-mastery-dialog').querySelector('[data-close]').click();await delay(25);
+
   check(!xp.hidden && ['left','top','width'].every(key=>Math.abs(txFrame[key]-rxFrame[key])<2),'Practice frames differ');
   check(getComputedStyle(by('send-stage-title')).fontSize===rxSize && Math.abs(rect(by('send-stage-title')).left-rxInset)<2,'Practice title size or inset differs');
   by('tx-course-picker').click();check(by('tx-courses-dialog').open && !by('activity-dialog').open,'TX opened RX activity picker');
@@ -103,17 +112,12 @@
   escape.click();by('tx-courses-dialog').close();await delay(30);
   check(document.documentElement.dataset.theme==='dark' && by('send-level').value==='154','Exiting Black lost the TX exercise');
   await nav('lab');change(by('send-source'),'keyboard');
-  checkSpeedLink('global');
-  const sound=by('practice-sound');
-  for (const [mode,wpm] of [['rx',26],['tx',start],['shack',16]]) {
-    const button=sound.querySelector('[data-speed-mode="'+mode+'"]');
-    button.click();
-    check(button.getAttribute('aria-pressed')==='true' && rect(button).height>=44 &&
-      rect(button).right<=rect(sound).right && rect(button).left>=rect(sound).left,mode+' speed selector does not fit');
-    change(by('global-wpm'),wpm);
-  }
-  check(by('rx-speed').value==='26' && range.valueAsNumber===start && profile().settings.shackWpm===16,
+  check(!by('practice-sound'),'Duplicate sound panel in Settings');
+  const shackSpeed=profile().settings.shackWpm;
+  await nav('practice');change(by('rx-speed'),26);
+  check(by('rx-speed').value==='26' && range.valueAsNumber===start && profile().settings.shackWpm===shackSpeed,
     'Editing one mode changed a different speed');
+  await nav('lab');
   if(!by('show-paddle-buttons').checked)by('show-paddle-buttons').click();
   await nav('send');change(by('send-level'),'110');
   if(!by('tx-skip-playback').checked)by('tx-skip-playback').click();
@@ -134,10 +138,25 @@
   check(txPadStyle===padStyle(q('[data-shack-paddle=dit]')),'TX and Shack paddles have different styles');
   const pitch=rect(q('.pitch-knob')), speed=rect(by('air-speed').closest('.rotary'));
   check(Math.abs(pitch.width-speed.width)<1 && Math.abs(pitch.height-speed.height)<1,'On air knobs differ in size');
+  check(rect(by('air-speed').closest('.rotary').nextElementSibling).top>=speed.bottom-1,'Radio speed buttons must sit below the knob');
+  const more=q('[data-act=more-sound]');
+  if (rect(more).width) more.click();
+  const link=q('.air-link');
+  if (link.getAttribute('aria-pressed')==='true') link.click();
+  change(by('air-speed'),12);change(by('air-spacing'),9);change(by('air-volume'),42);
+  check(profile().settings.shackFarnsworth===9 && profile().settings.shackWpm===12 && profile().settings.wpm===26 && by('rx-volume').value==='42','Radio sound controls lost independent speeds or shared volume');
+  if (rect(more).width) more.click();
   q('[data-act=hiss-settings]').click();
   check(q('[data-shack-paddle=dit]').disabled,'An open receiver adjustment accepted key input');
   const hiss=by('hiss-level');hiss.value=31;hiss.dispatchEvent(new Event('input',{bubbles:true}));change(hiss,31);
-  q('[data-act=hiss-done]').click();
+  const dialog=by('hiss-dialog');
+  pointer(hiss,'pointerdown',100,100,11);
+  dialog.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:1,clientY:1}));
+  check(dialog.open,'A drag starting inside dismissed the dialog');
+  pointer(dialog,'pointerdown',1,1,12);
+  dialog.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:1,clientY:1}));
+  check(!dialog.open,'Clicking the backdrop left Radio hiss open');
+  q('[data-act=hiss-settings]').click();q('[data-act=hiss-done]').click();
   check(JSON.parse(localStorage.getItem('morse.shack.hiss.settings')).level===31,'Hiss preference was lost');
   q('[data-act=tab][data-id=shop]').click();
   const merchant=q('.shopkeeper img');await merchant.decode();

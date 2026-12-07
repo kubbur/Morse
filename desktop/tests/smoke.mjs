@@ -95,7 +95,7 @@ try {
   checked('save and sound preferences survive a full application quit and restart');
   await page.locator('.main-nav [data-view="send"]').click();
   assert.equal(await page.locator('#send-connect').isVisible(),false);
-  assert.ok(await page.locator('#send-setup-title').isVisible());
+  assert.ok(await page.locator('#sender #send-setup').isVisible());
   assert.deepEqual(await page.locator('#send-setup input').evaluateAll(nodes=>nodes.map(n=>n.id)),['send-wpm','send-farnsworth','send-pitch','send-volume']);
   const link=page.locator('#send-setup').getByRole('button',{name:'Link speeds',exact:true});
   assert.equal(await link.getAttribute('aria-pressed'),'true');
@@ -106,7 +106,7 @@ try {
   await page.locator('#send-pitch').focus(); await page.keyboard.press('ArrowRight');
   assert.equal((await saved(page)).settings.tone,beforeRestart.settings.tone+50);
   await page.locator('.main-nav [data-view="practice"]').click();
-  assert.equal(await page.locator('#summary-tone').innerText(),(beforeRestart.settings.tone+50)+' Hz');
+  assert.equal(await page.locator('#rx-tone').inputValue(),String(beforeRestart.settings.tone+50));
   assert.equal(await page.locator('#send-pitch').isVisible(),false);
   assert.equal(await page.locator('.main-nav [data-view="practice"]').innerText(),'RX');
   assert.equal(await page.locator('.main-nav [data-view="send"]').innerText(),'TX');

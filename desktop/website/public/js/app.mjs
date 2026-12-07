@@ -236,7 +236,7 @@ function renderMorseVisibility() {
   $('live-morse').hidden = !show && p.settings.visualSupport !== 'auto' && p.settings.copyMode !== 'head' && !courseByEar(p);
   $('morse-symbols').hidden = !show;
   $('show-morse').checked = show;
-  $('show-morse-label').textContent = p.round?.earOnly ? 'Show help' : 'Show Morse';
+  $('show-morse-label').textContent = (show ? 'Hide ' : 'Show ') + (p.round?.earOnly ? 'help' : 'Morse');
   $('show-morse').title = p.round?.byEar ? 'Reveal the pattern for this answer. This copy becomes guided practice; your earned letters stay saved.' : p.round?.earOnly ? 'Reveal the pattern for this answer.' : 'Show the sounding dots and dashes';
   $('morse-placeholder').textContent = p.round?.byEar ? playing && playingKind === 'round' ? 'On air · listen…' : p.round?.heard ? 'Your turn · pattern after your answer' : 'By ear · six letters · no time limit' : p.settings.copyMode === 'head' ? playing && playingKind === 'round' ? 'Head-copy · listen first…' : p.round?.heard ? 'Now type the whole group' : 'Head-copy · listen first, then type' : p.round?.visualPhase === 'review' ? 'Listen · pattern after your answer' : p.round?.earOnly ? 'Listening only · help is available' : 'Listen…';
   if (!show) $('morse-placeholder').hidden = false;
@@ -848,9 +848,6 @@ function renderControls() {
     : speeds.tx.farnsworth > speeds.tx.wpm
     ? `Standard spacing at ${speeds.tx.wpm} WPM is in use. Your spacing setting is ${speeds.tx.farnsworth} WPM.`
     : 'Lower the spacing speed for longer gaps between letters and words.';
-  $('summary-wpm').textContent = `${settings.wpm} WPM`;
-  $('summary-farnsworth').textContent = settings.farnsworth >= settings.wpm ? 'Standard spacing' : `${settings.farnsworth} Farnsworth`;
-  $('summary-tone').textContent = `${settings.tone} Hz`;
   const activity = isEndless(settings) ? 'endless' : isGrowingCourse(settings) ? 'guided' : settings.lesson === 'koch' ? 'koch' : 'custom';
   const picker = $('listen-activity');
   picker.value = activity;
@@ -886,7 +883,7 @@ function renderControls() {
     const ms = { crisp: 2, balanced: 5, soft: 10 }[button.dataset.envelope];
     button.setAttribute('aria-pressed', String(settings.rise === ms && settings.fall === ms && settings.curve === 'smooth'));
   });
-  const duration = 1.2 / speeds[speedScope($('global-wpm'))].wpm;
+  const duration = 1.2 / settings.wpm;
   const points = Array.from({ length: 161 }, (_, i) => {
     const x = 20 + i / 160 * 380;
     const y = 125 - envelopeAt(i / 160 * duration, duration, settings.rise, settings.fall, settings.curve) * 100;
@@ -1146,7 +1143,7 @@ function renderPath() {
   const maximum = growing ? COURSE_LEVELS : 10;
   const start = growing ? Math.max(1, Math.min(maximum - 9, level - 4)) : 1;
   $('path-title').textContent = growing ? 'Course progress' : 'Length progress';
-  $('level-path').setAttribute('aria-label', growing ? `Choose course level; all ${COURSE_LEVELS} are available in Settings` : 'Choose answer length');
+  $('level-path').setAttribute('aria-label', growing ? `Choose course level; all ${COURSE_LEVELS} are available in Course level` : 'Choose answer length');
   $('level-path').innerHTML = Array.from({ length: 10 }, (_, index) => {
     const number = start + index;
     const settings = growing ? sanitizeSettings({ ...p.settings, courseLevel: number }) : { ...p.settings, level: number };
@@ -1208,6 +1205,12 @@ function weakCharacters() {
 }
 
 let progressActivity = 'listen';
+let badgeRates;
+function badgeRate(id) {
+  const value=badgeRates?.[id];
+  return Number.isFinite(value) && value>=0 && value<=100
+    ? `<span class="badge-rate">${value.toFixed(1)}% of players earned this</span>` : '';
+}
 function renderJourney() {
   const p = profile();
   const checkpoint = activeListening(p);
@@ -1306,7 +1309,7 @@ function renderJourney() {
   const weak = weakCharacters();
   $('weak-characters').innerHTML = weak.length ? `<div class="weak-chips">${weak.map(([c, s]) => `<button type="button" class="weak-item" data-character="${escape(c)}" aria-label="Listen to ${escape(c)}, ${s.correct} of ${s.seen} recent first attempts correct"><strong>${escape(c.length > 1 ? `<${c}>` : c)}</strong><small>${Math.round(s.correct / s.seen * 100)}%</small><small>${s.correct}/${s.seen} correct</small></button>`).join('')}</div>` : '<p class="empty-note">No recent mistakes recorded.</p>';
   $('practice-weak').disabled = !weak.length;
-  const badgeCard = (badge,index,collection) => `<article class="card badge-card${badges.has(badge.id) ? ' earned' : ''}" data-badge="${badge.id}" data-metal="${['copper','steel','gold','platinum'][Math.floor(index*4/collection.length)]}"><span class="badge-symbol">${icon(badge.icon)}</span><div><strong>${badge.title}</strong><p>${badge.description}</p><span class="badge-status">${badges.has(badge.id) ? 'EARNED' : 'NOT EARNED'}</span></div></article>`;
+  const badgeCard = (badge,index,collection) => `<article class="card badge-card${badges.has(badge.id) ? ' earned' : ''}" data-badge="${badge.id}" data-metal="${['copper','steel','gold','platinum'][Math.floor(index*4/collection.length)]}"><span class="badge-symbol">${icon(badge.icon)}</span><div><strong>${badge.title}</strong><p>${badge.description}</p><span class="badge-status">${badges.has(badge.id) ? 'EARNED' : 'NOT EARNED'}</span>${badgeRate(badge.id)}</div></article>`;
   $('badge-grid').innerHTML = BADGES.map(badgeCard).join('');
   $('send-badge-grid').innerHTML = SEND_BADGES.map(badgeCard).join('');
   const recent = practiceSessions(p).slice(0, 10);
@@ -1340,10 +1343,13 @@ let presenceTimer, lastPresence, presenceVisit=0;
 async function checkBandPresence() {
   clearTimeout(presenceTimer);
   const visit=++presenceVisit, tab=$('nav-shack');
-  if (document.hidden || tab.hidden) { lastPresence=null; tab.classList.remove('occupied','arrival'); }
+  if (document.hidden || tab.hidden || shack?.practice) {
+    lastPresence=null; tab.classList.remove('occupied','arrival'); tab.removeAttribute('title');
+  }
   else try {
     const current=await stationFor(profile().id).exchange('shack/presence');
     if (visit!==presenceVisit) return;
+    if (shack?.practice) return checkBandPresence();
     const pulse=current.online>0 && lastPresence?.instance===current.instance && current.arrivals>lastPresence.arrivals;
     tab.classList.toggle('occupied',current.online>0);
     tab.title=current.online+' on air';
@@ -1471,6 +1477,7 @@ async function refreshLeaderboard(force = false) {
     if (profile().id !== owner) { leaderboardRefreshDue = true; return; }
     if (result.erased) { deviceSync.receive(result, deviceSync.meta()); return; }
     const p = profile(), callsign = p.callsign;
+    badgeRates=result.badgeRates;
     if (view === 'journey') renderJourney();
     const station = result.me?.callsign === callsign ? result.me : result.entries.find(entry => entry.callsign === callsign);
     publicOperators=new Map(result.entries.map(entry=>[entry.callsign,entry]));
@@ -1840,7 +1847,7 @@ function playOrPause() {
 function preview() {
   if (playing && playingKind === 'preview') { stopPlayback(); return; }
   const settings = profile().settings;
-  playSound('PARIS', { ...settings, ...practiceSpeeds(settings,speedScope($('global-wpm'))) }, 'preview');
+  playSound('PARIS', settings, 'preview');
 }
 
 function openDialog(name) {
@@ -2066,13 +2073,6 @@ $('lab-level').innerHTML = Array.from({ length: 10 }, (_, i) => `<option value="
 }
 
 document.addEventListener('click', event => {
-  const modeButton = event.target.closest('[data-speed-mode]');
-  if (modeButton) {
-    if (playingKind === 'preview') stopPlayback();
-    $('practice-sound').dataset.speedScope = modeButton.dataset.speedMode;
-    for (const button of $$('[data-speed-mode]')) button.setAttribute('aria-pressed',String(button === modeButton));
-    return renderControls();
-  }
   const link = event.target.closest('.speed-link');
   if (link) {
     const mode = speedScope(link);
