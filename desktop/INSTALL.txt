@@ -1,4 +1,4 @@
-Morse for Mac 1.1.8
+Morse for Mac 1.1.9
 
 Requires macOS 13 or later. Use the arm64 ZIP for Apple Silicon or the x64 ZIP
 for Intel. Unzip the download and move Morse.app (Stable) or Morse Dev.app
@@ -17,8 +17,8 @@ Open Settings → Input and choose the adapter you plugged in.
 • VBand USB adapter uses left Control for dit and right Control for dah.
   Select Swap dot and dash contacts if your paddle is wired the other way.
 
-Send → Input and speed controls speed, spacing, pitch and volume for both
-Send and Listen. Your sending shows the target outline and your marks on the
+RX, TX and The Shack remember their own speeds. Pitch and volume are
+shared. TX shows the target outline and your marks on the
 same scale. To type into another app, enable Write in the focused app in
 Settings, allow Accessibility access and release both paddles after switching
 to the text field.
